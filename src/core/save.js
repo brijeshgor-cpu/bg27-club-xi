@@ -1,0 +1,103 @@
+// Versioned saves: IndexedDB, falling back to localStorage, then memory.
+import { SAVE_VERSION } from './career.js';
+
+const DB = 'bg27-club-xi', LEGACY_DB = 'bg27-gaffer', STORE = 'saves', SLOTS = [1, 2, 3];
+let dbp = null, mode = 'idb';
+const mem = new Map();
+
+function open() {
+  if (dbp) return dbp;
+  dbp = new Promise((res, rej) => {
+    try {
+      const r = indexedDB.open(DB, 1);
+      r.onupgradeneeded = () => r.result.createObjectStore(STORE);
+      r.onsuccess = () => res(r.result);
+      r.onerror = () => rej(r.error);
+    } catch (e) { rej(e); }
+  }).then(async db => { await migrateLegacy(db); return db; })
+    .catch(() => { mode = tryLocal() ? 'local' : 'memory'; migrateLegacyLocal(); return null; });
+  return dbp;
+}
+
+/** One-time copy of saves made under the game's previous storage name. */
+async function migrateLegacy(db) {
+  const done = await new Promise(res => { const r = db.transaction(STORE).objectStore(STORE).get('migrated'); r.onsuccess = () => res(!!r.result); r.onerror = () => res(true); });
+  if (done) return;
+  const entries = await new Promise(res => {
+    try {
+      const r = indexedDB.open(LEGACY_DB);
+      r.onupgradeneeded = () => r.transaction.abort(); // no legacy database: do not create one
+      r.onerror = () => res([]);
+      r.onsuccess = () => {
+        const old = r.result;
+        if (!old.objectStoreNames.contains(STORE)) { old.close(); return res([]); }
+        const out = [], cur = old.transaction(STORE).objectStore(STORE).openCursor();
+        cur.onsuccess = () => { const c = cur.result; if (c) { out.push([c.key, c.value]); c.continue(); } else { old.close(); res(out); } };
+        cur.onerror = () => { old.close(); res([]); };
+      };
+    } catch { res([]); }
+  });
+  await new Promise(res => {
+    const tx = db.transaction(STORE, 'readwrite'), st = tx.objectStore(STORE);
+    for (const [k, v] of entries) st.put(v, k);
+    st.put(true, 'migrated');
+    tx.oncomplete = res; tx.onerror = res;
+  });
+}
+function migrateLegacyLocal() {
+  try {
+    if (localStorage.getItem(`${DB}:migrated`)) return;
+    for (let i = 0; i < localStorage.length; i++) {
+      const k = localStorage.key(i);
+      if (k.startsWith(`${LEGACY_DB}:`)) localStorage.setItem(`${DB}:${k.slice(LEGACY_DB.length + 1)}`, localStorage.getItem(k));
+    }
+    localStorage.setItem(`${DB}:migrated`, '1');
+  } catch { /* storage unavailable */ }
+}
+function tryLocal() { try { localStorage.setItem('_t', '1'); localStorage.removeItem('_t'); return true; } catch { return false; } }
+
+async function put(key, val) {
+  const db = await open();
+  if (db) return new Promise((res, rej) => { const tx = db.transaction(STORE, 'readwrite'); tx.objectStore(STORE).put(val, key); tx.oncomplete = res; tx.onerror = () => rej(tx.error); });
+  if (mode === 'local') { try { localStorage.setItem(`${DB}:${key}`, JSON.stringify(val)); return; } catch { mode = 'memory'; } }
+  mem.set(key, val);
+}
+async function get(key) {
+  const db = await open();
+  if (db) return new Promise((res, rej) => { const r = db.transaction(STORE).objectStore(STORE).get(key); r.onsuccess = () => res(r.result); r.onerror = () => rej(r.error); });
+  if (mode === 'local') { try { const v = localStorage.getItem(`${DB}:${key}`); return v ? JSON.parse(v) : undefined; } catch { /* fall through */ } }
+  return mem.get(key);
+}
+async function del(key) {
+  const db = await open();
+  if (db) return new Promise(res => { const tx = db.transaction(STORE, 'readwrite'); tx.objectStore(STORE).delete(key); tx.oncomplete = res; });
+  if (mode === 'local') try { localStorage.removeItem(`${DB}:${key}`); } catch { /* ignore */ }
+  mem.delete(key);
+}
+
+/** Upgrade older save structures to the current version. */
+export function migrate(data) {
+  if (!data || typeof data !== 'object' || !data.world) throw new Error('Not a BG27 Club XI save');
+  if (data.version > SAVE_VERSION) throw new Error('Save is from a newer version of the game');
+  // v1 is current. Future: if (data.version === 1) { ...; data.version = 2; }
+  return data;
+}
+
+export const storageMode = () => mode;
+export async function saveSlot(slot, career) {
+  career.savedAt = Date.now(); career.slot = slot;
+  await put(`slot${slot}`, career);
+  await put(`meta${slot}`, meta(career));
+}
+export async function loadSlot(slot) { const d = await get(`slot${slot}`); return d ? migrate(d) : null; }
+export async function deleteSlot(slot) { await del(`slot${slot}`); await del(`meta${slot}`); }
+export async function listSlots() { return Promise.all(SLOTS.map(async s => ({ slot: s, meta: await get(`meta${s}`) }))); }
+export async function getPref(k, d) { try { return (await get(`pref:${k}`)) ?? d; } catch { return d; } }
+export async function setPref(k, v) { try { await put(`pref:${k}`, v); } catch { /* ignore */ } }
+
+function meta(c) {
+  const club = c.world.clubs.find(x => x.id === c.userClubId);
+  return { manager: c.manager, club: club.name, badge: club.badge, division: club.division, season: c.season, round: c.round, savedAt: c.savedAt, sacked: c.sacked };
+}
+export const exportJSON = c => JSON.stringify(c);
+export const importJSON = text => migrate(JSON.parse(text));

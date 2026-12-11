@@ -1,0 +1,46 @@
+// Post-match analysis screen.
+import * as C from '../core/career.js';
+import { icon } from './icons.js';
+import { badge } from './badge.js';
+import { esc, ratingCls } from './util.js';
+
+export function renderPost(S) {
+  const p = S.post, r = p.result, u = p.u, c = S.career;
+  const [h, a] = [p.cfg.home.club, p.cfg.away.club];
+  const goals = side => r.events.filter(e => e.type === 'goal' && e.side === side).map(e => `${esc(e.name.split(' ').slice(-1)[0])} ${e.min}'${e.pen ? ' (p)' : ''}`).join(', ');
+  const tab = p.tab;
+  const s = r.stats;
+  const sl = (l, x, y, fmt = v => v) => { const t = x + y || 1; return `<div class="statline"><div class="row"><b class="num">${fmt(x)}</b><span>${l}</span><b class="num" style="text-align:right">${fmt(y)}</b></div><div class="dual"><i style="flex:${x / t + 0.0001}"></i><i style="flex:${y / t + 0.0001}"></i></div></div>`; };
+  let body = '';
+  if (tab === 'summary') {
+    const mine = r.players.filter(x => x.side === u);
+    const fitRows = mine.filter(x => x.mins > 0).map(x => { const pl = c.world.players[x.id], b = p.before.snap[x.id]; return pl && b ? { x, pl, b } : null; }).filter(Boolean);
+    const newSusp = C.squad(c).filter(pl => pl.suspended && !(p.before.snap[pl.id]?.suspended));
+    const injuries = r.injuries.filter(i => i.side === u);
+    const motm = r.motm;
+    const posDelta = p.before.pos == null ? 0 : p.before.pos - p.posAfter;
+    body = `<div class="h2">Manager Review</div>
+    ${p.review.length ? p.review.map(v => `<div class="rv ${v.tone}"><div class="t"><span class="dot"></span>${esc(v.title)}</div><p>${esc(v.text)}</p></div>`).join('') : '<div class="rv"><p>A routine match: nothing in the data stood out for better or worse.</p></div>'}
+    ${motm ? `<div class="h2">Player of the match</div><div class="card motm">${badge(motm.side === 0 ? h : a, 36, { user: motm.side === u })}<div class="grow" style="flex:1"><div style="font-weight:700;font-size:18px">${esc(motm.name)}</div><div class="sm muted">${esc(motm.side === 0 ? h.name : a.name)}</div></div><span class="ratingchip hi" style="font-size:20px">${motm.rating.toFixed(1)}</span></div>` : ''}
+    <div class="h2">League</div><div class="card row between"><div><div class="sm muted">${p.kind === 'league' ? 'Position' : esc(p.kind)}</div><div style="font-size:28px;font-weight:800">${C.ordinal(p.posAfter)}</div></div><div class="sm ${posDelta > 0 ? '' : posDelta < 0 ? 'red' : 'muted'}" style="font-weight:600;display:flex;align-items:center;gap:4px">${posDelta ? icon(posDelta > 0 ? 'arrowUp' : 'arrowDown') : ''}${posDelta ? `${Math.abs(posDelta)} place${Math.abs(posDelta) > 1 ? 's' : ''}` : p.before.pos == null ? 'First table of the season' : 'No change'}</div></div>
+    ${injuries.length || newSusp.length ? `<div class="h2">Injuries and suspensions</div><div class="list">${injuries.map(i => `<div class="li"><span class="tag out">INJ</span><div class="grow t">${esc(i.name)}</div><span class="muted">${i.matches} match${i.matches > 1 ? 'es' : ''}</span></div>`).join('')}${newSusp.map(pl => `<div class="li"><span class="tag out">SUS</span><div class="grow t">${esc(pl.name)}</div><span class="muted">${pl.suspended} match${pl.suspended > 1 ? 'es' : ''}</span></div>`).join('')}</div>` : ''}
+    <div class="h2">Fitness and morale <small>after recovery</small></div><div class="list">${fitRows.sort((x, y) => (x.pl.fitness - x.b.fitness) - (y.pl.fitness - y.b.fitness)).map(({ x, pl, b }) => {
+      const df = pl.fitness - b.fitness, dm = Math.round(pl.morale - b.morale);
+      return `<div class="li"><span class="pos">${x.role}</span><div class="grow"><div class="t">${esc(pl.name)}</div><div class="s">Played ${x.mins}' · ended the match at ${Math.round(x.endFit)} fitness</div></div><div style="text-align:right;flex:none" class="sm num"><div>Fit <b>${pl.fitness}</b> <span class="${df < -5 ? 'red' : 'muted'}">${df >= 0 ? '+' : ''}${df}</span></div><div>Mor <b>${Math.round(pl.morale)}</b> <span class="${dm < 0 ? 'red' : 'muted'}">${dm >= 0 ? '+' : ''}${dm}</span></div></div></div>`;
+    }).join('')}</div>`;
+  } else if (tab === 'ratings') {
+    const list = side => r.players.filter(x => x.side === side && x.rating != null).sort((x, y) => (x.in - y.in) || (y.rating - x.rating)).map(x => `<div class="li"><span class="pos">${x.role}</span><div class="grow"><div class="t">${esc(x.name)}${x.goals ? ` <span class="sm red">${'●'.repeat(x.goals)}</span>` : ''}</div><div class="s">${x.mins}'${x.goals ? ` · ${x.goals} goal${x.goals > 1 ? 's' : ''}` : ''}${x.assists ? ` · ${x.assists} assist${x.assists > 1 ? 's' : ''}` : ''}${x.saves ? ` · ${x.saves} saves` : ''}${x.yellow ? ' · booked' : ''}${x.red ? ' · sent off' : ''}${x.in > 0 ? ` · on ${x.in}'` : ''}</div></div><span class="ratingchip ${ratingCls(x.rating)}">${x.rating.toFixed(1)}</span></div>`).join('');
+    body = `<div class="h2">${esc(h.name)}</div><div class="list">${list(0)}</div><div class="h2">${esc(a.name)}</div><div class="list">${list(1)}</div>`;
+  } else {
+    body = `<div style="margin-top:8px">${sl('Possession', s[0].poss, s[1].poss, v => v + '%')}${sl('Shots', s[0].shots, s[1].shots)}${sl('On target', s[0].onTarget, s[1].onTarget)}${sl('Expected goals', s[0].xg, s[1].xg, v => v.toFixed(2))}${sl('Saves', s[0].saves, s[1].saves)}${sl('Corners', s[0].corners, s[1].corners)}${sl('Fouls', s[0].fouls, s[1].fouls)}${sl('Yellow cards', s[0].yellows, s[1].yellows)}${sl('Red cards', s[0].reds, s[1].reds)}</div>
+    <div class="h2">Chances by type</div><div class="list">${['buildup', 'counter', 'press', 'direct', 'setpiece'].map(k => `<div class="li"><div class="grow t">${{ buildup: 'Build-up play', counter: 'Counter-attacks', press: 'High turnovers', direct: 'Long balls', setpiece: 'Set pieces' }[k]}</div><span class="num sm">${s[0].byType[k].shots} · ${s[0].byType[k].xg.toFixed(2)}</span><span class="muted">|</span><span class="num sm">${s[1].byType[k].shots} · ${s[1].byType[k].xg.toFixed(2)}</span></div>`).join('')}</div><p class="note">Shots · xG for each side.</p>`;
+  }
+  const sh = r.shootout ? `<div class="sm muted" style="margin-top:4px">Penalties ${r.shootout[0]}–${r.shootout[1]}</div>` : '';
+  return `<header class="top"><span></span><h1>Full time</h1><span></span></header><main>
+  <div class="mhead"><div class="team">${badge(h, 52, { user: u === 0 })}<span>${esc(h.name)}</span><span class="sm muted" style="font-weight:500">${goals(0)}</span></div>
+  <div><span class="live ft">FT</span><div class="score">${r.score[0]} – ${r.score[1]}</div>${sh}</div>
+  <div class="team">${badge(a, 52, { user: u === 1 })}<span>${esc(a.name)}</span><span class="sm muted" style="font-weight:500">${goals(1)}</span></div></div>
+  <div class="seg" style="margin-top:18px">${[['summary', 'Summary'], ['ratings', 'Ratings'], ['stats', 'Stats']].map(([k, l]) => `<button class="${tab === k ? 'on' : ''}" data-act="postTab" data-k="${k}">${l}</button>`).join('')}</div>
+  ${body}
+  <div style="position:sticky;bottom:calc(16px + var(--safe-b));margin-top:22px"><button class="btn" data-act="postDone">Continue</button></div></main>`;
+}
