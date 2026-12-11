@@ -35,7 +35,8 @@ button:focus-visible, input:focus-visible, select:focus-visible { outline: 2px s
 @media (min-width: 900px) { #app { max-width: 980px; } }
 
 /* Header */
-.top { position: sticky; top: 0; z-index: 20; background: var(--bg); display: grid; grid-template-columns: 48px 1fr 48px; align-items: center; padding: calc(var(--safe-t) + 8px) 12px 8px; }
+.top { position: sticky; top: 0; z-index: 20; background: var(--bg); display: grid; grid-template-columns: 92px 1fr 92px; align-items: center; padding: calc(var(--safe-t) + 8px) 12px 8px; }
+.topr { display: flex; justify-content: flex-end; }
 .top h1 { margin: 0; text-align: center; font-size: 22px; font-weight: 700; letter-spacing: -.02em; }
 .top h1 b { color: var(--red); font-weight: 700; }
 .iconbtn { width: 44px; height: 44px; display: grid; place-items: center; border-radius: 12px; }
@@ -498,3 +499,17 @@ table.halves { width: 100%; border-collapse: collapse; font-size: 15px; }
 .card .zc { background: var(--bg); }
 .list.wrap .li .t, .list.wrap .li .s { white-space: normal; overflow: visible; text-overflow: clip; }
 .linkbtn { display: inline-block; padding: 6px 0; margin: 6px 0 4px; text-decoration: underline; text-underline-offset: 3px; }
+
+/* Help sheets */
+.help details { border-top: 1px solid var(--line); }
+.help details:last-child { border-bottom: 1px solid var(--line); }
+.help summary { list-style: none; cursor: pointer; padding: 14px 2px; font-weight: 700; font-size: 17px; display: flex; justify-content: space-between; align-items: center; }
+.help summary::-webkit-details-marker { display: none; }
+.help summary::after { content: '+'; font-weight: 400; font-size: 22px; color: var(--ink2); }
+.help details[open] summary::after { content: '−'; }
+.help details > div { padding: 0 2px 14px; font-size: 15px; line-height: 1.45; }
+.help p { margin: 0 0 8px; } .help ul, .help ol { margin: 0; padding-left: 20px; } .help li + li { margin-top: 6px; }
+.mhr { display: inline-flex; align-items: center; gap: 2px; }
+.iconbtn.mhelp { width: 34px; height: 34px; color: var(--ink2); }
+.hrow { display: flex; align-items: center; justify-content: space-between; gap: 8px; }
+.iconbtn.hq { width: 36px; height: 36px; color: var(--ink2); margin: -6px -6px -6px 0; }

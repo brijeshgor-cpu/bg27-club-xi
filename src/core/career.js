@@ -436,6 +436,9 @@ export function endSeason(c) {
   }
   while (club.squad.length < 18) { const p = academyIntake(club, c.season, rng, 1)[0]; c.world.players[p.id] = p; club.squad.push(p.id); }
   club.budget = Math.max(0, Math.round(club.balance * 0.35 / 1e5) * 1e5);
+  const wagePrev = club.wageBudget;
+  // Reset for the new division, wage bill and stadium; raises the board granted carry over.
+  club.wageBudget = Math.ceil(wageBudgetFor(club, c.world.players) * (1 + (club.wageBoost || 0)) / 5000) * 5000;
   // Refresh the free agent pool.
   const fa = Object.values(c.world.players).filter(p => !p.clubId && !p.academyOf);
   if (fa.length < 40) for (let i = fa.length; i < 40; i++) { const p = academyIntake({ division: 3, facilities: { academy: 1 }, id: null }, c.season, rng, 1)[0]; p.age = rng.int(20, 31); p.academy = false; p.clubId = null; refresh(p); c.world.players[p.id] = p; c.world.freeAgents.push(p.id); }
@@ -447,7 +450,7 @@ export function endSeason(c) {
   if (!c.sacked) adjust(c, 'fresh', (55 - c.board.confidence) * 0.3);
   addNews(c, `Season ${c.season} begins. Board objective: ${c.board.objective.label}.`);
   const nextSquad = squad(c);
-  const next = { season: c.season, division: club.division, objective: { ...c.board.objective }, budget: club.budget, wageBudget: club.wageBudget, wageBill: weeklyWages(club, c.world.players), balance: club.balance, squadSize: club.squad.length,
+  const next = { season: c.season, division: club.division, objective: { ...c.board.objective }, budget: club.budget, wageBudget: club.wageBudget, wagePrev, wageBill: weeklyWages(club, c.world.players), balance: club.balance, squadSize: club.squad.length,
     expiring: nextSquad.filter(p => !p.loan && p.contract <= c.season).map(p => p.name), academy: intake.map(p => ({ name: p.name, pos: p.pos, pot: p.potential })) };
   c.offers = { season: c.season, round: 0, sacked: c.sacked, list: jobOffers(c, c.sacked, stream(c.seed, c.season, 'jobs')) };
   if (c.offers.list.length) addNews(c, c.sacked ? `Job offers: ${c.offers.list.map(o => clubById(c, o.id).name).join(', ')}.` : `${c.offers.list.length === 1 ? 'A club wants' : `${c.offers.list.length} clubs want`} you as their manager. Decide before the season starts.`, 'good');

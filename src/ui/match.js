@@ -134,7 +134,7 @@ export function renderMatch(S) {
   else body = `<div class="chips mevf">${[['all', 'All'], ['key', 'Goals and cards'], ['chances', 'Chances'], ['changes', 'Changes']].map(([k, l]) => `<button class="chip ${m.evf === k ? 'on' : ''}" data-act="mEvf" data-k="${k}">${l}</button>`).join('')}</div><section class="mcard"><div class="feed" id="mfeed"></div></section>`;
   return `<main class="full match">
   <div class="mhead2" id="mhead">
-    <div class="mrow sm"><span class="muted up">${esc(compLabel(m))}</span><span id="mclock" class="mclock"></span></div>
+    <div class="mrow sm"><span class="muted up">${esc(compLabel(m))}</span><span class="mhr"><span id="mclock" class="mclock"></span><button class="iconbtn mhelp" data-act="mHelp" aria-label="Help">${icon('help')}</button></span></div>
     <div class="mteams"><div class="team">${badge(h, 32, { user: m.u === 0 })}<span>${esc(h.name)}<i id="mred0" class="redc"></i></span></div><div id="mscore" class="score2">0 : 0</div><div class="team">${badge(a, 32, { user: m.u === 1 })}<span>${esc(a.name)}<i id="mred1" class="redc"></i></span></div></div>
     <div class="mscorers"><div id="msc0"></div><div id="msc1"></div></div>
     <div id="mpause" class="mpause"></div>
@@ -551,6 +551,7 @@ export const matchAction = {
   mSpeed: d => { const S = window.__S, m = S.match; if (!m) return; S.sheet = null; if (d.v === 'instant') { m.paused = false; conclude(S); return; } m.speed = +d.v; },
   mTab: d => { const m = window.__S.match; if (m) { m.tab = d.k; m.dirty = true; } },
   mMark: d => { const m = window.__S.match; if (m) { m.markSel = m.markSel === +d.id ? null : +d.id; m.dirty = true; } },
+  mHelp: () => { const S = window.__S, m = S.match; if (!m) return; if (!m.done) holdForSheet(m); S.sheet = { type: 'help', t: 'match' }; },
   mSubs: d => { const S = window.__S, m = S.match; if (!m || m.done) return; holdForSheet(m); m.subOut = d?.out || null; m.suggestIn = null; S.sheet = { type: 'subs' }; },
   mTactics: () => { const S = window.__S, m = S.match; if (!m || m.done) return; holdForSheet(m); m.pendingT = { ...m.st.sides[m.u].tactics }; m.suggestT = false; S.sheet = { type: 'mtactics' }; },
   mSubOut: d => { const m = window.__S.match; m.subOut = d.id; },

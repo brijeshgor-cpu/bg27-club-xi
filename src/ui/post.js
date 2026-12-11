@@ -51,7 +51,7 @@ export function renderPost(S) {
     <div class="h2">Chances by type</div><div class="list">${['buildup', 'counter', 'press', 'direct', 'setpiece'].map(k => `<div class="li"><div class="grow t">${{ buildup: 'Build-up play', counter: 'Counter-attacks', press: 'High turnovers', direct: 'Long balls', setpiece: 'Set pieces' }[k]}</div><span class="num sm">${s[0].byType[k].shots} · ${s[0].byType[k].xg.toFixed(2)}</span><span class="muted">|</span><span class="num sm">${s[1].byType[k].shots} · ${s[1].byType[k].xg.toFixed(2)}</span></div>`).join('')}</div><p class="note">Shots · xG for each side.</p>`;
   }
   const sh = r.shootout ? `<div class="sm muted" style="margin-top:4px">Penalties ${r.shootout[0]}–${r.shootout[1]}</div>` : '';
-  return `<header class="top"><span></span><h1>Full time</h1><span></span></header><main>
+  return `<header class="top"><span></span><h1>Full time</h1><div class="topr"><button class="iconbtn" data-act="help" data-t="post" aria-label="Help">${icon('help')}</button></div></header><main>
   <div class="mhead"><div class="team">${badge(h, 52, { user: u === 0 })}<span>${esc(h.name)}</span><span class="sm muted" style="font-weight:500">${goals(0)}</span></div>
   <div><span class="live ft">FT</span><div class="score">${r.score[0]} – ${r.score[1]}</div>${sh}</div>
   <div class="team">${badge(a, 52, { user: u === 1 })}<span>${esc(a.name)}</span><span class="sm muted" style="font-weight:500">${goals(1)}</span></div></div>
