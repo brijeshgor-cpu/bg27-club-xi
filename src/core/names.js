@@ -3,3 +3,23 @@ export const LAST = ['Abbott','Ashworth','Barker','Bennett','Bradley','Brooks','
 export const TOWN_A = ['Ash','Brack','Calder','Dun','Elm','Fen','Glen','Hart','Kings','Lang','Mar','Nor','Oak','Pen','Red','Stan','Thorn','Wex','Whit','Brin','Cor','Hol','Mel','Rax','Sel','Tarn','Ul','Ver','Wyn','Bel','Craw','Dal','Ever','Fal','Gral','Hav','Ivel','Kel','Lun','Mos'];
 export const TOWN_B = ['bury','ford','ham','ley','mouth','ton','wick','field','gate','bridge','moor','dale','port','stead','borough','combe','well','hurst','by','minster'];
 export const CLUB_SUFFIX = ['United','City','Town','Athletic','Rovers','Albion','Wanderers','County','Rangers','Borough','Villa','Orient'];
+
+// Real towns and areas of the clubs in each English division (2025–26), with an invented second word.
+// `avoid` lists second words that would recreate a real club from that place, so no club copies a real name.
+// The Premier Division has 20; the other three have 24, so each world uses a seeded 20 of them.
+const T = (town, ...avoid) => ({ town, avoid });
+export const REAL_TOWNS = [
+  [T('Highbury'), T('Aston', 'Villa'), T('Bournemouth'), T('Brentford'), T('Brighton', 'Albion'), T('Burnley'), T('Chelsea'), T('Croydon', 'Athletic'), T('Everton'), T('Fulham'),
+    T('Leeds', 'United', 'City'), T('Liverpool'), T('Manchester', 'City', 'United'), T('Manchester', 'City', 'United'), T('Newcastle', 'United', 'Town'), T('Nottingham'), T('Sunderland'), T('Tottenham'), T('West Ham', 'United'), T('Wolverhampton', 'Wanderers', 'Sporting')],
+  [T('Birmingham', 'City'), T('Blackburn', 'Rovers'), T('Bristol', 'City', 'Rovers'), T('Charlton', 'Athletic'), T('Coventry', 'City', 'United'), T('Derby', 'County'), T('Hull', 'City', 'United'), T('Ipswich', 'Town', 'Wanderers'),
+    T('Leicester', 'City'), T('Middlesbrough'), T('Millwall'), T('Norwich', 'City', 'United'), T('Oxford', 'United', 'City'), T('Portsmouth'), T('Preston', 'Athletic'), T('Queens Park', 'Rangers', 'Rovers'),
+    T('Sheffield', 'United', 'Wednesday'), T('Sheffield', 'United', 'Wednesday'), T('Southampton'), T('Stoke', 'City'), T('Swansea', 'City', 'Town'), T('Watford'), T('West Bromwich', 'Albion'), T('Wrexham')],
+  [T('Wimbledon'), T('Barnsley'), T('Blackpool'), T('Bolton', 'Wanderers'), T('Bradford', 'City', 'Town'), T('Burton', 'Albion'), T('Cardiff', 'City', 'Corinthians'), T('Doncaster', 'Rovers'),
+    T('Exeter', 'City'), T('Huddersfield', 'Town'), T('Leyton', 'Orient'), T('Lincoln', 'City', 'United'), T('Luton', 'Town'), T('Mansfield', 'Town'), T('Northampton', 'Town'), T('Peterborough', 'United'),
+    T('Plymouth'), T('Burslem'), T('Reading', 'Town'), T('Rotherham', 'United', 'Town'), T('Stevenage', 'Borough'), T('Stockport', 'County', 'Town'), T('Wigan', 'Athletic'), T('Wycombe', 'Wanderers')],
+  [T('Accrington'), T('Barnet'), T('Barrow'), T('Bristol', 'City', 'Rovers'), T('Bromley'), T('Cambridge', 'United', 'City'), T('Cheltenham', 'Town'), T('Chesterfield'),
+    T('Colchester', 'United', 'Town'), T('Crawley', 'Town'), T('Crewe'), T('Fleetwood', 'Town'), T('Gillingham'), T('Grimsby', 'Town', 'Borough'), T('Harrogate', 'Town'), T('Milton Keynes', 'City'),
+    T('Newport', 'County'), T('Notts', 'County'), T('Oldham', 'Athletic', 'Borough'), T('Salford', 'City'), T('Shrewsbury', 'Town'), T('Swindon', 'Town'), T('Tranmere', 'Rovers'), T('Walsall')],
+];
+// Second words with weights: the common English ones most of the time, rarer ones for colour.
+export const REAL_SUFFIX = [['United', 4], ['City', 4], ['Town', 4], ['Rovers', 3], ['Athletic', 3], ['Albion', 3], ['County', 3], ['Wanderers', 2], ['Rangers', 2], ['Borough', 2], ['Villa', 1], ['Orient', 0.6], ['Celtic', 0.6], ['Harriers', 0.8], ['Victoria', 0.6], ['Sporting', 0.6], ['Corinthians', 0.5]];

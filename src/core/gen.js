@@ -1,6 +1,6 @@
 // Procedural generation of the football world (seeded).
 import { stream } from './rng.js';
-import { FIRST, LAST, TOWN_A, TOWN_B, CLUB_SUFFIX } from './names.js';
+import { FIRST, LAST, TOWN_A, TOWN_B, CLUB_SUFFIX, REAL_TOWNS, REAL_SUFFIX } from './names.js';
 import { overall, marketValue, weeklyWage, ROLE_WEIGHTS } from './player.js';
 
 export const DIVISIONS = ['Premier Division', 'Championship', 'League One', 'League Two'];
@@ -58,15 +58,34 @@ export function clubName(rng, used) {
   return { name: `Club ${used.size}`, town: `Club ${used.size}` };
 }
 
+/**
+ * Club names for a world: real towns from each division with an invented second word, from their own seeded
+ * stream. Which 20 of the 24 towns appear, and which club is strongest, changes with the seed.
+ */
+export function realClubNames(seed) {
+  const rng = stream(seed, 'club-names'), taken = new Set();
+  return REAL_TOWNS.map(list => {
+    const pick = [...list];
+    for (let i = pick.length - 1; i > 0; i--) { const j = rng.int(0, i); [pick[i], pick[j]] = [pick[j], pick[i]]; }
+    return pick.slice(0, 20).map(({ town, avoid }) => {
+      const ok = REAL_SUFFIX.filter(([sfx]) => !avoid.includes(sfx) && !taken.has(`${town} ${sfx}`));
+      const name = `${town} ${rng.weighted(ok, ([, w]) => w)[0]}`;
+      taken.add(name);
+      return { name, town };
+    });
+  });
+}
+
 export function generateWorld(seed) {
   const rng = stream(seed, 'world');
   pidCounter = 0;
   const used = new Set(), clubs = [], players = {};
   const badges = ['shield', 'round', 'crest', 'diamond', 'hex'], patterns = ['plain', 'stripe', 'half', 'band', 'chevron'], tones = ['#111111', '#E60023', '#8E8E93', '#111111'];
-  const biases = ['balanced', 'balanced', 'attack', 'defend', 'press'];
+  const biases = ['balanced', 'balanced', 'attack', 'defend', 'press'], real = realClubNames(seed);
   DIVISIONS.forEach((div, d) => {
     for (let i = 0; i < 20; i++) {
-      const { name, town } = clubName(rng, used);
+      clubName(rng, used); // still drawn, so players and strengths for a seed are as before
+      const { name, town } = real[d][i];
       const strength = DIV_BASE[d] + DIV_SPREAD[d] * (1 - (2 * i) / 19) + rng.normal(0, 1.2);
       const club = {
         id: `c${clubs.length + 1}`, name, short: town.slice(0, 3).toUpperCase(), division: d, strength,

@@ -1,5 +1,5 @@
 # 1. Calibration (100,000 matches, AI tactics, all divisions)
-time 166.994s | goals/match 2.80 | xG/match 2.79 | home 43.6% draw 24.1% away 32.2% | 0-0 8.0% | shots/team 10.8 | on target 39.4% | yellows 3.13 reds 0.096 injuries 0.18
+time 188.226s | goals/match 2.80 | xG/match 2.79 | home 43.6% draw 24.1% away 32.2% | 0-0 8.0% | shots/team 10.8 | on target 39.4% | yellows 3.13 reds 0.096 injuries 0.18
 PASS  Average goals 2.5–3.0
 PASS  Home wins 42–48%
 PASS  Draws 22–28%
@@ -91,6 +91,6 @@ PASS  Player population stays stable (retirements balanced by intake)
 PASS  Division hierarchy is preserved after 10 seasons
 PASS  Club finances stay broadly sustainable (5 of 80 clubs in debt)
 PASS  Every club plays 38 matches; tables add up; 3 up / 3 down at every boundary; 20 clubs per division
-  (10 seasons simulated in 34.1s)
+  (10 seasons simulated in 39.2s)
 
 All checks passed

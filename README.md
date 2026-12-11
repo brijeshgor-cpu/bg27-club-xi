@@ -114,6 +114,7 @@ Every check in the suite passes. Known weaknesses:
 
 ## Changelog
 
+- **Club names use real towns.** Each division takes towns from its real 2025–26 English counterpart with an invented second word (e.g. Barnet Athletic); real club names are avoided. Lower divisions draw a seeded 20 of 24 towns. Existing saves keep their names.
 - **Every new career starts in League Two.** The new-career screen lists only League Two clubs; climb through promotion or job offers. Existing saves are unaffected.
 
 - **New career screen:** the world seed is now behind an "Advanced: world seed" link. A random seed is still generated, and you can still type or reroll one to share a world. The seed for an existing career is shown in the menu.
