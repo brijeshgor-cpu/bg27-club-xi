@@ -113,6 +113,39 @@ export function userFixture(c) {
   return fx ? { ...fx, div: d, kind: c.round === PLAYOFF_SEMI ? 'Play-off semi-final' : 'Play-off final', neutral: c.round === PLAYOFF_FINAL } : null;
 }
 
+/**
+ * The user's next matches in order, as far as they are known: league fixtures (and play-offs once drawn)
+ * plus cup ties already drawn. Later cup rounds the club might reach are flagged as `maybe`.
+ * Each injured or suspended player misses exactly the club's next N matches.
+ */
+export function upcomingMatches(c, n = 8) {
+  const out = [], club = userClub(c), d = club.division, cup = c.cup;
+  const alive = cup && cup.season === c.season && !cup.winner && cup.exit[club.id] == null;
+  const mine = f => f.h === club.id || f.a === club.id;
+  const add = (round, fx, kind) => out.push({ round, kind, opp: fx ? (fx.h === club.id ? fx.a : fx.h) : null, home: fx ? fx.h === club.id && !fx.neutral : null, maybe: !fx });
+  for (let r = c.round; r < LEAGUE_ROUNDS && out.length < n; r++) {
+    const s = alive ? CUP_ROUNDS.findIndex(R => R.at === r) : -1;
+    if (s >= 0 && s >= cup.stage && !(s === cup.stage && cup.rounds[s].played)) {
+      const tie = s === cup.stage ? cup.rounds[s].ties.find(mine) : null;
+      // In the current stage with no tie means a bye into a later round (or not entered yet).
+      if (tie || s > cup.stage) add(r, tie || null, `${CUP_NAME} ${CUP_ROUNDS[s].name.toLowerCase()}`);
+    }
+    const fx = c.fixtures[d][r]?.find(mine);
+    if (fx && (r > c.round || fx.hg == null)) add(r, fx, 'league');
+  }
+  if (out.length < n && c.round <= PLAYOFF_FINAL) { const f = userFixture(c); if (f && c.round >= LEAGUE_ROUNDS) add(c.round, f, f.kind); }
+  return out.slice(0, n);
+}
+
+/** When an unavailable player can play again: { n, back } where back is the first match he is free for. */
+export function returnInfo(c, p) {
+  const n = Math.max(p.injury || 0, p.suspended || 0);
+  if (!n) return null;
+  const list = upcomingMatches(c, 12), sure = list.filter(x => !x.maybe);
+  const back = sure[n] || null, maybeCup = list.slice(0, list.indexOf(back) < 0 ? list.length : list.indexOf(back)).some(x => x.maybe);
+  return { n, why: p.suspended >= (p.injury || 0) ? 'suspended' : 'injured', back, missing: sure.slice(0, n), sooner: maybeCup };
+}
+
 /** Validate the user's XI: replace unavailable players with the best available alternatives. */
 export function ensureLineup(c) {
   const players = squad(c), byId = new Map(players.map(p => [p.id, p])), notes = [];
@@ -190,8 +223,8 @@ function applyResult(c, fx, res, rng) {
     p.goals += r.goals; p.assists += r.assists;
     const sideGoals = res.score[r.side], oppGoals = res.score[1 - r.side];
     p.morale = Math.max(10, Math.min(98, p.morale + (sideGoals > oppGoals ? 4 : sideGoals < oppGoals ? -4 : 0) + (r.rating >= 7.5 ? 2 : 0)));
-    if (r.red) p.suspended = Math.max(p.suspended, rng.int(1, 3) + 1);
-    else if (r.yellow) { p.yellows += r.yellow; if (p.yellows >= 5) { p.suspended = 2; p.yellows = 0; } }
+    if (r.red) { p.suspended = Math.max(p.suspended, rng.int(1, 3) + 1); p.susWhy = 'red'; }
+    else if (r.yellow) { p.yellows += r.yellow; if (p.yellows >= 5) { p.suspended = 2; p.yellows = 0; p.susWhy = 'yellows'; } }
   }
   for (const inj of res.injuries) { const p = c.world.players[inj.id]; if (p) p.injury = Math.max(p.injury, inj.matches + 1); }
   return played;
@@ -311,7 +344,10 @@ function playCupRound(c, userRes) {
     if (!R.neutral) { const hc = clubById(c, fx.h), g = Math.round(hc.capacity * 0.8) * TICKET[hc.division]; hc.balance += g; if (hc.id === club.id) book(c, 'gate', g); }
     if (isUser) summary.user = { fx, res };
   }
-  for (const p of Object.values(c.world.players)) if (p.clubId) recover(p, playedIds.has(p.id));
+  // Only clubs that played a tie this round recover and count down injuries and suspensions;
+  // everyone else does that once, in the league round of the same week.
+  const inCup = new Set(c.cup.rounds[i].ties.flatMap(f => [f.h, f.a]));
+  for (const p of Object.values(c.world.players)) if (p.clubId && inCup.has(p.clubId)) recover(p, playedIds.has(p.id));
   if (summary.user) {
     const { fx, res } = summary.user, u = fx.h === club.id ? 0 : 1, gf = res.score[u], ga = res.score[1 - u];
     const won = tieWinner(fx) === club.id, r = gf > ga ? 'W' : gf < ga ? 'L' : won ? 'W' : 'L';

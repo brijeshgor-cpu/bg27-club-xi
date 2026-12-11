@@ -264,7 +264,7 @@ function playersHtml(m) {
   const on = all.filter(p => p.onPitch).sort((a, b) => ROLE_ORDER.indexOf(a.role) - ROLE_ORDER.indexOf(b.role)), off = all.filter(p => !p.onPitch);
   const bench = m.benchInfo[side].filter(b => !used.has(b.id));
   const row = p => {
-    const fit = Math.round(liveFit(m, p.id)), bits = [`${p.mins}'`];
+    const fit = Math.round(liveFit(m, p.id)), pi = m.pinfo.get(p.id), bits = [`<b class="ovrtx">OVR ${pi?.ovr ?? '–'}</b>`, `${p.mins}'`];
     if (p.goals) bits.push(`${p.goals} goal${p.goals > 1 ? 's' : ''}`);
     if (p.assists) bits.push(`${p.assists} assist${p.assists > 1 ? 's' : ''}`);
     if (p.shots && !p.goals) bits.push(`${p.shots} shot${p.shots > 1 ? 's' : ''}`);
@@ -275,7 +275,7 @@ function playersHtml(m) {
     return `<button class="li" data-act="mPlayer" data-id="${p.id}" data-side="${side}"><span class="pos ${p.role === 'GK' ? 'GK' : ''}">${p.role}</span><div class="grow"><div class="t">${esc(p.name)}${cards}</div><div class="s">${bits.join(' · ')}</div></div><div class="mfit" title="Fitness"><span class="sm num">${fit}</span><div class="bar"><i class="${fit < 70 ? 'r' : ''}" style="width:${fit}%"></i></div></div><span class="ratingchip ${ratingCls(p.rating)}">${p.rating == null ? '–' : p.rating.toFixed(1)}</span></button>`;
   };
   return `<div class="list">${on.map(row).join('')}</div>${off.length ? `<div class="h3">Off the pitch</div><div class="list">${off.map(row).join('')}</div>` : ''}
-  ${bench.length ? `<div class="h3">Bench</div><div class="list">${bench.map(b => { const pi = m.pinfo.get(b.id); return `<div class="li"><span class="pos ${b.pos}">${b.pos}</span><div class="grow"><div class="t">${esc(b.name)}</div><div class="s">Fitness ${Math.round(pi?.fitness ?? 0)}</div></div><span class="ovr num">${pi?.ovr ?? ''}</span></div>`; }).join('')}</div>` : ''}
+  ${bench.length ? `<div class="h3">Bench</div><div class="list">${bench.map(b => { const pi = m.pinfo.get(b.id); return `<div class="li"><span class="pos ${b.pos}">${b.pos}</span><div class="grow"><div class="t">${esc(b.name)}</div><div class="s"><b class="ovrtx">OVR ${pi?.ovr ?? '–'}</b> · Fitness ${Math.round(pi?.fitness ?? 0)} · Form ${Number(pi?.form || 0).toFixed(1)}</div></div><span class="ovr num">${pi?.ovr ?? ''}</span></div>`; }).join('')}</div>` : ''}
   <p class="note">Live ratings update from what has happened so far. The final rating can differ slightly.</p>
   <div class="h3">Chance creation</div>${networkBlock(m.revealed, all, side, m.st.sides[side].tactics.formation, m.names, m.u, m.netSel)}`;
 }
@@ -554,13 +554,19 @@ export const matchAction = {
   mHelp: () => { const S = window.__S, m = S.match; if (!m) return; if (!m.done) holdForSheet(m); S.sheet = { type: 'help', t: 'match' }; },
   mSubs: d => { const S = window.__S, m = S.match; if (!m || m.done) return; holdForSheet(m); m.subOut = d?.out || null; m.suggestIn = null; S.sheet = { type: 'subs' }; },
   mTactics: () => { const S = window.__S, m = S.match; if (!m || m.done) return; holdForSheet(m); m.pendingT = { ...m.st.sides[m.u].tactics }; m.suggestT = false; S.sheet = { type: 'mtactics' }; },
-  mSubOut: d => { const m = window.__S.match; m.subOut = d.id; },
+  mSubOut: d => { const m = window.__S.match; m.subOut = m.subOut === d.id ? null : d.id; m.suggestIn = null; },
   mSubIn: d => {
-    const S = window.__S, m = S.match; if (!m.subOut) return;
+    const S = window.__S, m = S.match; if (!m.subOut || m.done) return;
+    const outName = lp(m)[m.u].find(p => p.id === m.subOut)?.name || '';
     const ok = userSub(m.st, m.u, m.subOut, d.id);
-    if (ok) { const ev = m.st.events[m.st.events.length - 1]; revealAction(m, ev); m.ins = m.ins.filter(i => i.act?.type !== 'sub' || (i.act.out !== m.subOut && i.act.in !== d.id)); }
-    m.subOut = null; S.sheet = null; releaseSheet(m);
+    if (ok) {
+      const ev = m.st.events[m.st.events.length - 1]; revealAction(m, ev);
+      m.ins = m.ins.filter(i => i.act?.type !== 'sub' || (i.act.out !== m.subOut && i.act.in !== d.id));
+      toast(`${m.pinfo.get(d.id)?.name || 'Substitute'} on for ${outName}`);
+    } else toast('That change cannot be made right now');
+    m.subOut = null; m.suggestIn = null; m._lpKey = null; m.dirty = true;
   },
+  mSubDone: () => { const S = window.__S, m = S.match; if (!m) return; m.subOut = null; S.sheet = null; releaseSheet(m); },
   mSetT: d => { const m = window.__S.match; m.pendingT[d.k] = d.v; },
   mApplyT: () => {
     const S = window.__S, m = S.match, cur = m.st.sides[m.u].tactics;
@@ -576,15 +582,7 @@ export const matchAction = {
     <div class="sm muted" style="margin:18px 0 6px">Smart Pause</div><div class="seg">${[['off', 'Off'], ['key', 'Key moments'], ['all', 'Plus advice']].map(([k, l]) => `<button class="${m.smart === k ? 'on' : ''}" data-act="mSmart" data-v="${k}">${l}</button>`).join('')}</div>
     <p class="note">Key moments: goals, red cards, injuries to your players and half-time. Plus advice also pauses when your assistant has strong advice.</p>`;
   },
-  subSheet: S => {
-    const m = S.match, side = m.st.sides[m.u];
-    const left = 5 - side.subsUsed;
-    if (!left) return '<h3>Substitutions</h3><p>You have used all five substitutions.</p>';
-    if (!m.subOut) return `<h3>Who comes off? <small class="muted" style="font-size:14px">${left} left</small></h3><div class="list">${side.onPitch.map(x => `<button class="li" data-act="mSubOut" data-id="${x.p.id}"><span class="pos ${x.role === 'GK' ? 'GK' : ''}">${x.role}</span><div class="grow"><div class="t">${esc(x.p.name)}${x.yellow ? ' <span class="tag" style="background:#F5C400;color:#111">YC</span>' : ''}</div><div class="s">Fitness ${Math.round(x.fit)}</div></div><div style="width:60px"><div class="bar"><i class="${x.fit < 65 ? 'r' : ''}" style="width:${x.fit}%"></i></div></div></button>`).join('')}</div>`;
-    const out = side.onPitch.find(x => x.p.id === m.subOut);
-    const bench = side.bench.filter(p => !side.usedBench.has(p.id)).sort((x, y) => roleRating(y, out.role) * familiarity(y.pos, out.role) - roleRating(x, out.role) * familiarity(x.pos, out.role));
-    return `<h3>Replace ${esc(out.p.name.split(' ').slice(-1)[0])}</h3><div class="list">${bench.map(p => `<button class="li ${m.suggestIn === p.id ? 'sugg' : ''}" data-act="mSubIn" data-id="${p.id}"><span class="pos ${p.pos}">${p.pos}</span><div class="grow"><div class="t">${esc(p.name)}${m.suggestIn === p.id ? ' <span class="tag sg">Suggested</span>' : ''}</div><div class="s">Fitness ${p.fitness} · plays ${out.role}</div></div><span class="ovr num">${p.ovr}</span></button>`).join('') || '<div class="empty">No substitutes available</div>'}</div><p class="note">The substitute takes the ${out.role} role.</p>`;
-  },
+  subSheet: S => subPitchSheet(S.match),
   tacticsSheet: S => {
     const m = S.match, t = m.pendingT;
     const seg = (k, opts) => `<div class="sm muted" style="margin:14px 0 6px">${{ mentality: 'Mentality', style: 'Playing style', press: 'Pressing', width: 'Width' }[k]}</div><div class="seg">${opts.map(o => `<button class="${t[k] === o ? 'on' : ''}" data-act="mSetT" data-k="${k}" data-v="${o}">${o}</button>`).join('')}</div>`;
@@ -596,6 +594,57 @@ export const matchAction = {
 /** Sheets opened during play pause the match, and closing them resumes it only if it was running before. */
 function holdForSheet(m) { m.sheetPaused = !m.paused && !m.hold; if (m.hold) { m.hold = null; } m.paused = true; }
 function releaseSheet(m) { if (m.sheetPaused) { m.paused = false; m.pauseWhy = null; } m.sheetPaused = false; m.suggestIn = null; m.suggestT = false; }
+
+const surnameOf = n => n.split(' ').slice(-1)[0];
+const fitLabel = (p, role) => p.pos === role ? 'Natural' : familiarity(p.pos, role) >= 0.85 ? 'Can play' : 'Out of position';
+
+/** Your players on the pitch, placed in the current formation's slots (from what has been shown so far). */
+function pitchSlots(m) {
+  const side = m.st.sides[m.u], slots = FORMATIONS[side.tactics.formation];
+  const engRole = new Map(side.onPitch.map(x => [x.p.id, x.role]));
+  const on = lp(m)[m.u].filter(p => p.onPitch).map(p => ({ ...p, role: engRole.get(p.id) || p.role }));
+  const used = new Set(), out = slots.map(([role, x, y]) => ({ role, x, y, p: null }));
+  for (const sl of out) { const p = on.find(q => !used.has(q.id) && q.role === sl.role); if (p) { sl.p = p; used.add(p.id); } }
+  for (const sl of out) if (!sl.p) { const p = on.find(q => !used.has(q.id)); if (p) { sl.p = p; used.add(p.id); } }
+  return out;
+}
+
+function subPitchSheet(m) {
+  const side = m.st.sides[m.u], left = 5 - side.subsUsed, slots = pitchSlots(m);
+  const W = 300, H = 390, px = x => 28 + x * (W - 56), py = y => H - 52 - Math.max(0, Math.min(1, (y - 0.05) / 0.77)) * (H - 96); // spread the formation over the whole box
+  const marks = slots.map(sl => {
+    const X = px(sl.x), Y = py(sl.y);
+    if (!sl.p) return `<g class="sp empty"><circle cx="${X}" cy="${Y}" r="17"/><text x="${X}" y="${Y + 4}" class="so">–</text><text x="${X}" y="${Y + 31}" class="nm">${sl.role}</text></g>`;
+    const p = sl.p, pi = m.pinfo.get(p.id), fit = Math.round(liveFit(m, p.id)), sel = m.subOut === p.id;
+    const arc = 2 * Math.PI * 20, rc = ratingCls(p.rating);
+    return `<g class="sp ${sel ? 'sel' : ''} ${sl.role === 'GK' ? 'gk' : ''}" data-act="mSubOut" data-id="${p.id}" role="button" aria-label="${esc(p.name)}, ${sl.role}, overall ${pi?.ovr}, rating ${p.rating == null ? 'none' : p.rating.toFixed(1)}, fitness ${fit}">
+      <circle cx="${X}" cy="${Y}" r="25" class="hit"/>
+      <circle cx="${X}" cy="${Y}" r="20" class="ring"/><circle cx="${X}" cy="${Y}" r="20" class="fit ${fit < 70 ? 'lo' : ''}" stroke-dasharray="${(arc * fit / 100).toFixed(1)} ${arc.toFixed(1)}" transform="rotate(-90 ${X} ${Y})"/>
+      <circle cx="${X}" cy="${Y}" r="16.5" class="dot"/><text x="${X}" y="${Y + 5}" class="ovr">${pi?.ovr ?? ''}</text>
+      <g class="rt ${rc}"><rect x="${X + 9}" y="${Y - 27}" width="26" height="15" rx="5"/><text x="${X + 22}" y="${Y - 16}">${p.rating == null ? '–' : p.rating.toFixed(1)}</text></g>
+      ${p.yellow ? `<rect x="${X - 27}" y="${Y - 26}" width="8" height="11" rx="1.5" class="yc"/>` : ''}
+      <text x="${X}" y="${Y + 34}" class="nm">${esc(surnameOf(p.name))}</text></g>`;
+  }).join('');
+  const pitch = `<svg class="subpitch" viewBox="0 0 ${W} ${H}" role="img" aria-label="Your team on the pitch">
+    <rect x="6" y="6" width="${W - 12}" height="${H - 12}" rx="8" class="pf"/><line x1="6" y1="20" x2="${W - 6}" y2="20" class="pl"/>
+    <path d="M${W / 2 - 50} ${H - 6}v-40h100v40M${W / 2 - 22} ${H - 6}v-14h44v14" class="pl"/><path d="M${W / 2 - 34} 20a34 34 0 0 0 68 0" class="pl"/>
+    ${marks}</svg>`;
+  const legend = '<div class="sublegend"><span><b class="k ovr">64</b> overall</span><span><b class="k rt">6.8</b> match rating</span><span><i class="k ring"></i> fitness</span></div>';
+  let lower;
+  const sel = m.subOut && slots.find(sl => sl.p?.id === m.subOut);
+  if (!left) lower = '<p class="note">You have used all five substitutions.</p>';
+  else if (!sel) lower = `<p class="note center" style="margin-top:4px">Tap a player to replace them.</p>`;
+  else {
+    const role = sel.role, outP = sel.p, outPi = m.pinfo.get(outP.id);
+    const bench = side.bench.filter(p => !side.usedBench.has(p.id)).map(p => ({ p, v: Math.round(roleRating(p, role) * familiarity(p.pos, role)), fit: Math.round(liveFit(m, p.id)) })).sort((a, b) => b.v - a.v);
+    const outV = outPi ? Math.round(roleRating(outPi, role) * familiarity(outPi.pos, role)) : null;
+    lower = `<div class="subhead"><div><b>Replace ${esc(outP.name)}</b><div class="sm muted">${role} · rating in role ${outV ?? '–'} · fitness ${Math.round(liveFit(m, outP.id))} · match ${outP.rating == null ? '–' : outP.rating.toFixed(1)}</div></div><button class="linkbtn sm" data-act="mSubOut" data-id="${outP.id}">Cancel</button></div>
+    <div class="list subsl">${bench.map(({ p, v, fit }) => `<button class="li ${m.suggestIn === p.id ? 'sugg' : ''}" data-act="mSubIn" data-id="${p.id}"><span class="pos ${p.pos}">${p.pos}</span><div class="grow"><div class="t">${esc(p.name)}${m.suggestIn === p.id ? ' <span class="tag sg">Suggested</span>' : ''}</div><div class="s">${fitLabel(p, role)} · OVR ${p.ovr} · Fit ${fit} · Form ${Number(p.form || 0).toFixed(1)}</div></div><div class="rolev"><b class="num ${outV != null && v > outV ? '' : 'muted'}">${v}</b><span>as ${role}</span></div></button>`).join('') || '<div class="empty">No substitutes left on the bench</div>'}</div>
+    <p class="note">The big number is each substitute's rating as ${role}, after any penalty for playing out of position; compare it with ${esc(surnameOf(outP.name))}'s ${outV ?? '–'}. Form is their recent average match rating.</p>`;
+  }
+  return `<div class="hrow"><h3 style="margin:0">Substitutions</h3><span class="sm muted">${left} of 5 left</span></div>${pitch}${legend}${lower}
+  <button class="btn ghost" style="margin-top:14px" data-act="mSubDone">Done</button>`;
+}
 
 /** Player panel: one player's match so far. */
 export function playerSheet(S) {

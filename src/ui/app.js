@@ -22,6 +22,7 @@ import { startMatch, renderMatch, matchAction, playerSheet } from './match.js';
 import { seasonBlock } from './analysis.js';
 import { renderPost } from './post.js';
 
+export { absence };
 export const S = { career: null, slot: 1, view: 'start', sheet: null, match: null, post: null, prefs: { theme: 'auto', speed: 'interactive', smartPause: 'key' }, ui: { squadTab: 'all', tf: { tab: 'market', pos: 'ALL', sort: 'ovr', maxAge: 40, maxPrice: 0 }, lg: { tab: 'table', div: null, round: null } }, newc: null, busy: false };
 const $app = document.getElementById('app');
 window.__S = S;
@@ -333,16 +334,34 @@ function statusOf(c, id) {
   if (j >= 0) return { k: 'sub', label: 'SUB', order: 20 + j };
   return { k: 'res', label: '', order: 40 };
 }
+/** Plain-words return date for an injured or suspended user player. */
+function matchLabel(c, x) {
+  const opp = x.opp ? C.clubById(c, x.opp)?.name : null;
+  const what = x.kind === 'league' ? `Matchday ${x.round + 1}` : x.kind;
+  return `${what}${opp ? ` ${x.home ? 'vs' : 'at'} ${opp}` : ''} · ${roundDate(c.season, x.round)}`;
+}
+function absence(c, p) {
+  const r = C.returnInfo(c, p); if (!r) return null;
+  const why = r.why === 'injured' ? 'Injured' : p.susWhy === 'yellows' ? 'Suspended (5 yellow cards)' : p.susWhy === 'red' ? 'Suspended (red card)' : 'Suspended';
+  return { ...r, why, miss: `misses the next ${r.n === 1 ? 'match' : `${r.n} matches`}`, backText: r.back ? `Available again for ${matchLabel(c, r.back)}${r.sooner ? ' (sooner if he plays a cup tie in between)' : ''}` : 'Out for the rest of the season' };
+}
+const unTag = p => p.injury ? `<span class="tag out">INJ ${p.injury}</span>` : p.suspended ? `<span class="tag out sus">${p.susWhy === 'red' ? '<i class="rc"></i>' : 'BAN'} ${p.suspended}</span>` : '';
+function unavailableBlock(c) {
+  const out = C.squad(c).filter(p => p.injury || p.suspended);
+  if (!out.length) return '';
+  return `<div class="h2">Unavailable <small>${out.length}</small></div><div class="list unav">${out.map(p => { const a = absence(c, p); return `<button class="li" data-act="player" data-id="${p.id}">${posTag(p)}<div class="grow"><div class="t">${esc(p.name)} ${unTag(p)}</div><div class="s"><b class="red">${a.why}</b> · ${a.miss}</div><div class="s">${esc(a.backText)}</div></div><span class="ovr num">${p.ovr}</span></button>`; }).join('')}</div>`;
+}
 function playerRow(p, extra = '') {
   const c = S.career, st = statusOf(c, p.id);
-  const un = p.injury ? `<span class="tag out">INJ ${p.injury}</span>` : p.suspended ? `<span class="tag out">SUS ${p.suspended}</span>` : '';
+  const un = unTag(p);
   const tag = st.k === 'xi' ? `<span class="tag xi">${st.label}</span>` : st.k === 'sub' ? '<span class="tag sub">SUB</span>' : '';
   return `<button class="li" data-act="player" data-id="${p.id}">${posTag(p)}<div class="grow"><div class="t">${esc(p.name)}${c.lineup.captain === p.id ? '<span class="cap">C</span>' : ''}${p.listed ? ' <span class="tag">LISTED</span>' : ''}</div>
   <div class="s">Age ${p.age} · Fit ${p.fitness} · Form ${p.form.toFixed(1)} · Mor ${Math.round(p.morale)}</div></div>${un}${tag}
   <div class="mbars" aria-hidden="true">${bar(p.fitness, 100, 80)}${bar(formTo100(p.form), 100, 40)}${bar(p.morale, 100, 45)}</div><span class="ovr num">${p.ovr}</span>${extra}</button>`;
 }
 function viewSquad() {
-  const c = S.career, sq = C.squad(c);
+  const c = S.career; C.ensureLineup(c); // banned or injured players never sit in the XI
+  const sq = C.squad(c);
   const sorted = [...sq].sort((a, b) => statusOf(c, a.id).order - statusOf(c, b.id).order || b.ovr - a.ovr);
   const xi = sorted.filter(p => statusOf(c, p.id).k === 'xi'), subs = sorted.filter(p => statusOf(c, p.id).k === 'sub'), res = sorted.filter(p => statusOf(c, p.id).k === 'res');
   const tired = xi.filter(p => p.fitness < 80).length;
@@ -352,6 +371,7 @@ function viewSquad() {
   return `${header({ title: 'Squad', right: `<button class="iconbtn" data-act="autoPick" aria-label="Auto pick">${icon('wand')}</button>` })}<main>
   ${seg}
   <div class="row" style="gap:10px"><button class="btn ghost" data-act="autoPick">${icon('wand')} Pick strongest XI</button><button class="btn ghost" data-act="rotate" ${tired ? '' : 'disabled'}>${icon('pulse')} Rotate tired${tired ? ` (${tired})` : ''}</button></div>
+  ${unavailableBlock(c)}
   <div class="legend"><span>Fitness</span><span>Form</span><span>Morale</span></div>
   <div class="h2" style="margin-top:6px">Starting XI <small>${c.tactics.formation}</small></div><div class="list">${xi.map(p => playerRow(p)).join('')}</div>
   <div class="h2">Substitutes <small>${subs.length}/7</small></div><div class="list">${subs.map(p => playerRow(p)).join('') || '<div class="empty">No substitutes selected</div>'}</div>
@@ -708,7 +728,7 @@ function sheetPlayer(p) {
   <div><span>Fitness</span><b>${p.fitness}%</b></div><div><span>Morale</span><b>${Math.round(p.morale)}</b></div><div><span>Form</span><b>${p.form.toFixed(1)}</b></div>
   <div><span>Apps</span><b>${p.apps}</b></div><div><span>Goals</span><b>${p.goals}</b></div><div><span>Contract</span><b>S${p.contract}</b></div></div>
   ${mine ? playerReport(c, p) : ''}
-  ${p.injury ? `<p class="red" style="font-weight:600">Injured: out for ${p.injury} match${p.injury > 1 ? 'es' : ''}.</p>` : ''}${p.suspended ? `<p class="red" style="font-weight:600">Suspended for ${p.suspended} match${p.suspended > 1 ? 'es' : ''}.</p>` : ''}
+  ${mine && (p.injury || p.suspended) ? (a => `<div class="unavcard"><b>${a.why}</b>: ${a.miss}.<div>${esc(a.backText)}.</div>${a.missing.length ? `<div class="sm">Misses: ${a.missing.map(x => esc(matchLabel(c, x))).join('; ')}</div>` : ''}</div>`)(absence(c, p)) : `${p.injury ? `<p class="red" style="font-weight:600">Injured: out for ${p.injury} match${p.injury > 1 ? 'es' : ''}.</p>` : ''}${p.suspended ? `<p class="red" style="font-weight:600">Suspended for ${p.suspended} match${p.suspended > 1 ? 'es' : ''}.</p>` : ''}`}
   ${actions}`;
 }
 

@@ -114,6 +114,9 @@ Every check in the suite passes. Known weaknesses:
 
 ## Changelog
 
+- **Substitutions on a pitch.** In-match substitutions show your team in formation: each player's overall rating, live match rating and a fitness ring. Tap a player, then pick from a bench sorted by rating in that role (natural, can play, out of position). Make several changes, then tap Done. The Players tab now shows OVR for everyone.
+- **Clear unavailability.** Squad lists injured and suspended players at the top, with the reason (red card or 5 yellows), how many matches they miss and the exact match they are available again. The player panel and full-time screen say the same.
+- **Fix: injuries and suspensions no longer count down twice in cup weeks** your club is not playing in the cup; each now counts the club's own matches.
 - **Help everywhere.** A ? button at the top of every screen (Home, Squad, Tactics, Transfers, League, the match, full time, season review, new career) and on the Finances, Training and Board panels explains each part. The main menu has a How to play overview. Opening help during a match pauses it.
 - **Fix: the wage limit now resets every summer** for your new division, income and wage bill; raises granted by the board carry over. The season review shows the old and new limit.
 - **New main menu and crest.** The start screen shows the BG27 Club XI crest (inline SVG that follows light and dark themes) and four large options: Continue career (latest save), New career (first free slot, or pick one to replace), Saved careers (load, delete, import) and Settings (theme, default match speed, Smart Pause). The world seed is no longer shown in the in-game menu.

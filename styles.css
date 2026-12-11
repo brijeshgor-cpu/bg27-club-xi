@@ -513,3 +513,49 @@ table.halves { width: 100%; border-collapse: collapse; font-size: 15px; }
 .iconbtn.mhelp { width: 34px; height: 34px; color: var(--ink2); }
 .hrow { display: flex; align-items: center; justify-content: space-between; gap: 8px; }
 .iconbtn.hq { width: 36px; height: 36px; color: var(--ink2); margin: -6px -6px -6px 0; }
+
+/* In-match substitutions pitch */
+.subpitch { display: block; width: 100%; max-width: 420px; margin: 10px auto 0; }
+.subpitch .pf { fill: var(--pitch); stroke: var(--pitch-line); stroke-width: 1.5; }
+.subpitch .pl { fill: none; stroke: var(--pitch-line); stroke-width: 1.5; }
+.subpitch .sp { cursor: pointer; }
+.subpitch .sp .hit { fill: transparent; }
+.subpitch .sp .ring { fill: none; stroke: var(--line); stroke-width: 3.5; }
+.subpitch .sp .fit { fill: none; stroke: var(--ink); stroke-width: 3.5; stroke-linecap: round; }
+.subpitch .sp .fit.lo { stroke: var(--red); }
+.subpitch .sp .dot { fill: var(--bg); stroke: var(--ink); stroke-width: 1.5; }
+.subpitch .sp.gk .dot { fill: var(--char); stroke: var(--char); }
+.subpitch .sp.gk .ovr { fill: #fff; }
+.subpitch .sp .ovr { font-size: 14px; font-weight: 800; text-anchor: middle; fill: var(--ink); font-variant-numeric: tabular-nums; }
+.subpitch .sp .nm { font-size: 11.5px; font-weight: 600; text-anchor: middle; fill: var(--ink); }
+.subpitch .sp .rt rect { fill: var(--chip); }
+.subpitch .sp .rt text { font-size: 10px; font-weight: 700; text-anchor: middle; fill: var(--ink); }
+.subpitch .sp .rt.hi rect { fill: var(--ink); } .subpitch .sp .rt.hi text { fill: var(--bg); }
+.subpitch .sp .rt.lo rect { fill: var(--red); } .subpitch .sp .rt.lo text { fill: #fff; }
+.subpitch .sp .yc { fill: #F5C400; }
+.subpitch .sp.sel .dot { fill: var(--red); stroke: var(--red); }
+.subpitch .sp.sel .ovr { fill: #fff; }
+.subpitch .sp.sel .nm { fill: var(--red); }
+.subpitch .sp.empty circle { fill: none; stroke: var(--ink2); stroke-dasharray: 3 3; }
+.subpitch .sp.empty .so { font-size: 14px; text-anchor: middle; fill: var(--ink2); }
+.subpitch .sp.empty .nm { fill: var(--ink2); }
+.sublegend { display: flex; justify-content: center; gap: 14px; flex-wrap: wrap; font-size: 12.5px; color: var(--ink2); margin: 6px 0 10px; }
+.sublegend .k { display: inline-grid; place-items: center; min-width: 22px; height: 16px; padding: 0 4px; border-radius: 5px; font-size: 10.5px; margin-right: 4px; vertical-align: -3px; }
+.sublegend .k.ovr { border: 1.5px solid var(--ink); border-radius: 50%; color: var(--ink); width: 16px; min-width: 16px; padding: 0; }
+.sublegend .k.rt { background: var(--chip); color: var(--ink); }
+.sublegend .k.ring { width: 14px; min-width: 14px; height: 14px; border-radius: 50%; border: 3px solid var(--ink); border-right-color: var(--line); }
+.subhead { display: flex; justify-content: space-between; align-items: flex-start; gap: 10px; margin: 6px 0 10px; }
+.rolev { flex: none; text-align: right; min-width: 52px; }
+.rolev b { display: block; font-size: 22px; line-height: 1; }
+.rolev span { font-size: 11.5px; color: var(--ink2); }
+.ovrtx { font-weight: 700; color: var(--ink); }
+
+/* Unavailable players */
+.list.unav .li { box-shadow: inset 3px 0 0 var(--red); }
+.list.unav .s { white-space: normal; overflow: visible; text-overflow: clip; }
+.list.unav .s + .s { color: var(--ink); margin-top: 2px; }
+.tag.sus { display: inline-flex; align-items: center; gap: 3px; }
+.tag.sus i.rc { margin: 0; width: 7px; height: 10px; }
+.unavcard { margin: 10px 0; padding: 12px 14px; border-radius: 12px; background: color-mix(in srgb, var(--red) 10%, transparent); color: var(--ink); font-size: 15px; line-height: 1.4; }
+.unavcard b { color: var(--red); }
+.list.subsl .s { white-space: normal; overflow: visible; text-overflow: clip; }
