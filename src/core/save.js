@@ -83,6 +83,7 @@ export function migrate(data) {
   if (!data.version || data.version < 2) upgradeV2(data); // v1 → v2: negotiations, loans, wage budget
   if (data.version < 3) { if (!data.cup) { setupCup(data); if (data.round > 3) data.cup = null; } data.version = 3; } // v2 → v3: National Cup (mid-season upgrades join it next season)
   if (data.version < 4) { data.ledger ||= {}; data.version = 4; } // v3 → v4: finance ledger and club reports
+  if (data.version < 5) { data.reviews ||= []; data.version = 5; } // v4 → v5: season reviews
   return data;
 }
 

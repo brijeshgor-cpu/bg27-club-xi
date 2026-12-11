@@ -60,8 +60,8 @@ export function render() {
   else if (S.view === 'post') html = renderPost(S);
   else if (!S.career || S.view === 'start') html = viewStart();
   else {
-    const v = { home: viewHome, squad: viewSquad, tactics: viewTactics, transfers: viewTransfers, league: viewLeague }[S.view] || viewHome;
-    html = v() + nav();
+    const v = { home: viewHome, squad: viewSquad, tactics: viewTactics, transfers: viewTransfers, league: viewLeague, review: viewReview }[S.view] || viewHome;
+    html = v() + (S.view === 'review' ? '' : nav());
   }
   if (S.sheet) html += `<div class="scrim" data-act="closeSheet"><div class="sheet" data-stop="1"><div class="grab"></div>${sheetHtml()}</div></div>`;
   $app.innerHTML = html;
@@ -117,7 +117,7 @@ function viewHome() {
   } else if (c.round >= C.SEASON_END) {
     const champ = c.history.length;
     nextCard = seasonCard(c, tbl, pos);
-    playBtn = `<button class="btn" data-act="endSeason">${icon('play')} Start season ${c.season + 1}</button>`;
+    playBtn = `<button class="btn" data-act="endSeason">${icon('trophy')} Season review</button>`;
     void champ;
   } else if (fx) {
     const oppId = fx.h === cl.id ? fx.a : fx.h, opp = C.clubById(c, oppId), home = fx.h === cl.id;
@@ -170,6 +170,70 @@ function seasonCard(c, tbl, pos) {
   ${promoted ? '<b class="red">Promoted!</b>' : relegated ? '<b class="red">Relegated.</b>' : ''} Objective (${esc(c.board.objective.label.toLowerCase())}): <b>${met ? 'achieved' : 'missed'}</b>.</p>
   ${pw ? `<p class="sm muted" style="margin:6px 0 0">Play-off winner: ${esc(C.clubById(c, pw).name)}</p>` : ''}
   ${c.cup?.winner ? `<p class="sm muted" style="margin:6px 0 0">${C.CUP_NAME}: ${c.cup.winner === c.userClubId ? '<b class="red">Winners!</b>' : `${esc(C.cupFinish(c.cup, c.userClubId) || '')} · won by ${esc(C.clubById(c, c.cup.winner).name)}`}</p>` : ''}</div>`;
+}
+
+// ---------- season review ----------
+const hasReview = (c, season) => (c.reviews || []).some(r => r.season === season);
+const signed = (v, f = x => x) => `${v > 0 ? '+' : v < 0 ? '−' : ''}${f(Math.abs(v))}`;
+const OUTCOME = rv => rv.champion ? (rv.division === 0 ? 'Champions' : 'Champions · Promoted') : rv.promoted ? (rv.playoff?.final?.won ? 'Promoted via the play-offs' : 'Promoted') : rv.relegated ? 'Relegated' : null;
+
+function viewReview() {
+  const c = S.career, rv = (c.reviews || []).find(r => r.season === S.ui.review);
+  if (!rv) return `${header({ title: 'Season review', back: 'reviewDone' })}<main><div class="empty">No review stored for this season.</div></main>`;
+  const latest = rv.season === c.season - 1 && c.round === 0, b = rv.board, out = OUTCOME(rv), a = rv.awards;
+  const award = (label, p, stat) => p ? `<div class="li"><div class="grow"><div class="s">${label}</div><div class="t">${esc(p.name)} <span class="muted sm">${esc(p.pos)}${p.age ? ` · ${p.age}` : ''}</span></div></div><span class="sm" style="font-weight:700">${stat}</span></div>` : '';
+  const tie = r => `<div class="li"><span class="tag ${r.won ? 'xi' : 'out'}">${r.won ? 'W' : 'L'}</span><div class="grow"><div class="t">${esc(r.opp)} <span class="muted sm">(${r.venue})</span></div><div class="s">${esc(r.round)}</div></div><span class="num" style="font-weight:700">${r.score}${r.pens ? ` <span class="sm muted">p ${r.pens}</span>` : ''}</span></div>`;
+  const fin = rv.finance, n = rv.next;
+  const devRow = r => `<div class="li"><div class="grow t">${esc(r.name)}</div><span class="sm muted num">${r.before} → </span><b class="num">${r.after}</b><span class="sm num ${r.after < r.before ? 'red' : ''}" style="min-width:34px;text-align:right">${signed(r.after - r.before)}</span></div>`;
+  const po = rv.playoff;
+  return `${header({ title: `Season ${rv.season} review`, back: 'reviewDone' })}<main class="review">
+  <div class="card rv-hero">
+    <div class="sm muted">${esc(rv.club)} · ${divName(rv.division)}</div>
+    <div class="row" style="gap:14px;align-items:flex-end;margin-top:6px"><div class="rv-pos">${C.ordinal(rv.pos)}</div><div><div style="font-weight:700;font-size:18px">${rv.pts} points</div><div class="sm muted num">W${rv.record.w} D${rv.record.d} L${rv.record.l} · Goals ${rv.record.gf}–${rv.record.ga}</div></div></div>
+    ${out ? `<div class="rv-out ${rv.relegated ? 'bad' : ''}">${esc(out)}</div>` : ''}
+    <div class="sm" style="margin-top:10px">Objective: ${esc(rv.objective.label)} · <b class="${rv.met ? '' : 'red'}">${rv.met ? 'achieved' : 'missed'}</b></div>
+  </div>
+
+  <div class="h2">Board verdict</div>
+  <div class="card rv-board"><div class="row" style="gap:14px"><div class="rv-grade g-${b.grade[0]}">${b.grade}</div><div class="grow"><div style="font-weight:700;font-size:18px">${esc(b.title)}</div>
+    <div class="sm muted">Confidence ${b.before}% → <b>${b.after}%</b> (${signed(b.change)})</div><div class="bar"><i class="${b.after < 30 ? 'r' : ''}" style="width:${b.after}%"></i></div></div></div>
+    <ul class="rv-lines">${b.lines.map(l => `<li>${esc(l)}</li>`).join('')}${b.sacked ? '<li><b class="red">The board has ended your time at the club.</b></li>' : ''}</ul></div>
+
+  <div class="h2">Final table <small>${divName(rv.division)}</small></div>
+  <table class="tbl rv-tbl"><thead><tr><th></th><th>Club</th><th>P</th><th>GD</th><th>Pts</th></tr></thead><tbody>
+  ${rv.table.map(r => `<tr class="z-${C.zone(rv.division, r.pos)} ${r.user ? 'me' : ''}"><td class="p">${r.pos}</td><td class="club">${esc(r.name)}</td><td>${r.p}</td><td>${r.gd > 0 ? '+' : ''}${r.gd}</td><td class="pts">${r.pts}</td></tr>`).join('')}</tbody></table>
+  ${po && (po.semi || po.final) ? `<div class="h2">Play-offs</div><div class="list">${po.semi ? tie({ ...po.semi, round: 'Semi-final' }) : ''}${po.final ? tie({ ...po.final, round: 'Final' }) : ''}</div>` : ''}
+
+  <div class="h2">${C.CUP_NAME} <small>${rv.cup.finish ? esc(rv.cup.finish) : rv.cup.run.length ? '' : 'Did not enter'}</small></div>
+  <div class="list">${rv.cup.run.map(tie).join('') || '<div class="li"><div class="grow sm muted">No cup ties this season.</div></div>'}
+  ${rv.cup.winner && rv.cup.finish !== 'Winners' ? `<div class="li"><div class="grow sm muted">Won by ${esc(rv.cup.winner)}${rv.cup.winnerDiv != null ? ` (${divName(rv.cup.winnerDiv)})` : ''}</div></div>` : ''}</div>
+
+  <div class="h2">Awards</div>
+  <div class="list">${award('Player of the season', a.player, a.player ? `${a.player.avg.toFixed(2)} avg` : '')}${award('Top scorer', a.scorer, a.scorer ? `${a.scorer.goals} goals` : '')}${award('Most assists', a.assists, a.assists ? `${a.assists.assists} assists` : '')}${award('Most appearances', a.apps, a.apps ? `${a.apps.apps} games` : '')}${award('Young player', a.young, a.young ? `${a.young.avg.toFixed(2)} avg` : '')}</div>
+
+  <div class="h2">Development <small>over the summer</small></div>
+  ${rv.development.up.length || rv.development.down.length ? `<div class="list">${rv.development.up.map(devRow).join('')}${rv.development.down.map(devRow).join('')}</div>` : ''}
+  <p class="note">Squad average change: <b>${signed(rv.development.avg, v => v.toFixed(2))}</b> OVR.${rv.departures.retired.length ? ` Retired: ${rv.departures.retired.map(esc).join(', ')}.` : ''}</p>
+
+  <div class="h2">Finances</div>
+  <table class="ledger"><tbody>
+  <tr class="sec"><td colspan="2">Income</td></tr>${fin.income.map(x => `<tr><td>${esc(x.l)}</td><td class="num">${fmtMoney(x.v)}</td></tr>`).join('')}<tr class="tot"><td>Total income</td><td class="num">${fmtMoney(fin.tin)}</td></tr>
+  <tr class="sec"><td colspan="2">Spending</td></tr>${fin.spend.map(x => `<tr><td>${esc(x.l)}</td><td class="num">${fmtMoney(x.v)}</td></tr>`).join('')}<tr class="tot"><td>Total spending</td><td class="num">${fmtMoney(fin.tout)}</td></tr>
+  <tr class="net"><td>Profit / loss</td><td class="num ${fin.net < 0 ? 'red' : ''}">${fin.net >= 0 ? '+' : '−'}${fmtMoney(Math.abs(fin.net))}</td></tr></tbody></table>
+  <p class="note">Bank balance at the end of the season: <b class="${fin.balance < 0 ? 'red' : ''}">${fmtMoney(fin.balance)}</b>.</p>
+
+  ${rv.departures.expired.length || rv.departures.loans.length ? `<div class="h2">Departures</div><div class="list">${rv.departures.expired.map(p => `<div class="li"><span class="pos ${p.pos}">${p.pos}</span><div class="grow"><div class="t">${esc(p.name)}</div><div class="s">Contract expired · age ${p.age}</div></div><span class="ovr num">${p.ovr}</span></div>`).join('')}${rv.departures.loans.map(t => `<div class="li"><div class="grow sm">${esc(t)}</div></div>`).join('')}</div>` : ''}
+
+  <div class="h2">Around the leagues</div>
+  <div class="list wrap">${rv.elsewhere.map(e => `<div class="li"><div class="grow"><div class="t">${divName(e.div)}</div><div class="s">Champions: ${esc(e.champion)}</div>${e.up.length && e.div > 0 ? `<div class="s">Up: ${e.up.map(esc).join(', ')}</div>` : ''}${e.down.length ? `<div class="s">Down: ${e.down.map(esc).join(', ')}</div>` : ''}</div></div>`).join('')}
+  ${rv.cup.winner ? `<div class="li"><div class="grow"><div class="t">${C.CUP_NAME}</div><div class="s">Winners: ${esc(rv.cup.winner)}</div></div></div>` : ''}</div>
+
+  ${n ? `<div class="h2">Season ${n.season} ahead <small>${divName(n.division)}</small></div>
+  <div class="card"><div class="kv"><div><span>Objective</span><b>${esc(n.objective.label)}</b></div><div><span>Transfer budget</span><b>${fmtMoney(n.budget)}</b></div><div><span>Wage bill</span><b class="${n.wageBill > n.wageBudget ? 'red' : ''}">${fmtMoney(n.wageBill)}/wk</b></div><div><span>Wage budget</span><b>${fmtMoney(n.wageBudget)}/wk</b></div><div><span>Squad</span><b>${n.squadSize} players</b></div><div><span>Balance</span><b>${fmtMoney(n.balance)}</b></div></div>
+  ${n.expiring.length ? `<p class="note">Contracts ending after season ${n.season}: ${n.expiring.map(esc).join(', ')}. Renew in Transfers › Squad before they leave.</p>` : ''}
+  ${n.academy.length ? `<p class="note">Academy intake: ${n.academy.map(p => `${esc(p.name)} (${p.pos})`).join(', ')}.</p>` : ''}</div>` : ''}
+  <button class="btn ${b.sacked ? 'dark' : ''}" data-act="${b.sacked && latest ? 'toStart' : 'reviewDone'}" style="margin-top:18px">${b.sacked && latest ? 'Back to careers' : latest ? `${icon('play')} Start season ${n.season}` : 'Done'}</button>
+  </main>`;
 }
 
 // ---------- squad ----------
@@ -423,7 +487,7 @@ function viewLeague() {
   } else {
     const h = c.history;
     body = `<div class="kv"><div><span>Matches</span><b>${c.stats.played}</b></div><div><span>Record</span><b>${c.stats.w}-${c.stats.d}-${c.stats.l}</b></div><div><span>Win rate</span><b>${c.stats.played ? Math.round(c.stats.w / c.stats.played * 100) : 0}%</b></div><div><span>Goals</span><b>${c.stats.gf}–${c.stats.ga}</b></div><div><span>Promotions</span><b>${c.stats.promotions}</b></div><div><span>Trophies</span><b>${c.stats.trophies.length}</b></div></div>
-    <div class="h2">Seasons</div><div class="list">${h.slice().reverse().map(s => `<div class="li"><span class="pos">S${s.season}</span><div class="grow"><div class="t">${C.ordinal(s.pos)} · ${divName(s.div)}</div><div class="s">${s.pts} pts · ${esc(s.objective)}: ${s.met ? 'achieved' : 'missed'}${s.cup ? ` · Cup: ${esc(s.cup)}` : ''}</div></div>${s.promoted ? `<span class="tag xi">UP</span>` : s.relegated ? '<span class="tag out">DOWN</span>' : ''}</div>`).join('') || '<div class="empty">Your first season is under way.</div>'}</div>
+    <div class="h2">Seasons <small>${(c.reviews || []).length ? 'Tap a season for its review' : ''}</small></div><div class="list">${h.slice().reverse().map(s => `<${hasReview(c, s.season) ? `button data-act="review" data-s="${s.season}"` : 'div'} class="li"><span class="pos">S${s.season}</span><div class="grow"><div class="t">${C.ordinal(s.pos)} · ${divName(s.div)}</div><div class="s">${s.pts} pts · ${esc(s.objective)}: ${s.met ? 'achieved' : 'missed'}${s.cup ? ` · Cup: ${esc(s.cup)}` : ''}</div></div>${s.promoted ? `<span class="tag xi">UP</span>` : s.relegated ? '<span class="tag out">DOWN</span>' : ''}${hasReview(c, s.season) ? icon('chev') : ''}</${hasReview(c, s.season) ? 'button' : 'div'}>`).join('') || '<div class="empty">Your first season is under way.</div>'}</div>
     ${c.stats.trophies.length ? `<div class="h2">Trophies</div><div class="list">${c.stats.trophies.map(t => `<div class="li">${icon('trophy')}<div class="grow t">${esc(t)}</div></div>`).join('')}</div>` : ''}`;
   }
   return `${header({ title: 'League' })}<main>
@@ -643,7 +707,9 @@ const A = {
   playMenu: () => { if (S.busy) return; S.sheet = { type: 'play' }; },
   play: d => { if (S.busy) return; S.prefs.speed = d.mode; Save.setPref('speed', d.mode); S.sheet = null; startMatch(S, d.mode); },
   advance: async () => { if (S.busy) return; S.busy = true; try { C.processRound(S.career, null); await autosave(); } finally { S.busy = false; } },
-  endSeason: async () => { if (S.busy) return; S.busy = true; try { const r = C.endSeason(S.career); if (r) toast(`Welcome to season ${S.career.season}`); await autosave(); } finally { S.busy = false; } },
+  endSeason: async () => { if (S.busy) return; S.busy = true; try { const r = C.endSeason(S.career); if (r?.review) { S.ui.review = r.review.season; S.view = 'review'; } await autosave(); } finally { S.busy = false; } },
+  review: d => { S.ui.review = +d.s; S.view = 'review'; S.sheet = null; },
+  reviewDone: () => { const c = S.career; S.view = 'home'; if (!c.sacked && S.ui.review === c.season - 1 && c.round === 0) toast(`Welcome to season ${c.season}`); },
   tfTab: d => { S.ui.tf.tab = d.k; }, sqTab: d => { S.ui.squadTab = d.k; }, tfPos: d => { S.ui.tf.pos = d.p; },
   lgTab: d => { S.ui.lg.tab = d.k; S.ui.lg.cupRound = null; }, cupRound: d => { S.ui.lg.cupRound = +d.i; }, lgDiv: d => { S.ui.lg.div = +d.d; }, lgRound: d => { S.ui.lg.round = Math.max(0, Math.min(37, +d.r)); },
   theme: d => { S.prefs.theme = d.v; applyTheme(); Save.setPref('theme', d.v); },

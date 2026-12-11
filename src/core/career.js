@@ -16,8 +16,9 @@ import { wageBudgetFor, windowTick, closeWindow, loanReturns, contractExpiries, 
 import { createCup, cupPending, userTie, advanceCup, tieWinner, cupFinish, CUP_ROUNDS, CUP_NAME } from './cup.js';
 
 import { book, moraleRound, trainingReport, devStart } from './reports.js';
+import { startReview, finishReview, storeReview, cupBoardBonus } from './season.js';
 
-export const SAVE_VERSION = 4;
+export const SAVE_VERSION = 5;
 export { DIVISIONS };
 
 export function previewWorld(seed) { return generateWorld(seed); }
@@ -346,12 +347,15 @@ export function endSeason(c) {
   summary.cup = cupFinish(c.cup, club.id); summary.cupWinner = c.cup?.winner;
   if (upos === 1) c.stats.trophies.push(`${DIVISIONS[ud]} ${c.season}`);
   if (summary.promoted) c.stats.promotions++;
-  c.board.confidence = Math.max(0, Math.min(100, c.board.confidence + (met ? 18 : -22) + (summary.promoted ? 10 : 0) - (summary.relegated ? 15 : 0)));
+  const confBefore = c.board.confidence;
+  c.board.confidence = Math.max(0, Math.min(100, c.board.confidence + (met ? 18 : -22) + (summary.promoted ? 10 : 0) - (summary.relegated ? 15 : 0) + cupBoardBonus(summary.cup)));
   if (c.board.confidence < 15) { c.sacked = true; addNews(c, 'The board has decided to make a change. You have been sacked.', 'bad'); }
+  const name = id => clubById(c, id)?.name || '?';
+  const review = startReview(c, { club, tables, ud, upos, moves, name, clubDiv: id => clubById(c, id)?.division, objective: c.board.objective, met, promoted: summary.promoted, relegated: summary.relegated });
 
   // Loans end, then unrenewed contracts expire before players age.
-  loanReturns(c, SEASON_OVER);
-  contractExpiries(c);
+  const loans = loanReturns(c, SEASON_OVER);
+  const expired = contractExpiries(c);
   // Ageing, retirement, replacements.
   const pre = squad(c).map(p => ({ id: p.id, name: p.name, before: p.ovr, age: p.age, start: c.dev?.start?.[p.id] ?? p.ovr }));
   const { retired } = seasonAgeing(c.world, c.season, rng, club.id);
@@ -407,6 +411,10 @@ export function endSeason(c) {
   setupSeason(c);
   ensureLineup(c);
   addNews(c, `Season ${c.season} begins. Board objective: ${c.board.objective.label}.`);
+  const nextSquad = squad(c);
+  const next = { season: c.season, division: club.division, objective: { ...c.board.objective }, budget: club.budget, wageBudget: club.wageBudget, wageBill: weeklyWages(club, c.world.players), balance: club.balance, squadSize: club.squad.length,
+    expiring: nextSquad.filter(p => !p.loan && p.contract <= c.season).map(p => p.name), academy: intake.map(p => ({ name: p.name, pos: p.pos, pot: p.potential })) };
+  summary.review = storeReview(c, finishReview(c, review, { expired, loans, development: c.lastSummer, confBefore, confAfter: c.board.confidence, sacked: c.sacked, next: c.sacked ? null : next }));
   return summary;
 }
 

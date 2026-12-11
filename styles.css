@@ -268,3 +268,21 @@ textarea { min-height: 120px; padding: 12px 14px; font-family: ui-monospace, Men
 .ledger tr.sec td { border: 0; padding-top: 14px; font-size: 12px; font-weight: 700; color: var(--ink2); text-transform: uppercase; letter-spacing: .04em; }
 .ledger tr.tot td { font-weight: 700; }
 .ledger tr.net td { font-weight: 800; font-size: 17px; border: 0; padding-top: 12px; }
+
+/* Season review */
+main.review { max-width: 720px; margin-left: auto; margin-right: auto; }
+.review .rv-pos { font-size: 52px; font-weight: 800; line-height: 1; letter-spacing: -1px; }
+.review .rv-out { display: inline-block; margin-top: 10px; background: var(--red); color: #fff; font-weight: 700; font-size: 13px; padding: 4px 10px; border-radius: 8px; }
+.review .rv-out.bad { background: var(--ink); color: var(--bg); }
+.review .rv-grade { flex: none; width: 56px; height: 56px; border-radius: 16px; display: grid; place-items: center; font-size: 24px; font-weight: 800; background: var(--bg); color: var(--ink); border: 1.5px solid var(--ink); }
+.review .rv-grade.g-A, .review .rv-grade.g-E, .review .rv-grade.g-F { border: 0; }
+.review .rv-grade.g-A { background: var(--red); color: #fff; }
+.review .rv-grade.g-E, .review .rv-grade.g-F { background: var(--ink); color: var(--bg); }
+.review .rv-lines { margin: 12px 0 0; padding-left: 18px; font-size: 14px; line-height: 1.45; }
+.review .rv-lines li + li { margin-top: 4px; }
+.review .rv-board .bar { margin-top: 6px; }
+.review .card .kv { grid-template-columns: repeat(2, minmax(0, 1fr)); }
+.review .kv b { font-size: 15px; }
+.review .rv-tbl td.club { max-width: 0; width: 100%; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
+button.li { width: 100%; text-align: left; font: inherit; color: inherit; border: 0; cursor: pointer; }
+.review .wrap .s, .review .wrap .t { white-space: normal; overflow: visible; }

@@ -46,6 +46,7 @@ src/core/            pure game logic, runs in Node and the browser
   negotiation.js     fee haggling, personal terms, loans, incoming bids, renewals, expiries
   cup.js             National Cup: entry rules, random draws, prize money, results
   reports.js         finance ledger, morale drivers, training report, development review
+  season.js          season review: awards, cup and play-off runs, board verdict, next season
   review.js          Manager Review and outcome probabilities
   career.js          orchestration: rounds, play-offs, season rollover, board, news
   save.js            IndexedDB, then localStorage, then memory; versioned migrate()
@@ -54,6 +55,8 @@ test/calibrate.mjs   automated engine and world tests
 test/negotiation.mjs transfer, loan, contract and save-upgrade tests
 test/cup.mjs         cup entry, bracket, determinism and save-upgrade tests
 test/reports.mjs     ledger reconciliation, morale drivers, development projection
+test/season.mjs      season review agrees with table, ledger, cup bracket and board
+test/save.mjs        real v1–v4 saves (test/fixtures) upgrade, play on, round-trip, stay deterministic
 ```
 
 ### How the engine works
@@ -98,6 +101,12 @@ Every check in the suite passes. Known weaknesses:
 - **Wealth concentrates in the Premier Division.** About 10 of 80 clubs carry some debt at any time.
 
 ## Changelog
+
+- **2.5 Season review and save tests**
+  - Season review screen when the season ends: final position and record, board verdict (grade A+ to F, confidence before and after, reasons), full final table, play-off and National Cup runs, awards (player of the season, top scorer, assists, appearances, young player), summer development, the season's profit or loss, departures, every division's champions and movers, and the season ahead (objective, budgets, expiring contracts, academy intake).
+  - Past reviews (last 12 seasons) open from League › History.
+  - Board confidence now also rewards a cup run: quarter-final +2, semi-final +4, final +6, winners +10.
+  - Save format v5. Real saves made by the v1, v2, v3 and v4 game code are kept in test/fixtures and checked to upgrade, play into the next season, export/import and replay identically.
 
 - **2.4 Club reports**
   - Finance summary: a season ledger (matchday, sponsorship, league and cup prize money, sales, loan fees, wages, transfer fees, investment) compared with last season, plus the weekly running profit and what it means for the rest of the season. Tested to match the balance to the pound.
