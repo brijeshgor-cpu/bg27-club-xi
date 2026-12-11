@@ -47,6 +47,8 @@ src/core/            pure game logic, runs in Node and the browser
   cup.js             National Cup: entry rules, random draws, prize money, results
   reports.js         finance ledger, morale drivers, training report, development review
   season.js          season review: awards, cup and play-off runs, board verdict, next season
+  manager.js         manager reputation, board patience, job offers
+  board.js           confidence drivers, mid-season reviews, ultimatums, requests to the board
   review.js          Manager Review and outcome probabilities
   career.js          orchestration: rounds, play-offs, season rollover, board, news
   save.js            IndexedDB, then localStorage, then memory; versioned migrate()
@@ -56,6 +58,7 @@ test/negotiation.mjs transfer, loan, contract and save-upgrade tests
 test/cup.mjs         cup entry, bracket, determinism and save-upgrade tests
 test/reports.mjs     ledger reconciliation, morale drivers, development projection
 test/season.mjs      season review agrees with table, ledger, cup bracket and board
+test/manager.mjs     long auto-managed careers: sacking rate, ultimatums, job moves, requests
 test/save.mjs        real v1–v4 saves (test/fixtures) upgrade, play on, round-trip, stay deterministic
 ```
 
@@ -101,6 +104,19 @@ Every check in the suite passes. Known weaknesses:
 - **Wealth concentrates in the Premier Division.** About 10 of 80 clubs carry some debt at any time.
 
 ## Changelog
+
+- **3.1 Reputation and job market**
+  - Manager reputation from 0 to 100, in tiers from Unknown to World class. It starts by division (League Two 18, Premier 58), rises with objectives, promotions and trophies (worth more in higher divisions, harder at the top), and falls with misses, relegation and sackings.
+  - Reputation sets the sacking line (about 20% for unknowns, 11% for elite managers) and how far above your best player you can sign (3 to 9 OVR, previously a fixed 5).
+  - A sacking no longer ends the career. Clubs that sacked their manager (or lost one) make offers, and at least two always come. Successful managers get offers from bigger clubs at season end, which lapse once the season starts.
+  - Changing clubs keeps your record, trophies and reputation. Open talks end, academy prospects stay behind, and the new board sets an objective adjusted to where the club is mid-season.
+- **3.2 Board 2.0**
+  - Board sheet (tap Board on Home): confidence, the ultimatum line, what moved confidence this season and last, the latest review, reputation, and the clubs you have managed.
+  - Board reviews after matchdays 13 and 26.
+  - A warning, then an ultimatum (a points target over 6 league matches) before any mid-season sacking. Meet it and confidence is restored; a second collapse means the sack.
+  - Requests: more transfer money, a higher wage limit, a funded facility upgrade, or patience (+8 confidence, −3 reputation). Each can be asked once a season; the board shows whether it is Likely, Possible or Unlikely, and a refusal closes the door for 4 rounds.
+  - Rebalanced: objectives now leave a few places of slack (met about half the time by a side playing to its level, previously about 1 in 5); position and results move confidence less each week; confidence partly resets at the start of each season. Auto-managed careers are now sacked in about 13% of their first four seasons (previously over 50%).
+  - Save format v6 (reputation is estimated from history for older saves; sacked careers get offers on upgrade).
 
 - **2.5 Season review and save tests**
   - Season review screen when the season ends: final position and record, board verdict (grade A+ to F, confidence before and after, reasons), full final table, play-off and National Cup runs, awards (player of the season, top scorer, assists, appearances, young player), summer development, the season's profit or loss, departures, every division's champions and movers, and the season ahead (objective, budgets, expiring contracts, academy intake).

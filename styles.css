@@ -88,8 +88,9 @@ main.full { padding-bottom: calc(24px + var(--safe-b)); }
 
 /* Stat trio */
 .trio { display: grid; grid-template-columns: repeat(3, 1fr); margin: 22px 0; }
-.trio > div { display: flex; flex-direction: column; align-items: center; gap: 4px; text-align: center; padding: 0 6px; }
-.trio > div + div { border-left: 1px solid var(--line); }
+.trio > div, .trio > button { display: flex; flex-direction: column; align-items: center; gap: 4px; text-align: center; padding: 0 6px; }
+.trio > * + * { border-left: 1px solid var(--line); }
+.trio > button { background: none; border-top: 0; border-right: 0; border-bottom: 0; font: inherit; color: inherit; cursor: pointer; }
 .trio .ic { width: 30px; height: 30px; }
 .trio b { font-size: 22px; letter-spacing: -.02em; line-height: 1.1; }
 .trio span { font-size: 13px; color: var(--ink2); }
@@ -278,11 +279,16 @@ main.review { max-width: 720px; margin-left: auto; margin-right: auto; }
 .review .rv-grade.g-A, .review .rv-grade.g-E, .review .rv-grade.g-F { border: 0; }
 .review .rv-grade.g-A { background: var(--red); color: #fff; }
 .review .rv-grade.g-E, .review .rv-grade.g-F { background: var(--ink); color: var(--bg); }
-.review .rv-lines { margin: 12px 0 0; padding-left: 18px; font-size: 14px; line-height: 1.45; }
-.review .rv-lines li + li { margin-top: 4px; }
+.rv-lines { margin: 12px 0 0; padding-left: 18px; font-size: 14px; line-height: 1.45; }
+.rv-lines li + li { margin-top: 4px; }
 .review .rv-board .bar { margin-top: 6px; }
 .review .card .kv { grid-template-columns: repeat(2, minmax(0, 1fr)); }
 .review .kv b { font-size: 15px; }
 .review .rv-tbl td.club { max-width: 0; width: 100%; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
 button.li { width: 100%; text-align: left; font: inherit; color: inherit; border: 0; cursor: pointer; }
 .review .wrap .s, .review .wrap .t { white-space: normal; overflow: visible; }
+
+/* Board and jobs */
+.card.ult { display: block; width: 100%; text-align: left; font: inherit; color: inherit; border: 1.5px solid var(--red); margin: -8px 0 14px; cursor: pointer; }
+.card.ult .bar { margin-top: 8px; }
+.card.ult .bar i { background: var(--red); }

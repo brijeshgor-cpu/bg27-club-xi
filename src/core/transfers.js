@@ -22,9 +22,10 @@ export function potentialRange(p, scouted) {
 }
 
 /** Players will not drop to a club far below their level. */
-export function willJoin(p, buyer, world) {
+/** Will a player move here? He must not be far better than the club's best man; `margin` grows with manager reputation. */
+export function willJoin(p, buyer, world, margin = 5) {
   const top = Math.max(...buyer.squad.map(id => world.players[id]?.ovr || 0));
-  return p.ovr <= top + 5;
+  return p.ovr <= top + margin;
 }
 
 export function buy(world, buyer, p, price) {

@@ -1,5 +1,7 @@
 // Versioned saves: IndexedDB, falling back to localStorage, then memory.
-import { SAVE_VERSION, setupCup } from './career.js';
+import { SAVE_VERSION, setupCup, jobOffers } from './career.js';
+import { startRep, clamp } from './manager.js';
+import { stream } from './rng.js';
 import { upgradeV2 } from './negotiation.js';
 
 const DB = 'bg27-club-xi', LEGACY_DB = 'bg27-gaffer', STORE = 'saves', SLOTS = [1, 2, 3];
@@ -84,6 +86,17 @@ export function migrate(data) {
   if (data.version < 3) { if (!data.cup) { setupCup(data); if (data.round > 3) data.cup = null; } data.version = 3; } // v2 → v3: National Cup (mid-season upgrades join it next season)
   if (data.version < 4) { data.ledger ||= {}; data.version = 4; } // v3 → v4: finance ledger and club reports
   if (data.version < 5) { data.reviews ||= []; data.version = 5; } // v4 → v5: season reviews
+  if (data.version < 6) { // v5 → v6: manager reputation, job market, board drivers and requests
+    const club = data.world.clubs.find(x => x.id === data.userClubId), h = data.history || [];
+    const first = h[0]?.div ?? club.division;
+    const est = startRep(first) + h.reduce((t, s) => t + (s.met ? 3 : -3) + (s.promoted ? 5 : 0) - (s.relegated ? 7 : 0) + (s.cup === 'Winners' ? 4 : 0) + (s.pos === 1 ? 4 : 0), 0);
+    data.rep ??= +clamp(est, 5, 90).toFixed(1);
+    data.repLog ||= [];
+    data.spells ||= [{ clubId: club.id, name: club.name, season: h[0]?.season ?? data.season, round: 0 }];
+    data.board.drivers ||= {};
+    data.offers ??= data.sacked ? { season: data.season, round: data.round, sacked: true, list: jobOffers(data, true, stream(data.seed, data.season, data.round, 'jobs')) } : null;
+    data.version = 6;
+  }
   return data;
 }
 

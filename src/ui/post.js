@@ -23,6 +23,7 @@ export function renderPost(S) {
     ${p.review.length ? p.review.map(v => `<div class="rv ${v.tone}"><div class="t"><span class="dot"></span>${esc(v.title)}</div><p>${esc(v.text)}</p></div>`).join('') : '<div class="rv"><p>A routine match: nothing in the data stood out for better or worse.</p></div>'}
     ${motm ? `<div class="h2">Player of the match</div><div class="card motm">${badge(motm.side === 0 ? h : a, 36, { user: motm.side === u })}<div class="grow" style="flex:1"><div style="font-weight:700;font-size:18px">${esc(motm.name)}</div><div class="sm muted">${esc(motm.side === 0 ? h.name : a.name)}</div></div><span class="ratingchip hi" style="font-size:20px">${motm.rating.toFixed(1)}</span></div>` : ''}
     ${p.summary?.cupResult ? `<div class="h2">${C.CUP_NAME}</div><div class="card"><div style="font-size:22px;font-weight:800" class="${p.summary.cupResult.won ? '' : 'red'}">${p.summary.cupResult.trophy ? 'Cup winners!' : p.summary.cupResult.won ? `Through to the ${esc(p.summary.cupResult.next.toLowerCase())}` : 'Knocked out'}</div><div class="sm muted">${p.summary.cupResult.won && !p.summary.cupResult.trophy ? 'The draw is on the League › Cup tab.' : ''}</div></div>` : `<div class="h2">League</div><div class="card row between"><div><div class="sm muted">${p.kind === 'league' ? 'Position' : esc(p.kind)}</div><div style="font-size:28px;font-weight:800">${C.ordinal(p.posAfter)}</div></div><div class="sm ${posDelta > 0 ? '' : posDelta < 0 ? 'red' : 'muted'}" style="font-weight:600;display:flex;align-items:center;gap:4px">${posDelta ? icon(posDelta > 0 ? 'arrowUp' : 'arrowDown') : ''}${posDelta ? `${Math.abs(posDelta)} place${Math.abs(posDelta) > 1 ? 's' : ''}` : p.before.pos == null ? 'First table of the season' : 'No change'}</div></div>`}
+    ${boardCard(p.summary?.board)}
     ${injuries.length || newSusp.length ? `<div class="h2">Injuries and suspensions</div><div class="list">${injuries.map(i => `<div class="li"><span class="tag out">INJ</span><div class="grow t">${esc(i.name)}</div><span class="muted">${i.matches} match${i.matches > 1 ? 'es' : ''}</span></div>`).join('')}${newSusp.map(pl => `<div class="li"><span class="tag out">SUS</span><div class="grow t">${esc(pl.name)}</div><span class="muted">${pl.suspended} match${pl.suspended > 1 ? 'es' : ''}</span></div>`).join('')}</div>` : ''}
     <div class="h2">Fitness and morale <small>after recovery</small></div><div class="list">${fitRows.sort((x, y) => (x.pl.fitness - x.b.fitness) - (y.pl.fitness - y.b.fitness)).map(({ x, pl, b }) => {
       const df = pl.fitness - b.fitness, dm = Math.round(pl.morale - b.morale);
@@ -43,4 +44,13 @@ export function renderPost(S) {
   <div class="seg" style="margin-top:18px">${[['summary', 'Summary'], ['ratings', 'Ratings'], ['stats', 'Stats']].map(([k, l]) => `<button class="${tab === k ? 'on' : ''}" data-act="postTab" data-k="${k}">${l}</button>`).join('')}</div>
   ${body}
   <div style="position:sticky;bottom:calc(16px + var(--safe-b));margin-top:22px"><button class="btn" data-act="postDone">Continue</button></div></main>`;
+}
+
+function boardCard(b) {
+  if (!b) return '';
+  if (b.sacked) return `<div class="h2">The board</div><div class="card"><div style="font-size:20px;font-weight:800" class="red">Sacked</div><p class="sm" style="margin:6px 0 0">${esc(b.sacked)} Job offers are waiting on Home.</p></div>`;
+  const u = b.ultimatum, r = b.review;
+  const ult = u ? (u.issued ? `<b class="red">Ultimatum:</b> ${u.need} points from the next ${u.matches} league matches, or you are sacked.` : u.passed ? `<b>Ultimatum met</b> with ${u.pts} points. The board backs you for now.` : `Ultimatum: ${u.pts} of ${u.need} points, ${u.matches - u.played} match${u.matches - u.played === 1 ? '' : 'es'} left.`) : '';
+  if (!r && !ult) return '';
+  return `<div class="h2">The board</div><div class="card">${r ? `<div style="font-weight:800;font-size:18px">Board review: ${esc(r.status)}</div><ul class="rv-lines">${r.lines.map(l => `<li>${esc(l)}</li>`).join('')}</ul>` : ''}${ult ? `<p class="sm" style="margin:${r ? '10px' : '0'} 0 0">${ult}</p>` : ''}</div>`;
 }

@@ -17,8 +17,10 @@ import { createCup, cupPending, userTie, advanceCup, tieWinner, cupFinish, CUP_R
 
 import { book, moraleRound, trainingReport, devStart } from './reports.js';
 import { startReview, finishReview, storeReview, cupBoardBonus } from './season.js';
+import { startRep, seasonRepChange, sackLine, clubNeed, pickOffers, repTier, clamp } from './manager.js';
+import { adjust, boardRound } from './board.js';
 
-export const SAVE_VERSION = 5;
+export const SAVE_VERSION = 6;
 export { DIVISIONS };
 
 export function previewWorld(seed) { return generateWorld(seed); }
@@ -30,6 +32,7 @@ export function newCareer(world, clubId, manager) {
     lineup: { xi: [], subs: [], captain: null }, training: { focus: 'Passing', intensity: 'Medium' },
     news: [], talks: [], talkSeq: 0, board: { confidence: 60 }, history: [], results: [], scouted: [], shortlist: [], scoutPoints: 3, academy: [], lastMatch: null,
     stats: { played: 0, w: 0, d: 0, l: 0, gf: 0, ga: 0, trophies: [], promotions: 0 }, sacked: false,
+    rep: startRep(clubById({ world }, clubId).division), repLog: [], offers: null, spells: [{ clubId, name: clubById({ world }, clubId).name, season: 1, round: 0 }],
   };
   setupSeason(c);
   const club = userClub(c);
@@ -58,16 +61,32 @@ function setupSeason(c) {
   for (let d = 0; d < 4; d++) c.fixtures[d] = roundRobin(divClubs(c, d).map(x => x.id), rng);
   c.playoffs = {};
   setupCup(c);
-  const club = userClub(c), d = club.division;
-  const ranked = divClubs(c, d).map(x => ({ id: x.id, s: clubStrength(c, x) })).sort((a, b) => b.s - a.s);
-  const rank = ranked.findIndex(x => x.id === club.id) + 1;
-  let objective;
-  if (d === 0) objective = rank <= 3 ? { label: 'Challenge for the title', target: 2 } : rank <= 7 ? { label: 'Finish in the top six', target: 6 } : rank <= 12 ? { label: 'Finish in the top half', target: 10 } : { label: 'Avoid relegation', target: 17 };
-  else objective = rank <= 3 ? { label: 'Win promotion', target: 2 } : rank <= 8 ? { label: 'Reach the play-offs', target: 6 } : rank <= 14 ? { label: 'Finish in the top half', target: 10 } : { label: d === 3 ? 'Finish in the top 16' : 'Avoid relegation', target: d === 3 ? 16 : 17 };
-  c.board.objective = objective;
+  const club = userClub(c);
+  c.board.objective = boardObjective(c);
   devStart(c, squad(c));
   club.wageBudget = wageBudgetFor(club, c.world.players);
   if (!c.academy.length) c.academy = academyIntake(club, c.season, stream(c.seed, c.season, 'academy'), 3).map(p => { c.world.players[p.id] = p; p.clubId = null; p.academyOf = club.id; return p.id; });
+}
+
+/** Where a club's squad ranks in its division (1 = strongest). */
+export function strengthRank(c, id = c.userClubId) {
+  const cl = clubById(c, id);
+  return divClubs(c, cl.division).map(x => ({ id: x.id, s: clubStrength(c, x) })).sort((a, b) => b.s - a.s || a.id.localeCompare(b.id)).findIndex(x => x.id === id) + 1;
+}
+
+/** The board's objective, from squad strength. Joining mid-season, it is adjusted to where the club is now. */
+export function boardObjective(c) {
+  const d = userClub(c).division, rank = strengthRank(c);
+  let o;
+  // Set with a few places of slack, so a squad that plays to its level usually meets it.
+  if (d === 0) o = rank <= 2 ? { label: 'Challenge for the title', target: 3 } : rank <= 4 ? { label: 'Finish in the top six', target: 6 } : rank <= 7 ? { label: 'Finish in the top half', target: 10 } : rank <= 11 ? { label: 'Finish in the top 14', target: 14 } : { label: 'Avoid relegation', target: 17 };
+  else o = rank <= 1 ? { label: 'Win promotion', target: 2 } : rank <= 4 ? { label: 'Reach the play-offs', target: 6 } : rank <= 7 ? { label: 'Finish in the top half', target: 10 } : rank <= 11 ? { label: 'Finish in the top 14', target: 14 } : d === 3 ? { label: 'Finish in the top 18', target: 18 } : { label: 'Avoid relegation', target: 17 };
+  if (c.round >= 6 && c.round < LEAGUE_ROUNDS) {
+    const t = divTable(c, d), pos = t.findIndex(r => r.id === c.userClubId) + 1, floor = d === 3 ? 16 : 17;
+    const target = Math.max(o.target, Math.min(floor, pos - 2));
+    if (target !== o.target) o = { label: target === 17 ? 'Avoid relegation' : `Finish ${ordinal(target)} or higher`, target };
+  }
+  return o;
 }
 
 /** Seed the cup: clubs ranked within each division by last season's finish, else by strength. */
@@ -198,6 +217,7 @@ export function processRound(c, userRes) {
   if (userRes && userRes.phase === 'cup') return null; // stale cup result
   const ufx = userFixture(c);
   if (ufx && !userRes) return null; // user must play their match first
+  if (c.offers && !c.sacked) c.offers = null; // unanswered offers lapse once the season is under way
   const lists = [];
   if (c.round < LEAGUE_ROUNDS) for (let d = 0; d < 4; d++) lists.push(...c.fixtures[d][c.round]);
   else for (const po of Object.values(c.playoffs)) { if (c.round === PLAYOFF_SEMI) lists.push(...po.semi); else if (po.final) lists.push(po.final); }
@@ -232,6 +252,7 @@ export function processRound(c, userRes) {
     for (const n of moraleRound(c, sq, mins, outcome, ratings)) addNews(c, n, 'bad');
   }
   // User results, board and news.
+  let leaguePts = null;
   if (summary.user) {
     const { fx, res } = summary.user, u = fx.h === club.id ? 0 : 1, gf = res.score[u], ga = res.score[1 - u];
     const r = gf > ga || (res.shootout && res.shootout[u] > res.shootout[1 - u]) ? 'W' : gf < ga || res.shootout ? 'L' : 'D';
@@ -239,24 +260,28 @@ export function processRound(c, userRes) {
     const st = c.stats; st.played++; st[r.toLowerCase()]++; st.gf += gf; st.ga += ga;
     const px = [projectXg(res.pre[u], res.startTactics[u], res.pre[1 - u], res.startTactics[1 - u]).xg, projectXg(res.pre[1 - u], res.startTactics[1 - u], res.pre[u], res.startTactics[u]).xg];
     const pr = outcomeProbs(px[0], px[1]), exp = pr.w * 3 + pr.d, pts = r === 'W' ? 3 : r === 'D' ? 1 : 0;
-    c.board.confidence += (pts - exp) * 2.6;
+    adjust(c, 'results', (pts - exp) * 1.8); leaguePts = pts;
     const opp = clubById(c, u === 0 ? fx.a : fx.h);
     addNews(c, `${r === 'W' ? 'Win' : r === 'D' ? 'Draw' : 'Defeat'} ${u === 0 ? 'vs' : 'at'} ${opp.name}: ${gf}–${ga}${res.shootout ? ` (pens ${res.shootout[u]}–${res.shootout[1 - u]})` : ''}.`, r === 'W' ? 'good' : r === 'L' ? 'bad' : 'info');
     for (const inj of res.injuries.filter(i => i.side === u)) addNews(c, `${inj.name} injured: out for ${inj.matches} match${inj.matches > 1 ? 'es' : ''}.`, 'bad');
   }
   if (c.round < LEAGUE_ROUNDS) {
     const target = c.board.objective.target;
-    c.board.confidence += pos <= target ? 0.4 : pos > target + 4 ? -0.8 : -0.2;
+    adjust(c, 'table', pos <= target ? 0.3 : pos <= target + 3 ? -0.1 : -0.4);
   }
-  if (club.balance < 0) c.board.confidence -= 0.8;
-  c.board.confidence = Math.max(0, Math.min(100, c.board.confidence));
+  if (club.balance < 0) adjust(c, 'debt', -0.5);
   // Transfers by AI clubs and listed user players.
   if (WINDOW(c.round)) {
     for (const n of aiTransfers(c.world, club.id, c.season, rng, 5)) if (rng.chance(0.35)) addNews(c, n);
     windowTick(c);
   }
   c.scoutPoints = Math.min(6, c.scoutPoints + (WINDOW(c.round) ? 1 : 0.34));
-  if (c.board.confidence < 8 && c.round >= 8) { c.sacked = true; addNews(c, 'The board has lost confidence. You have been relieved of your duties.', 'bad'); }
+  if (c.round < LEAGUE_ROUNDS) {
+    const row = divTable(c, club.division).find(r => r.id === club.id);
+    const b = boardRound(c, { round: c.round, pos, target: c.board.objective.target, rank: strengthRank(c), leaguePts, rep: c.rep, played: row.p, points: row.pts, balance: club.balance });
+    summary.board = b;
+    if (b.sacked) sack(c, b.sacked);
+  }
 
   summary.pos = pos;
   const wasOpen = WINDOW(c.round);
@@ -291,7 +316,7 @@ function playCupRound(c, userRes) {
     const opp = clubById(c, u === 0 ? fx.a : fx.h), gap = club.division - opp.division; // > 0: opponent from a higher division
     c.results.push({ season: c.season, round: c.round, opp: opp.id, home: u === 0 && !fx.neutral, gf, ga, r, kind: 'cup' });
     const st = c.stats; st.played++; st[r === 'W' ? 'w' : gf === ga ? 'd' : 'l']++; st.gf += gf; st.ga += ga;
-    c.board.confidence = Math.max(0, Math.min(100, c.board.confidence + (won ? 1 + Math.max(0, gap) * 1.5 + (i === CUP_ROUNDS.length - 1 ? 8 : 0) : -(gap < 0 ? 2 - gap : 0.5))));
+    adjust(c, 'cup', won ? 1 + Math.max(0, gap) * 1.5 + (i === CUP_ROUNDS.length - 1 ? 8 : 0) : -(gap < 0 ? 2 - gap : 0.5));
     addNews(c, `${CUP_NAME} ${R.name.toLowerCase()}: ${won ? 'through' : 'out'} after ${gf}–${ga} ${u === 0 && !fx.neutral ? 'vs' : fx.neutral ? 'v' : 'at'} ${opp.name}${res.shootout ? ` (pens ${res.shootout[u]}–${res.shootout[1 - u]})` : ''}.`, won ? 'good' : 'bad');
     summary.cupResult = { won, next: won && i + 1 < CUP_ROUNDS.length ? CUP_ROUNDS[i + 1].name : null, trophy: won && i === CUP_ROUNDS.length - 1 };
     c.lastMatch = { round: c.round, season: c.season, cup: true };
@@ -343,13 +368,20 @@ export function endSeason(c) {
   const me = moves.find(m => m.id === club.id);
   const met = upos <= c.board.objective.target || !!(me && me.to < me.from);
   const summary = { season: c.season, division: ud, pos: upos, pts: tables[ud][upos - 1].pts, objective: c.board.objective, met, promoted: me && me.to < me.from, relegated: me && me.to > me.from, champion: upos === 1, moves, tables };
-  c.history.push({ season: c.season, div: ud, pos: upos, pts: summary.pts, objective: c.board.objective.label, met, promoted: !!summary.promoted, relegated: !!summary.relegated, cup: cupFinish(c.cup, club.id) });
+  c.history.push({ season: c.season, div: ud, pos: upos, pts: summary.pts, objective: c.board.objective.label, met, promoted: !!summary.promoted, relegated: !!summary.relegated, cup: cupFinish(c.cup, club.id), club: club.name, clubId: club.id });
   summary.cup = cupFinish(c.cup, club.id); summary.cupWinner = c.cup?.winner;
   if (upos === 1) c.stats.trophies.push(`${DIVISIONS[ud]} ${c.season}`);
   if (summary.promoted) c.stats.promotions++;
   const confBefore = c.board.confidence;
-  c.board.confidence = Math.max(0, Math.min(100, c.board.confidence + (met ? 18 : -22) + (summary.promoted ? 10 : 0) - (summary.relegated ? 15 : 0) + cupBoardBonus(summary.cup)));
-  if (c.board.confidence < 15) { c.sacked = true; addNews(c, 'The board has decided to make a change. You have been sacked.', 'bad'); }
+  const gap = c.board.objective.target - upos; // > 0: beat the target by that many places
+  adjust(c, 'objective', met ? 10 + Math.min(10, Math.max(0, gap) * 2) : -Math.min(24, 6 + 3 * Math.max(1, -gap)));
+  if (summary.promoted || summary.relegated) adjust(c, 'movement', summary.promoted ? 10 : -12);
+  if (cupBoardBonus(summary.cup)) adjust(c, 'cup', cupBoardBonus(summary.cup));
+  const line = sackLine(c.rep);
+  if (c.board.confidence < line) { c.sacked = true; addNews(c, `The board has decided to make a change (confidence ${Math.round(c.board.confidence)}%, needed ${Math.round(line)}%). You have been sacked.`, 'bad'); }
+  const repBefore = c.rep, repDelta = seasonRepChange(c.rep, { division: ud, pos: upos, target: c.board.objective.target, met, promoted: !!summary.promoted, relegated: !!summary.relegated, champion: upos === 1, cup: summary.cup, sacked: c.sacked });
+  c.rep = +clamp(c.rep + repDelta, 1, 99).toFixed(1);
+  c.repLog = [...(c.repLog || []), { season: c.season, before: repBefore, after: c.rep, reason: 'season' }].slice(-20);
   const name = id => clubById(c, id)?.name || '?';
   const review = startReview(c, { club, tables, ud, upos, moves, name, clubDiv: id => clubById(c, id)?.division, objective: c.board.objective, met, promoted: summary.promoted, relegated: summary.relegated });
 
@@ -410,12 +442,86 @@ export function endSeason(c) {
   c.round = 0; c.scoutPoints = 3;
   setupSeason(c);
   ensureLineup(c);
+  if (!c.sacked) adjust(c, 'fresh', (55 - c.board.confidence) * 0.3);
   addNews(c, `Season ${c.season} begins. Board objective: ${c.board.objective.label}.`);
   const nextSquad = squad(c);
   const next = { season: c.season, division: club.division, objective: { ...c.board.objective }, budget: club.budget, wageBudget: club.wageBudget, wageBill: weeklyWages(club, c.world.players), balance: club.balance, squadSize: club.squad.length,
     expiring: nextSquad.filter(p => !p.loan && p.contract <= c.season).map(p => p.name), academy: intake.map(p => ({ name: p.name, pos: p.pos, pot: p.potential })) };
+  c.offers = { season: c.season, round: 0, sacked: c.sacked, list: jobOffers(c, c.sacked, stream(c.seed, c.season, 'jobs')) };
+  if (c.offers.list.length) addNews(c, c.sacked ? `Job offers: ${c.offers.list.map(o => clubById(c, o.id).name).join(', ')}.` : `${c.offers.list.length === 1 ? 'A club wants' : `${c.offers.list.length} clubs want`} you as their manager. Decide before the season starts.`, 'good');
+  review.rep = { before: repBefore, after: c.rep, change: +(c.rep - repBefore).toFixed(1), tier: repTier(c.rep) };
+  review.offers = c.offers.list.map(o => ({ ...o, name: clubById(c, o.id).name }));
   summary.review = storeReview(c, finishReview(c, review, { expired, loans, development: c.lastSummer, confBefore, confAfter: c.board.confidence, sacked: c.sacked, next: c.sacked ? null : next }));
   return summary;
+}
+
+// ---------- jobs ----------
+/** Clubs looking for a manager now, with the reputation each needs. */
+export function vacancies(c, rng) {
+  const out = [];
+  for (let d = 0; d < 4; d++) {
+    const clubs = divClubs(c, d), ranks = clubs.map(x => ({ id: x.id, s: clubStrength(c, x) })).sort((a, b) => b.s - a.s || a.id.localeCompare(b.id)).map(x => x.id);
+    const table = c.round >= 6 && c.round < LEAGUE_ROUNDS ? divTable(c, d).map(r => r.id) : null;
+    for (const cl of clubs) {
+      if (cl.id === c.userClubId) continue;
+      const rank = ranks.indexOf(cl.id) + 1, need = clubNeed(d, rank), last = cl.history?.at(-1);
+      let reason = null;
+      if (table) { const pos = table.indexOf(cl.id) + 1; if (pos >= rank + 6 && pos >= 12) reason = `sacked their manager with the team ${ordinal(pos)}`; }
+      else if (last && last.season === c.season - 1) {
+        if (last.div < d) reason = 'sacked their manager after relegation';
+        else if (last.div === d && last.pos >= rank + 6 && last.pos >= 10) reason = `sacked their manager after finishing ${ordinal(last.pos)}`;
+      }
+      if (!reason && rng.chance(table ? 0.015 : 0.06)) reason = 'lost their manager to another club';
+      if (reason) out.push({ id: cl.id, division: d, need, reason });
+    }
+  }
+  return out;
+}
+export function jobOffers(c, sacked, rng) {
+  const cur = userClub(c), current = { id: cur.id, division: cur.division, need: clubNeed(cur.division, strengthRank(c)) };
+  const fallback = sacked ? [2, 3].filter(d => d >= cur.division).flatMap(d => divClubs(c, d).filter(x => x.id !== cur.id).map(x => ({ id: x.id, division: d, need: clubNeed(d, strengthRank(c, x.id)) }))) : [];
+  return pickOffers(vacancies(c, rng), c.rep, current, sacked, fallback);
+}
+
+/** Sacked mid-season: reputation drops and offers arrive. */
+function sack(c, why) {
+  const before = c.rep;
+  c.sacked = true;
+  c.rep = +clamp(c.rep - 6 * (0.6 + c.rep / 150), 1, 99).toFixed(1);
+  c.repLog = [...(c.repLog || []), { season: c.season, before, after: c.rep, reason: 'sacked' }].slice(-20);
+  addNews(c, `The board has run out of patience. You have been sacked. ${why}`, 'bad');
+  c.offers = { season: c.season, round: c.round, sacked: true, list: jobOffers(c, true, stream(c.seed, c.season, c.round, 'jobs')) };
+  addNews(c, `Job offers: ${c.offers.list.map(o => clubById(c, o.id).name).join(', ')}. See Home.`, 'info');
+}
+
+/** Take a job: hand back the old club and start at the new one, keeping the manager's record. */
+export function takeJob(c, clubId) {
+  const offer = c.offers?.list.find(o => o.id === clubId);
+  if (!offer) return { reason: 'That offer is no longer open.' };
+  const old = userClub(c), nw = clubById(c, clubId), P = c.world.players;
+  for (const t of c.talks || []) if (t.status === 'open') { t.status = 'expired'; t.log.push({ who: 'note', text: 'Talks ended when you left the club.' }); }
+  for (const id of old.squad) if (P[id]) P[id].listed = false;
+  for (const id of c.academy) {
+    const p = P[id]; if (!p) continue;
+    p.academyOf = null;
+    if (old.squad.length < 30) { p.clubId = old.id; old.squad.push(id); } else { p.clubId = null; c.world.freeAgents.push(id); }
+  }
+  const spell = c.spells?.at(-1); if (spell) Object.assign(spell, { endSeason: c.season, endRound: c.round });
+  c.academy = []; c.userClubId = nw.id; c.sacked = false; c.offers = null;
+  c.results = []; c.lastSummer = null; c.trainReport = null; c.lineup = { xi: [], subs: [], captain: null };
+  c.ledger = { ...(c.ledger || {}), [c.season]: {} };
+  c.board = { confidence: clamp(58 + (c.rep - offer.need) * 0.6, 45, 75), drivers: {}, reviews: [], asked: {} };
+  c.board.objective = boardObjective(c);
+  (c.spells ||= []).push({ clubId: nw.id, name: nw.name, season: c.season, round: c.round });
+  devStart(c, squad(c));
+  nw.wageBudget = wageBudgetFor(nw, P);
+  c.academy = academyIntake(nw, c.season, stream(c.seed, c.season, c.round, 'academy', nw.id), 2).map(p => { P[p.id] = p; p.clubId = null; p.academyOf = nw.id; return p.id; });
+  const auto = chooseSetup(nw, squad(c), null, true);
+  c.tactics = { ...c.tactics, ...auto.tactics, mentality: 'Balanced', press: 'Medium' };
+  c.lineup = { xi: auto.xi, subs: auto.subs, captain: auto.xi.map(id => P[id]).reduce((b, p) => (p.ovr > b.ovr ? p : b)).id };
+  ensureLineup(c);
+  addNews(c, `${c.manager} is the new manager of ${nw.name}. The board expects you to ${c.board.objective.label.toLowerCase()}.`, 'good');
+  return { ok: true, club: nw };
 }
 
 /** Simulate the user's round instantly with the assistant (used for Instant mode in tests). */
@@ -427,4 +533,5 @@ export function quickRound(c) {
 }
 
 export function restoreRuntime(c) { setPidCounter(c.world.pidCounter || Object.keys(c.world.players).length + 100); }
+export { repTier, sackLine };
 export { LEAGUE_ROUNDS, PLAYOFF_SEMI, PLAYOFF_FINAL, SEASON_END, zone, CUP_ROUNDS, CUP_NAME, cupFinish, tieWinner };

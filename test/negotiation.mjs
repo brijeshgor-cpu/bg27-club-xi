@@ -3,6 +3,7 @@ import { previewWorld, newCareer, quickRound, endSeason, userClub, squad, SEASON
 import * as N from '../src/core/negotiation.js';
 import { migrate } from '../src/core/save.js';
 import { weeklyWages } from '../src/core/finance.js';
+import { joinMargin } from '../src/core/manager.js';
 let fails = 0;
 const ok = (cond, msg) => { console.log(`${cond ? 'PASS' : 'FAIL'} ${msg}`); if (!cond) fails++; };
 
@@ -14,7 +15,7 @@ const top = Math.max(...squad(c).map(p => p.ovr));
 const pool = Object.values(c.world.players).filter(p => p.clubId && p.clubId !== me.id && !p.loan);
 
 // 1. Buy: haggle down, then agree terms.
-const target = pool.filter(p => p.ovr <= top + 5 && c.world.clubs.find(x => x.id === p.clubId).squad.length > 20).sort((a, b) => b.ovr - a.ovr)[0];
+const target = pool.filter(p => p.ovr <= top + joinMargin(c.rep) && c.world.clubs.find(x => x.id === p.clubId).squad.length > 20).sort((a, b) => b.ovr - a.ovr)[0];
 let r = N.openBuy(c, target.id); ok(r.talk && r.talk.stage === 'fee', `buy talks open for ${target.name} (ask ${r.talk?.ask})`);
 let t = r.talk; const ask0 = t.ask;
 let res = N.respond(c, t.id, 'offer', { fee: Math.round(ask0 * 0.85) });
@@ -27,7 +28,7 @@ ok(t.status === 'done' && me.squad.length === before + 1 && target.clubId === me
 ok(me.budget === bal - t.fee && target.contract > c.season, 'fee charged and contract set');
 
 // 2. Insult and walk-out: patience runs out.
-const t2p = pool.filter(p => p.clubId !== me.id && p.ovr <= top + 5 && c.world.clubs.find(x => x.id === p.clubId).squad.length > 20)[3];
+const t2p = pool.filter(p => p.clubId !== me.id && p.ovr <= top + joinMargin(c.rep) && c.world.clubs.find(x => x.id === p.clubId).squad.length > 20)[3];
 const t2 = N.openBuy(c, t2p.id).talk;
 for (let i = 0; i < 6 && t2.status === 'open'; i++) N.respond(c, t2.id, 'offer', { fee: 10000 });
 ok(t2.status === 'failed', 'repeated lowballs end talks');

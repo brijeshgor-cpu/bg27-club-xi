@@ -2,6 +2,7 @@
 // Every deal goes back and forth: the other side has hidden limits and limited patience.
 import { stream } from './rng.js';
 import { weeklyWage } from './player.js';
+import { joinMargin } from './manager.js';
 import { askingPrice, willJoin, fmtMoney, WINDOW, MAX_SQUAD, MIN_SQUAD } from './transfers.js';
 import { weeklyWages, SPONSOR, TICKET } from './finance.js';
 import { book, blockedMove } from './reports.js';
@@ -60,7 +61,7 @@ export function openBuy(c, pid) {
   if (talkFor(c, pid)) return { talk: talkFor(c, pid) };
   if (p.loan) return { reason: `${p.name} is on loan and cannot be bought until he returns to his club.` };
   if (cl.squad.length >= MAX_SQUAD) return { reason: 'Your squad is full (32).' };
-  if (!willJoin(p, cl, c.world)) return { reason: `${p.name} is not interested in joining a club at your level.` };
+  if (!willJoin(p, cl, c.world, joinMargin(c.rep ?? 40))) return { reason: `${p.name} is not interested in joining a club at your level.` };
   if (blocked(c, pid, 'buy')) return { reason: 'Talks broke down earlier in this window. Try again next window.' };
   const rng = rngFor(c, null, `buy${pid}`);
   if (!p.clubId) {
