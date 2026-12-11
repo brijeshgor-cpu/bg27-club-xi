@@ -72,3 +72,40 @@ export const FORMATIONS = {
 };
 export const FORMATION_NAMES = Object.keys(FORMATIONS);
 export const slotRoles = f => FORMATIONS[f].map(s => s[0]);
+
+// ---------- custom formation ----------
+// Players can be moved only inside their area. The role follows from where they stand.
+export const CUSTOM = 'Custom';
+export const ZONE_OF = { GK: 'gk', CB: 'def', FB: 'def', WB: 'mid', DM: 'mid', CM: 'mid', WM: 'mid', AM: 'mid', WG: 'att', ST: 'att' };
+export const ZONES = { gk: [0.05, 0.05], def: [0.12, 0.32], mid: [0.33, 0.62], att: [0.63, 0.86] };
+export function roleAt(zone, x, y) {
+  const wide = x < 0.22 || x > 0.78;
+  if (zone === 'gk') return 'GK';
+  if (zone === 'def') return wide ? 'FB' : 'CB';
+  if (zone === 'mid') return wide ? (y < 0.52 ? 'WB' : 'WM') : y < 0.41 ? 'DM' : y < 0.53 ? 'CM' : 'AM';
+  return x < 0.3 || x > 0.7 ? 'WG' : 'ST';
+}
+/** Clamp a dragged position into its area; returns [role, x, y]. */
+export function placeIn(zone, x, y) {
+  if (zone === 'gk') return ['GK', 0.5, 0.05];
+  const [lo, hi] = ZONES[zone], cx = Math.max(0.06, Math.min(0.94, x)), cy = Math.max(lo, Math.min(hi, y));
+  return [roleAt(zone, cx, cy), +cx.toFixed(3), +cy.toFixed(3)];
+}
+/** Name a shape the usual way: back line, then midfield lines, then the front. */
+export function shapeName(slots) {
+  const t = [0, 0, 0, 0, 0];
+  for (const [r, , y] of slots) {
+    if (r === 'GK') continue;
+    t[r === 'CB' || r === 'FB' ? 0 : r === 'DM' ? 1 : r === 'CM' || r === 'WM' || r === 'WB' ? 2 : r === 'AM' ? 3 : r === 'WG' ? (y < 0.68 ? 3 : 4) : 4]++;
+  }
+  let parts = (t[1] <= 1 && t[3] === 0 ? [t[0], t[1] + t[2], t[4]] : t).filter(v => v > 0);
+  // Never more than four numbers: merge the thinnest pair of neighbouring midfield lines.
+  while (parts.length > 4) {
+    let bi = 1; for (let i = 1; i < parts.length - 2; i++) if (parts[i] + parts[i + 1] < parts[bi] + parts[bi + 1]) bi = i;
+    parts = [...parts.slice(0, bi), parts[bi] + parts[bi + 1], ...parts.slice(bi + 2)];
+  }
+  return parts.join('-');
+}
+/** Register (or clear) the custom shape so every FORMATIONS lookup sees it. */
+export function setCustomFormation(slots) { if (slots && slots.length === 11) FORMATIONS[CUSTOM] = slots.map(s => [...s]); else delete FORMATIONS[CUSTOM]; }
+export const formationLabel = (f, slots = FORMATIONS[f]) => (f === CUSTOM && slots ? `Custom ${shapeName(slots)}` : f);

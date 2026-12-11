@@ -3,19 +3,19 @@
 // substitutions, tactical changes and possession per five-minute phase. Nothing here is positional
 // tracking: the engine does not simulate player positions, so there are no heatmaps or passing networks.
 import { indexEvents, momentumAt } from './momentum.js';
-import { FORMATIONS } from './player.js';
+import { FORMATIONS, formationLabel } from './player.js';
 
 const SHOT = new Set(['goal', 'save', 'miss', 'block']);
 const r2 = v => Math.round(v * 100) / 100;
 export const per90 = (v, mins) => (mins > 0 ? v * 90 / mins : 0);
 
 /** One-line description of a set of tactics. */
-export const setupLabel = t => `${t.formation} · ${t.mentality} · ${t.style} · ${t.press} press · ${t.width} width`;
+export const setupLabel = t => `${formationLabel(t.formation)} · ${t.mentality} · ${t.style} · ${t.press} press · ${t.width} width`;
 const DIM = { formation: 'formation', mentality: 'mentality', style: 'style', press: 'pressing', width: 'width' };
 /** What a tactical change changed, in words. */
 export function changeWords(e) {
   if (e.type === 'sub') return `${e.name} on for ${e.name2}`;
-  const d = Object.keys(DIM).filter(k => e.from[k] !== e.to[k]).map(k => (k === 'formation' ? e.to[k] : `${e.to[k]} ${DIM[k]}`));
+  const d = Object.keys(DIM).filter(k => e.from[k] !== e.to[k]).map(k => (k === 'formation' ? formationLabel(e.to[k]) : `${e.to[k]} ${DIM[k]}`));
   return d.length ? d.join(', ') : 'Tactics confirmed';
 }
 

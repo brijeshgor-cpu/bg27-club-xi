@@ -1,8 +1,8 @@
 // BG27 Club XI: UI controller. All game rules live in src/core; this file only renders and dispatches.
 import * as C from '../core/career.js';
 import * as Save from '../core/save.js';
-import { FORMATIONS, FORMATION_NAMES, POS_LABEL, familiarity, roleRating, formIndex } from '../core/player.js';
-import { OPTIONS, assess, projectXg } from '../core/tactics.js';
+import { FORMATIONS, FORMATION_NAMES, POS_LABEL, familiarity, roleRating, formIndex, CUSTOM, ZONE_OF, ZONES, placeIn, setCustomFormation, formationLabel } from '../core/player.js';
+import { OPTIONS, assess, projectXg, RUNS, RUN_FOR, runOf } from '../core/tactics.js';
 import { lineupRatings, available } from '../core/ai.js';
 import { outcomeProbs } from '../core/review.js';
 import { TRAINING, INTENSITY } from '../core/development.js';
@@ -98,6 +98,85 @@ function viewStart() {
   <p class="note center">Saves are stored on this device (${Save.storageMode() === 'idb' ? 'IndexedDB' : Save.storageMode() === 'local' ? 'local storage' : 'memory only: export to keep your career'}). Export regularly to keep a backup.</p></main>`;
 }
 
+// ---------- opposition scouting report ----------
+const STYLE_TXT = {
+  mentality: { Defensive: 'sit deep and keep men behind the ball', Balanced: 'keep a balance between attack and defence', Attacking: 'commit players forward' },
+  style: { Possession: 'build patiently and keep the ball', Direct: 'go long early to bypass midfield', Counter: 'let you have the ball and break quickly' },
+  press: { Low: 'drop off rather than press', Medium: 'press in spells', High: 'press high up the pitch' },
+  width: { Narrow: 'stay narrow and crowd the middle', Balanced: 'use the whole pitch', Wide: 'stretch the play wide' },
+};
+const ATYPE_TXT = { buildup: 'patient build-up', direct: 'long balls', counter: 'counter-attacks', press: 'winning the ball high', setpiece: 'set pieces' };
+function oppRecent(c, id) {
+  const d = C.clubById(c, id).division, out = [];
+  for (let r = 0; r < c.round && r < C.LEAGUE_ROUNDS; r++) {
+    const f = c.fixtures[d][r]?.find(x => x.h === id || x.a === id); if (!f || f.hg == null) continue;
+    const home = f.h === id, gf = home ? f.hg : f.ag, ga = home ? f.ag : f.hg;
+    out.push({ r, home, gf, ga, opp: home ? f.a : f.h, res: gf > ga ? 'W' : gf < ga ? 'L' : 'D' });
+  }
+  return out;
+}
+function sheetOpp(c) {
+  const fx = C.userFixture(c); if (!fx) return '<h3>Scouting report</h3><p>No match coming up.</p>';
+  const cl = club(), os = C.opponentSetup(c, fx), opp = os.club, oppHome = fx.h === opp.id && !fx.neutral;
+  const oSq = C.squad(c, opp.id), oR = lineupRatings(oSq, os.xi, os.tactics.formation, oppHome);
+  const myR = teamRating(c, cl.id, c.lineup.xi, c.tactics.formation, !oppHome && !fx.neutral);
+  const ot = C.divTable(c, opp.division), pos = ot.findIndex(r => r.id === opp.id) + 1, row = ot[pos - 1];
+  const rec = oppRecent(c, opp.id), last5 = rec.slice(-5), home = rec.filter(x => x.home), away = rec.filter(x => !x.home);
+  const pts = l => l.reduce((t, x) => t + (x.res === 'W' ? 3 : x.res === 'D' ? 1 : 0), 0);
+  const ppg = l => (l.length ? (pts(l) / l.length).toFixed(1) : '–');
+  const xi = os.xi.map(P).filter(Boolean), t = os.tactics;
+  const proj = projectXg(oR, t, myR, c.tactics), threat = Object.entries(proj.byType).sort((a, b) => b[1] - a[1]);
+  const totX = threat.reduce((s, [, v]) => s + v, 0) || 1;
+  // Key players
+  const scorer = [...oSq].filter(p => p.goals > 0).sort((a, b) => b.goals - a.goals || b.assists - a.assists)[0];
+  const creator = [...oSq].filter(p => p.assists > 0).sort((a, b) => b.assists - a.assists || b.goals - a.goals)[0];
+  const inForm = [...xi].filter(p => p.apps >= 3).sort((a, b) => b.form - a.form)[0];
+  const best = [...xi].sort((a, b) => b.ovr - a.ovr).slice(0, 3);
+  const keyRows = [];
+  const addKey = (p, why) => { if (p && !keyRows.some(k => k.p.id === p.id)) keyRows.push({ p, why }); else if (p) keyRows.find(k => k.p.id === p.id).why += ` · ${why}`; };
+  best.forEach((p, i) => addKey(p, i === 0 ? 'Best player' : 'Top rated'));
+  addKey(scorer, scorer ? `Top scorer: ${scorer.goals} goal${scorer.goals > 1 ? 's' : ''}` : '');
+  addKey(creator, creator ? `${creator.assists} assist${creator.assists > 1 ? 's' : ''}` : '');
+  addKey(inForm, inForm ? `In form: ${inForm.form.toFixed(1)} average` : '');
+  // Strengths and weaknesses (against your side as picked)
+  const lines = [['Attack', oR.att, myR.att], ['Midfield', oR.mid, myR.mid], ['Defence', oR.def, myR.def], ['Goalkeeper', oR.gk, myR.gk]];
+  const str = [], weak = [];
+  for (const [n, o, m] of lines) { if (o - m >= 3) str.push(`${n} stronger than yours (${o.toFixed(0)} v ${m.toFixed(0)})`); else if (m - o >= 3) weak.push(`${n} weaker than yours (${o.toFixed(0)} v ${m.toFixed(0)})`); }
+  if (oR.atkPace >= 68) str.push(`Quick forwards (pace ${oR.atkPace.toFixed(0)}): dangerous on the break`);
+  if (oR.passing >= 66) str.push(`Good on the ball (passing ${oR.passing.toFixed(0)}): hard to press`);
+  if (oR.defPace < 60) weak.push(`Slow defenders (pace ${oR.defPace.toFixed(0)}): balls in behind and counters can hurt them`);
+  else if (oR.defPace >= 70) str.push(`Quick defenders (pace ${oR.defPace.toFixed(0)}): hard to get in behind`);
+  if (oR.passing < 58) weak.push(`Poor on the ball (passing ${oR.passing.toFixed(0)}): a high press should force errors`);
+  if (oR.stamina < 60) weak.push(`Low stamina (${oR.stamina.toFixed(0)}): they may tire late on`);
+  if (row && row.p >= 3 && row.ga / row.p >= 1.7) weak.push(`Leaky: ${row.ga} conceded in ${row.p} games`);
+  if (row && row.p >= 3 && row.gf / row.p >= 1.8) str.push(`Free-scoring: ${row.gf} goals in ${row.p} games`);
+  const A2 = assess(myR, c.tactics, oR, t);
+  const meet = (c.results || []).filter(r => r.season === c.season && r.opp === opp.id);
+  const resChip = x => `<span class="${x}">${x}</span>`;
+  return `<div class="opphead">${badge(opp, 54)}<div class="grow"><h3 style="margin:0">${esc(opp.name)}</h3><div class="sm muted">${C.DIVISIONS[opp.division]} · ${row && row.p ? `${C.ordinal(pos)} · ${row.pts} pts from ${row.p}` : 'Pre-season'} · ${fx.neutral ? 'Neutral venue' : oppHome ? 'At their ground' : 'At your ground'}</div></div><span class="rating num">${ovrOf(oR)}</span></div>
+  <div class="h3">Form</div>
+  <div class="form sm">${last5.length ? last5.map(x => resChip(x.res)).join('') : '<span class="D">–</span>'.repeat(5)}</div>
+  ${last5.length ? `<div class="list wrap">${last5.slice().reverse().map(x => `<div class="li"><span class="pos">${x.res}</span><div class="grow"><div class="t">${x.gf}–${x.ga} ${x.home ? 'vs' : 'at'} ${esc(C.clubById(c, x.opp).name)}</div></div><span class="sm muted">MD ${x.r + 1}</span></div>`).join('')}</div>` : ''}
+  ${rec.length ? `<div class="kv" style="margin-top:10px"><div><span>Goals</span><b>${row.gf}–${row.ga}</b></div><div><span>Home</span><b>${ppg(home)}</b><span>pts a game</span></div><div><span>Away</span><b>${ppg(away)}</b><span>pts a game</span></div></div>` : ''}
+  ${meet.length ? `<p class="note">Earlier this season: ${meet.map(m => `${m.gf}–${m.ga} ${m.home ? 'at home' : 'away'} (${m.r})`).join(', ')}.</p>` : ''}
+  <div class="h3">How they play</div>
+  <div class="card stack"><div><b>${formationLabel(t.formation)}</b> · ${t.mentality} · ${t.style} · ${t.press} press · ${t.width} width</div>
+  <div class="sm">They ${STYLE_TXT.mentality[t.mentality]}, ${STYLE_TXT.style[t.style]}, ${STYLE_TXT.press[t.press]} and ${STYLE_TXT.width[t.width]}.</div>
+  <div class="sm">Against your current setup, most of their chances should come from <b>${ATYPE_TXT[threat[0][0]]}</b> (${Math.round(threat[0][1] / totX * 100)}%), then ${ATYPE_TXT[threat[1][0]]} (${Math.round(threat[1][1] / totX * 100)}%). Expected xG: ${proj.xg.toFixed(2)}.</div></div>
+  <div class="h3">Key players</div>
+  <div class="list wrap">${keyRows.map(({ p, why }) => `<button class="li" data-act="player" data-id="${p.id}"><span class="pos">${p.pos}</span><div class="grow"><div class="t">${esc(p.name)}</div><div class="s">${esc(why)} · age ${p.age}</div></div><span class="ovr num">${p.ovr}</span></button>`).join('')}</div>
+  <div class="h3">Strengths</div>
+  <div class="card stack">${str.map(x => `<div class="row" style="align-items:flex-start"><span class="red">${icon('arrowUp')}</span><span class="sm">${esc(x)}</span></div>`).join('') || '<span class="sm muted">Nothing stands out.</span>'}</div>
+  <div class="h3">Weaknesses</div>
+  <div class="card stack">${weak.map(x => `<div class="row" style="align-items:flex-start"><span>${icon('arrowDown')}</span><span class="sm">${esc(x)}</span></div>`).join('') || '<span class="sm muted">No obvious weak spots.</span>'}</div>
+  <div class="h3">Your tactics against them</div>
+  <div class="card stack">${A2.pros.map(x => `<div class="row" style="align-items:flex-start">${icon('check')}<span class="sm">${esc(x)}</span></div>`).join('')}${A2.cons.map(x => `<div class="row" style="align-items:flex-start"><span class="red">${icon('x')}</span><span class="sm">${esc(x)}</span></div>`).join('') || ''}</div>
+  <div class="h3">Expected line-up</div>
+  <div class="list">${xi.map((p, i) => `<button class="li" data-act="player" data-id="${p.id}"><span class="pos">${FORMATIONS[t.formation][os.xi.indexOf(p.id)]?.[0] || p.pos}</span><div class="grow"><div class="t">${esc(p.name)}</div><div class="s">Age ${p.age} · ${p.goals} goals · form ${p.form.toFixed(1)}</div></div><span class="ovr num">${p.ovr}</span></button>`).join('')}</div>
+  <p class="note">Their line-up and tactics are what they will pick against your current team and tactics; change yours and they may adapt. Lines compare with your side as currently picked.</p>
+  <button class="btn" style="margin-top:12px" data-act="go" data-v="tactics">Set your tactics</button>`;
+}
+
 function sheetSaves() {
   const slots = S.slotsMeta || [];
   return `<h3>Saved careers</h3><div class="list">${slots.map(s => s.meta ? `<div class="li">${badge({ name: s.meta.club, badge: s.meta.badge }, 34, { user: true })}<div class="grow"><div class="t">${esc(s.meta.club)}</div><div class="s">${esc(s.meta.manager)} · Season ${s.meta.season} · ${divName(s.meta.division)}${s.meta.sacked ? ' · Sacked' : ''}</div></div>
@@ -128,7 +207,7 @@ function avgTop(w, c) { const ps = c.squad.map(id => w.players[id]).sort((a, b) 
 // ---------- home ----------
 function teamRating(c, id, xi, formation, home) {
   const sq = C.squad(c, id);
-  return lineupRatings(sq, xi, formation, home);
+  return lineupRatings(sq, xi, formation, home, id === c.userClubId ? c.tactics.runs : null);
 }
 const ovrOf = R => Math.round(R.att * 0.32 + R.mid * 0.3 + R.def * 0.3 + R.gk * 0.08);
 
@@ -155,7 +234,7 @@ function viewHome() {
     const px = projectXg(myR, c.tactics, oR, os.tactics).xg, ox = projectXg(oR, os.tactics, myR, c.tactics).xg, pr = outcomeProbs(px, ox);
     nextCard = `<div class="card next"><div class="row">${icon('calendar')}<div><div style="font-weight:700;font-size:18px">${fx.kind === 'league' ? 'Next Match' : esc(fx.kind)}</div><div class="sm muted">${roundDate(c.season, c.round)} · ${fx.neutral ? 'Neutral venue' : home ? 'Home' : 'Away'} · ${fx.kind === 'league' ? `Matchday ${c.round + 1}` : 'One match, winner takes all'}</div></div></div>
       <div class="vs"><div class="team">${badge(cl, 50, { user: true })}<span>${esc(cl.name)}</span><span class="rating num">${ovrOf(myR)}</span></div><div class="muted sm">vs</div>
-      <div class="team">${badge(opp, 50)}<span>${esc(opp.name)}</span><span class="rating num">${ovrOf(oR)}</span></div></div>
+      <button class="team oppbtn" data-act="sheet" data-s="opp" aria-label="Scouting report on ${esc(opp.name)}">${badge(opp, 50)}<span>${esc(opp.name)}</span><span class="rating num">${ovrOf(oR)}</span><span class="scoutlink">Scout them ›</span></button></div>
       <div class="prob" aria-label="Win draw loss chance"><i style="width:${pr.w * 100}%;background:var(--red)"></i><i style="width:${pr.d * 100}%;background:var(--ink2)"></i><i style="width:${pr.l * 100}%;background:var(--ink)"></i></div>
       <div class="row between sm muted" style="margin-top:6px"><span>Win ${(pr.w * 100).toFixed(0)}%</span><span>Draw ${(pr.d * 100).toFixed(0)}%</span><span>Loss ${(pr.l * 100).toFixed(0)}%</span></div></div>`;
     playBtn = `<button class="btn" data-act="playMenu" ${S.busy ? 'disabled' : ''}>${icon('play')} Play Match</button>`;
@@ -373,7 +452,7 @@ function viewSquad() {
   <div class="row" style="gap:10px"><button class="btn ghost" data-act="autoPick">${icon('wand')} Pick strongest XI</button><button class="btn ghost" data-act="rotate" ${tired ? '' : 'disabled'}>${icon('pulse')} Rotate tired${tired ? ` (${tired})` : ''}</button></div>
   ${unavailableBlock(c)}
   <div class="legend"><span>Fitness</span><span>Form</span><span>Morale</span></div>
-  <div class="h2" style="margin-top:6px">Starting XI <small>${c.tactics.formation}</small></div><div class="list">${xi.map(p => playerRow(p)).join('')}</div>
+  <div class="h2" style="margin-top:6px">Starting XI <small>${formationLabel(c.tactics.formation)}</small></div><div class="list">${xi.map(p => playerRow(p)).join('')}</div>
   <div class="h2">Substitutes <small>${subs.length}/7</small></div><div class="list">${subs.map(p => playerRow(p)).join('') || '<div class="empty">No substitutes selected</div>'}</div>
   <div class="h2">Reserves <small>${sq.length} players</small></div><div class="list">${res.map(p => playerRow(p)).join('') || '<div class="empty">Everyone is in the matchday squad</div>'}</div>
   <div class="h2">Academy <small>${acad.length} prospects</small></div><div class="list">${acad.map(p => `<button class="li" data-act="player" data-id="${p.id}">${posTag(p)}<div class="grow"><div class="t">${esc(p.name)}</div><div class="s">Age ${p.age} · Potential ${p.potential}</div></div><span class="ovr num">${p.ovr}</span></button>`).join('') || '<div class="empty">No academy prospects</div>'}</div>
@@ -429,22 +508,42 @@ function moraleTab(c) {
 }
 
 // ---------- tactics ----------
+const PX = x => 22 + x * 256, PY = y => 386 - y * 380;
+// Arrow for a run: direction in pitch units (x right, y towards goal), drawn from the player.
+const RUN_DIR = { overlap: [0.1, 0.16], stay: [0, -0.07], beyond: [0, 0.17], hold: [0, -0.06], inside: [0.13, 0.08], outside: [0.09, 0.12], behind: [0, 0.15], drop: [0, -0.12] };
+function runArrow(role, run, x, y) {
+  if (!runOf(role, run)) return '';
+  let [dx, dy] = RUN_DIR[run];
+  const side = x < 0.5 ? -1 : 1;
+  if (run === 'inside') dx *= -side; else if (run === 'overlap' || run === 'outside') dx *= side; // inside goes to the middle, the others hug the flank
+  const x1 = PX(x), y1 = PY(y) - (dy > 0 ? 17 : -17), x2 = PX(Math.max(0.03, Math.min(0.97, x + dx))), y2 = PY(y + dy) - (dy > 0 ? 17 : -17);
+  return `<path class="runa" d="M${x1.toFixed(1)} ${y1.toFixed(1)}L${x2.toFixed(1)} ${y2.toFixed(1)}" marker-end="url(#runHead)"/>`;
+}
 function pitchSVG(c) {
-  const f = FORMATIONS[c.tactics.formation];
+  const f = FORMATIONS[c.tactics.formation], custom = c.tactics.formation === CUSTOM, runs = c.tactics.runs || [];
+  const arrows = f.map(([role, x, y], i) => runArrow(role, runs[i], x, y)).join('');
+  // When players stand close together, drop the labels that would collide.
+  const near = (i, below) => custom && f.some(([, x2, y2], j) => { if (j === i) return false; const dx = Math.abs(PX(x2) - PX(f[i][1])), dy = PY(y2) - PY(f[i][2]); return dx < 46 && (below ? dy > 0 && dy < 58 : dy < 0 && dy > -58); });
   const marks = f.map(([role, x, y], i) => {
     const p = P(c.lineup.xi[i]);
-    const cx = 22 + x * 256, cy = 386 - y * 380;
+    const cx = PX(x), cy = PY(y), hideName = near(i, true), hideRole = near(i, false);
     const tired = p && p.fitness < 80;
     return `<g class="pm ${role === 'GK' ? 'gk' : ''} ${tired ? 'tired' : ''}" data-act="slot" data-i="${i}" role="button" aria-label="${role} ${p ? esc(p.name) : 'empty'}">
+      <circle class="hit" cx="${cx}" cy="${cy}" r="22" fill="transparent"/>
       <circle class="ring" cx="${cx}" cy="${cy}" r="17" fill="none" stroke="transparent" stroke-width="2"/><circle class="dot" cx="${cx}" cy="${cy}" r="13.5"/>
-      <text class="o" x="${cx}" y="${cy + 3.2}">${p ? p.ovr : '–'}</text><text x="${cx}" y="${cy + 27}">${p ? surname(p.name) : role}</text></g>`;
+      <text class="o" x="${cx}" y="${cy + 3.2}">${p ? p.ovr : '–'}</text>${hideName ? '' : `<text x="${cx}" y="${cy + 27}">${p ? surname(p.name) : role}</text>`}${custom && role !== 'GK' && !hideRole ? `<text class="rl" x="${cx}" y="${cy - 19}">${role}</text>` : ''}</g>`;
   }).join('');
-  return `<div class="pitch"><svg viewBox="0 0 300 410" role="img" aria-label="Formation ${c.tactics.formation}">
+  // Area bands meet halfway between the areas' limits, so they never overlap.
+  const edges = [[ZONES.def[0] - 0.05, (ZONES.def[1] + ZONES.mid[0]) / 2], [(ZONES.def[1] + ZONES.mid[0]) / 2, (ZONES.mid[1] + ZONES.att[0]) / 2], [(ZONES.mid[1] + ZONES.att[0]) / 2, ZONES.att[1] + 0.06]];
+  const zones = custom ? [['def', 'Defence'], ['mid', 'Midfield'], ['att', 'Attack']].map(([k, l], j) => { const [lo, hi] = edges[j]; return `<rect class="zone z-${k}" x="7" y="${PY(hi).toFixed(1)}" width="286" height="${(PY(lo) - PY(hi)).toFixed(1)}"/><text class="zl" transform="translate(289 ${(PY(hi) + 5).toFixed(1)}) rotate(90)" text-anchor="start">${l}</text>`; }).join('') : '';
+  return `<div class="pitch ${custom ? 'custom' : ''}"><svg viewBox="0 0 300 410" role="img" aria-label="Formation ${formationLabel(c.tactics.formation)}">
+  <defs><marker id="runHead" viewBox="0 0 10 10" refX="6" refY="5" markerWidth="5" markerHeight="5" orient="auto-start-reverse"><path d="M0 0L10 5L0 10z" fill="var(--red)"/></marker></defs>
   <rect x="6" y="6" width="288" height="398" rx="14" fill="var(--pitch)" stroke="var(--pitch-line)" stroke-width="1.5"/>
+  ${zones}
   <path d="M6 205h288" stroke="var(--pitch-line)" stroke-width="1.5"/><circle cx="150" cy="205" r="38" fill="none" stroke="var(--pitch-line)" stroke-width="1.5"/>
   <rect x="80" y="6" width="140" height="56" fill="none" stroke="var(--pitch-line)" stroke-width="1.5"/><rect x="118" y="6" width="64" height="22" fill="none" stroke="var(--pitch-line)" stroke-width="1.5"/>
   <rect x="80" y="348" width="140" height="56" fill="none" stroke="var(--pitch-line)" stroke-width="1.5"/><rect x="118" y="382" width="64" height="22" fill="none" stroke="var(--pitch-line)" stroke-width="1.5"/>
-  ${marks}</svg></div>`;
+  ${arrows}${marks}</svg></div>`;
 }
 const OPT_META = { mentality: ['sliders', 'Mentality'], style: ['bolt', 'Playing Style'], press: ['shield', 'Pressing'], width: ['width', 'Width'] };
 function viewTactics() {
@@ -464,14 +563,15 @@ function viewTactics() {
     proj = `<div class="card"><div class="row between"><div><div class="sm muted">Projected xG</div><div style="font-size:28px;font-weight:800" class="num">${px.xg.toFixed(2)} <span class="muted" style="font-weight:600">–</span> ${ox.xg.toFixed(2)}</div></div><div style="text-align:right"><div class="sm muted">Possession</div><div style="font-size:28px;font-weight:800" class="num">${Math.round(px.poss * 100)}%</div></div></div>
       ${lines.map(([n, a, b]) => `<div class="statline"><div class="row"><b class="num" style="font-size:17px">${a.toFixed(0)}</b><span>${n}</span><b class="num" style="font-size:17px;text-align:right">${b.toFixed(0)}</b></div><div class="dual"><i style="flex:${a}"></i><i style="flex:${b}"></i></div></div>`).join('')}</div>`;
     scout = `<div class="card stack"><div class="row">${badge(os.club, 36)}<div><div style="font-weight:700">${esc(os.club.name)}</div><div class="sm muted">${C.ordinal(opos)} · Form ${ot[opos - 1].form.join(' ') || '–'}</div></div></div>
-      <div class="sm">Likely setup: <b>${os.tactics.formation}</b>, ${os.tactics.mentality.toLowerCase()}, ${os.tactics.style.toLowerCase()} football, ${os.tactics.press.toLowerCase()} press.</div>
+      <div class="sm">Likely setup: <b>${formationLabel(os.tactics.formation)}</b>, ${os.tactics.mentality.toLowerCase()}, ${os.tactics.style.toLowerCase()} football, ${os.tactics.press.toLowerCase()} press.</div>
       <div class="sm">Strongest area: <b>${strongest}</b>. Weakest area: <b>${weakest}</b>.${oR.defPace < 60 ? ' Their defenders lack pace: direct balls and counters can hurt them.' : ''}${oR.passing < 58 ? ' Weak on the ball: high pressing should force errors.' : ''}${oR.stamina < 60 ? ' Low stamina: they may tire late on.' : ''}</div>
-      ${key ? `<div class="sm">Key player: <b>${esc(key.name)}</b> (${key.pos}, ${key.ovr})</div>` : ''}</div>`;
+      ${key ? `<div class="sm">Key player: <b>${esc(key.name)}</b> (${key.pos}, ${key.ovr})</div>` : ''}<button class="linkbtn sm" style="align-self:flex-start" data-act="sheet" data-s="opp">Full scouting report ›</button></div>`;
   } else A = assess(R, c.tactics, null, null);
   return `${header({ title: 'Tactics' })}<main><div class="wide2"><div>
-  <div class="chips" role="tablist">${FORMATION_NAMES.map(f => `<button class="chip ${c.tactics.formation === f ? 'on' : ''}" data-act="formation" data-f="${f}">${f}</button>`).join('')}</div>
+  <div class="chips" role="tablist">${FORMATION_NAMES.map(f => `<button class="chip ${c.tactics.formation === f ? 'on' : ''}" data-act="formation" data-f="${f}">${f}</button>`).join('')}<button class="chip ${c.tactics.formation === CUSTOM ? 'on' : ''}" data-act="customForm">${c.customFormation ? formationLabel(CUSTOM, c.customFormation) : '+ Custom'}</button></div>
   ${pitchSVG(c)}
-  <p class="note" style="text-align:center;margin-top:2px">Tap a player to change who plays there.</p>
+  ${c.tactics.formation === CUSTOM ? `<p class="note" style="text-align:center;margin-top:2px"><b>Drag</b> players to move them within their area. Their role changes with where they stand, and the shape is named for you. <b>Tap</b> a player to change who plays there or set his run.</p><div class="row" style="justify-content:center;gap:18px"><button class="linkbtn sm" data-act="customReset">Start again from ${esc(c.customFrom || '4-3-3')}</button></div>`
+    : '<p class="note" style="text-align:center;margin-top:2px">Tap a player to change who plays there or set the run he makes. Choose <b>+ Custom</b> to design your own shape.</p>'}
   <div class="list">${Object.entries(OPT_META).map(([k, [ic, label]]) => `<button class="opt" data-act="sheet" data-s="opt" data-k="${k}">${icon(ic)}<span class="grow">${label}</span><span class="val">${c.tactics[k]}</span>${icon('chev', 'c')}</button>`).join('')}</div>
   </div><div>
   <div class="h2">Assessment</div>
@@ -676,6 +776,7 @@ function sheetHtml() {
     case 'import': return `<h3>Import career</h3><label class="field"><span>Save file</span><input type="file" id="impfile" accept=".json,application/json"></label><label class="field"><span>Or paste save data</span><textarea id="imptext" placeholder="Paste exported text"></textarea></label>
       <label class="field"><span>Into slot</span><select id="impslot">${[1, 2, 3].map(n => `<option value="${n}" ${S.slot === n ? 'selected' : ''}>Slot ${n}</option>`).join('')}</select></label><button class="btn" style="margin-top:14px" data-act="doImport">Import</button>`;
     case 'help': return helpSheet(s.t, !!s.prev);
+    case 'opp': return sheetOpp(S.career);
     case 'saves': return sheetSaves();
     case 'newSlot': return sheetNewSlot();
     case 'confirmDelete': return `<h3>Delete this save?</h3><p>This permanently removes the career in slot ${s.slot}.</p><div class="row" style="gap:10px"><button class="btn ghost" data-act="closeSheet">Cancel</button><button class="btn" data-act="doDelete" data-slot="${s.slot}">Delete</button></div>`;
@@ -742,7 +843,10 @@ function playerReport(c, p) {
 function sheetSlot(i) {
   const c = S.career, role = FORMATIONS[c.tactics.formation][i][0], cur = c.lineup.xi[i];
   const sq = C.squad(c).filter(available).map(p => ({ p, v: roleRating(p, role) * familiarity(p.pos, role) })).sort((a, b) => b.v - a.v);
-  return `<h3>${POS_LABEL[role]}</h3><div class="list">${sq.map(({ p, v }) => { const st = statusOf(c, p.id); return `<button class="li" data-act="pickSlot" data-i="${i}" data-id="${p.id}">${posTag(p)}<div class="grow"><div class="t">${esc(p.name)}</div><div class="s">Fit ${p.fitness} · ${p.pos === role ? 'Natural position' : familiarity(p.pos, role) >= 0.85 ? 'Can play here' : 'Out of position'}${st.k === 'xi' ? ' · In XI' : st.k === 'sub' ? ' · Sub' : ''}</div></div><span class="ovr num">${Math.round(v)}</span>${cur === p.id ? `<span class="red">${icon('check')}</span>` : ''}</button>`; }).join('')}</div><p class="note">Numbers show each player's rating in this role.</p>`;
+  const opts = RUN_FOR[role] || [], cur0 = (c.tactics.runs || [])[i], run = runOf(role, cur0) ? cur0 : null;
+  const runBlock = opts.length ? `<div class="sm muted" style="margin:2px 0 8px">Run</div><div class="seg runseg">${[null, ...opts].map(k => `<button class="${run === k ? 'on' : ''}" data-act="setRun" data-i="${i}" data-v="${k || ''}">${k ? RUNS[k].label : 'Default'}</button>`).join('')}</div>
+    <p class="note" style="margin:6px 0 14px">${run ? esc(RUNS[run].desc) : 'No special instruction: he plays the role normally.'}</p><div class="sm muted" style="margin-bottom:8px">Player</div>` : '';
+  return `<h3>${POS_LABEL[role]}</h3>${runBlock}<div class="list">${sq.map(({ p, v }) => { const st = statusOf(c, p.id); return `<button class="li" data-act="pickSlot" data-i="${i}" data-id="${p.id}">${posTag(p)}<div class="grow"><div class="t">${esc(p.name)}</div><div class="s">Fit ${p.fitness} · ${p.pos === role ? 'Natural position' : familiarity(p.pos, role) >= 0.85 ? 'Can play here' : 'Out of position'}${st.k === 'xi' ? ' · In XI' : st.k === 'sub' ? ' · Sub' : ''}</div></div><span class="ovr num">${Math.round(v)}</span>${cur === p.id ? `<span class="red">${icon('check')}</span>` : ''}</button>`; }).join('')}</div><p class="note">Numbers show each player's rating in this role.</p>`;
 }
 
 // ---------- actions ----------
@@ -773,9 +877,22 @@ const A = {
       pool.forEach((p, j) => { const v = roleRating(p, roles[i]) * familiarity(p.pos, roles[i]); if (v > bv) { bv = v; bi = j; } });
       if (bi >= 0) xi[i] = pool.splice(bi, 1)[0].id;
     }
+    const oldRoles = FORMATIONS[c.tactics.formation]?.map(r => r[0]) || [];
+    // Runs belong to positions: keep one only where the same role sits in the same slot.
+    c.tactics.runs = (c.tactics.runs || []).map((r, i) => (r && oldRoles[i] === roles[i] ? r : null));
     c.tactics.formation = d.f; c.lineup.xi = xi; C.ensureLineup(c); autosave();
   },
   setOpt: d => { S.career.tactics[d.k] = d.v; S.sheet = null; autosave(); },
+  setRun: d => { const c = S.career, runs = (c.tactics.runs || []).slice(0, 11); while (runs.length < 11) runs.push(null); runs[+d.i] = d.v || null; c.tactics.runs = runs; autosave(); },
+  customForm: () => {
+    const c = S.career;
+    if (c.tactics.formation === CUSTOM) return;
+    if (!c.customFormation) { c.customFormation = FORMATIONS[c.tactics.formation].map(s => [...s]); c.customFrom = c.tactics.formation; }
+    setCustomFormation(c.customFormation);
+    A.formation({ f: CUSTOM });
+    if (!c.customSeen) { c.customSeen = true; toast('Drag players to move them within their area'); }
+  },
+  customReset: () => { const c = S.career, from = c.customFrom || '4-3-3'; c.customFormation = FORMATIONS[from].map(s => [...s]); setCustomFormation(c.customFormation); c.tactics.runs = []; autosave(); },
   setTrain: d => { S.career.training[d.k] = d.v; if (d.k === 'focus') S.sheet = null; autosave(); },
   autoPick: () => { C.autoPick(S.career); toast('Strongest available XI selected'); autosave(); },
   rotate: () => {
@@ -880,7 +997,7 @@ const A = {
     const n = S.newc; if (!n.club || n.world.clubs.find(x => x.id === n.club)?.division !== C.START_DIV) return;
     const mgr = (document.getElementById('mgr').value || 'The Gaffer').trim().slice(0, 24);
     const world = C.previewWorld(n.seed); // fresh copy so the preview is untouched
-    S.career = C.newCareer(world, n.club, mgr); S.newc = null; S.view = 'home'; await autosave();
+    S.career = C.newCareer(world, n.club, mgr); C.restoreRuntime(S.career); S.newc = null; S.view = 'home'; await autosave();
   },
   loadSlot: async d => { const data = await Save.loadSlot(+d.slot); if (!data) return toast('Save not found'); S.career = data; S.slot = +d.slot; C.restoreRuntime(data); S.view = 'home'; S.sheet = null; },
   askDelete: d => { S.sheet = { type: 'confirmDelete', slot: d.slot }; },
@@ -902,9 +1019,45 @@ function talkAct(id, action, offer) {
 const randSeed = () => Math.random().toString(36).slice(2, 8).toUpperCase();
 async function refreshSlots() { S.slotsMeta = await Save.listSlots(); }
 
+// ---------- custom formation: drag players within their area ----------
+let drag = null, dragEnded = 0;
+document.addEventListener('pointerdown', e => {
+  const g = e.target.closest('.pitch.custom g.pm'); if (!g || g.classList.contains('gk')) return;
+  const svg = g.ownerSVGElement, i = +g.dataset.i, c = S.career, slot = c.customFormation?.[i]; if (!slot) return;
+  drag = { g, svg, i, zone: ZONE_OF[slot[0]], x0: e.clientX, y0: e.clientY, from: slot, moved: false, to: slot };
+  g.setPointerCapture?.(e.pointerId);
+});
+document.addEventListener('pointermove', e => {
+  if (!drag) return;
+  if (!drag.moved && Math.hypot(e.clientX - drag.x0, e.clientY - drag.y0) < 6) return;
+  drag.moved = true; e.preventDefault();
+  const pt = drag.svg.createSVGPoint(); pt.x = e.clientX; pt.y = e.clientY;
+  const q = pt.matrixTransform(drag.svg.getScreenCTM().inverse());
+  const to = placeIn(drag.zone, (q.x - 22) / 256, (386 - q.y) / 380);
+  const clash = S.career.customFormation.some((s, j) => j !== drag.i && Math.hypot((s[1] - to[1]) * 0.75, s[2] - to[2]) < 0.085);
+  drag.to = clash ? drag.to : to;
+  const [, x, y] = drag.to, [, fx, fy] = drag.from;
+  drag.g.setAttribute('transform', `translate(${(PX(x) - PX(fx)).toFixed(1)} ${(PY(y) - PY(fy)).toFixed(1)})`);
+  drag.g.classList.add('dragging'); drag.svg.closest('.pitch').classList.add('dragging');
+  const rl = drag.g.querySelector('text.rl'); if (rl) rl.textContent = drag.to[0];
+}, { passive: false });
+document.addEventListener('pointerup', () => {
+  if (!drag) return;
+  const d = drag; drag = null;
+  if (!d.moved) return;
+  dragEnded = Date.now();
+  const c = S.career, before = c.customFormation[d.i][0];
+  c.customFormation[d.i] = d.to; setCustomFormation(c.customFormation);
+  if (before !== d.to[0]) {
+    if (c.tactics.runs?.[d.i] && !runOf(d.to[0], c.tactics.runs[d.i])) c.tactics.runs[d.i] = null;
+    toast(`Now playing as ${POS_LABEL[d.to[0]]} · ${formationLabel(CUSTOM)}`);
+  }
+  autosave(); render();
+});
 document.addEventListener('click', async e => {
   const el = e.target.closest('[data-act]');
   if (!el) return;
+  if (Date.now() - dragEnded < 400 && el.closest('.pitch.custom')) return; // the click that ends a drag
   if (el.dataset.act === 'closeSheet' && e.target.closest('[data-stop]') && e.target.closest('[data-stop]') !== el) return;
   if (el.disabled) return;
   const fn = A[el.dataset.act] || matchAction[el.dataset.act];

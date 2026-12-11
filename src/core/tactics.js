@@ -9,6 +9,25 @@ export const OPTIONS = {
   width: ['Narrow', 'Balanced', 'Wide'],
 };
 
+/**
+ * Player runs: one instruction per position. Each changes, for that player only, how often he shoots
+ * and creates, how his work splits between attack, midfield and defence, how much he contributes to
+ * width and pace in behind, and how fast he tires. No run = no change.
+ */
+export const RUNS = {
+  overlap: { label: 'Overlap', desc: 'Bombs on down the flank to cross. More width and chances, less cover behind.', shoot: 1.3, assist: 1.45, line: [0.12, 0.05, -0.17], fat: 1.15, wide: 1.15 },
+  stay: { label: 'Stay back', desc: 'Holds the defensive line. Safer, but adds little going forward.', shoot: 0.6, assist: 0.7, line: [-0.08, -0.04, 0.12], fat: 0.92, wide: 0.85 },
+  beyond: { label: 'Run beyond', desc: 'Breaks between the defenders into the box. Shoots far more, defends less.', shoot: 1.7, assist: 0.9, line: [0.15, -0.05, -0.1], fat: 1.1 },
+  hold: { label: 'Hold position', desc: 'Sits in front of the defence. Extra protection, fewer chances.', shoot: 0.6, assist: 0.95, line: [-0.08, 0, 0.08], fat: 0.93 },
+  inside: { label: 'Cut inside', desc: 'Comes in off the flank to shoot. More goals from him, less width.', shoot: 1.4, assist: 0.85, line: [0.04, 0.02, -0.06], wide: 0.6 },
+  outside: { label: 'Stay wide', desc: 'Hugs the touchline to stretch them and cross. More width and assists.', shoot: 0.75, assist: 1.3, wide: 1.25 },
+  behind: { label: 'Run in behind', desc: 'Runs onto balls over the top. His pace counts double against their back line.', shoot: 1.1, pace: 2, fat: 1.08 },
+  drop: { label: 'Drop deep', desc: 'Comes short to link play. Fewer shots, more assists and midfield control.', shoot: 0.7, assist: 1.6, line: [-0.25, 0.25, 0] },
+};
+export const RUN_FOR = { FB: ['overlap', 'stay'], WB: ['overlap', 'stay'], DM: ['hold', 'beyond'], CM: ['beyond', 'hold'], AM: ['beyond', 'drop'], WM: ['inside', 'outside'], WG: ['inside', 'outside', 'behind'], ST: ['behind', 'drop'] };
+/** The run a player in this role actually makes (null if none or not valid for the role). */
+export const runOf = (role, run) => (run && RUN_FOR[role]?.includes(run) ? RUNS[run] : null);
+
 // How much each role feeds the attack / midfield / defence lines.
 const LINE_W = {
   CB: [0, 0, 1], FB: [.15, .15, .7], WB: [.34, .32, .34], WM: [.56, .38, .06], DM: [0, .55, .45], CM: [.15, .7, .15],
@@ -30,12 +49,13 @@ export function teamRatings(onPitch, home = false) {
   for (const s of onPitch) {
     const cond = conditionMult(s.fit, s.p.morale, formIndex(s.p));
     if (s.role === 'GK') { gk = roleRating(s.p, 'GK') * cond * (s.p.pos === 'GK' ? 1 : 0.5); continue; }
-    const eff = roleRating(s.p, s.role) * familiarity(s.p.pos, s.role) * cond;
-    LINE_W[s.role].forEach((lw, i) => { q[i] += eff * lw; w[i] += lw; });
+    const eff = roleRating(s.p, s.role) * familiarity(s.p.pos, s.role) * cond, rr = runOf(s.role, s.run);
+    const lws = rr?.line ? LINE_W[s.role].map((v, i) => Math.max(0, v + rr.line[i])) : LINE_W[s.role];
+    lws.forEach((lw, i) => { q[i] += eff * lw; w[i] += lw; });
     const a = s.p.attr; n++;
     pace += a.pac; pas += a.pas; sta += a.sta;
-    if (s.role === 'WG' || s.role === 'FB' || s.role === 'WB' || s.role === 'WM') { wide += eff * 0.6 + a.pac * 0.4; wn++; }
-    if (s.role === 'ST' || s.role === 'WG' || s.role === 'AM' || s.role === 'WB') { atkPace += a.pac; an++; }
+    if (s.role === 'WG' || s.role === 'FB' || s.role === 'WB' || s.role === 'WM') { wide += (eff * 0.6 + a.pac * 0.4) * (rr?.wide ?? 1); wn++; }
+    if (s.role === 'ST' || s.role === 'WG' || s.role === 'AM' || s.role === 'WB') { const k = rr?.pace ?? 1; atkPace += a.pac * k; an += k; }
     if (s.role === 'CB' || s.role === 'FB' || s.role === 'WB') { defPace += a.pac; dn++; }
   }
   const line = i => (w[i] ? q[i] / w[i] : 30) * Math.pow(Math.max(w[i], 0.2) / BASE[i], 0.35);

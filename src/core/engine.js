@@ -5,7 +5,7 @@
 // a separate random stream (st.viz), so adding them leaves every result, statistic and rating unchanged.
 import { RNG } from './rng.js';
 import { FORMATIONS, roleRating, familiarity, conditionMult } from './player.js';
-import { teamRatings, matchup, fatigueDrain, projectXg, ATTACK_TYPES } from './tactics.js';
+import { teamRatings, matchup, fatigueDrain, projectXg, ATTACK_TYPES, runOf } from './tactics.js';
 import { inMatchPolicy, bestBench } from './ai.js';
 import { momentumBars, laneShares } from './momentum.js';
 
@@ -24,7 +24,8 @@ const FOUL_W = { GK: 0.1, CB: 1.3, FB: 1.2, WB: 1.1, WM: 0.8, DM: 1.5, CM: 1.0, 
 function mkSide(cfg, idx) {
   const byId = new Map(cfg.players.map(p => [p.id, p]));
   const roles = FORMATIONS[cfg.tactics.formation];
-  const onPitch = cfg.xi.map((id, i) => { const p = byId.get(id); return p && { p, role: roles[i][0], fit: p.fitness, yellow: false }; }).filter(Boolean);
+  const runs = cfg.tactics.runs || [];
+  const onPitch = cfg.xi.map((id, i) => { const p = byId.get(id); if (!p) return null; const o = { p, role: roles[i][0], fit: p.fitness, yellow: false }; if (runs[i]) o.run = runs[i]; return o; }).filter(Boolean);
   const ps = new Map();
   for (const s of onPitch) ps.set(s.p.id, newPS(s.p, s.role, 0));
   return {
@@ -129,7 +130,7 @@ export function step(st) {
       const sp = e.atype === 'setpiece';
       const shooters = atk.onPitch.filter(s => s.role !== 'GK');
       if (!shooters.length) continue;
-      const sh = rng.weighted(shooters, s => (sp ? SP_SHOOT_W : SHOOT_W)[s.role] * Math.pow((sp ? (s.p.attr.att + s.p.attr.def) / 2 : s.p.attr.att) / 65, 2.2));
+      const sh = rng.weighted(shooters, s => (sp ? SP_SHOOT_W : SHOOT_W)[s.role] * Math.pow((sp ? (s.p.attr.att + s.p.attr.def) / 2 : s.p.attr.att) / 65, 2.2) * (sp || !s.run ? 1 : runOf(s.role, s.run)?.shoot ?? 1));
       const pen = !sp && e.atype !== 'direct' && rng.chance(0.028);
       const xg = pen ? 0.76 : sampleXg(rng, e.mean);
       const gkS = def.onPitch.find(s => s.role === 'GK');
@@ -144,7 +145,7 @@ export function step(st) {
       let assist = null;
       if (!pen && e.atype !== 'press' || rng.chance(0.4)) {
         const others = atk.onPitch.filter(s => s !== sh);
-        if (others.length && rng.chance(sp ? 0.85 : 0.78)) assist = rng.weighted(others, s => ASSIST_W[s.role] * Math.pow(s.p.attr.pas / 65, 2));
+        if (others.length && rng.chance(sp ? 0.85 : 0.78)) assist = rng.weighted(others, s => ASSIST_W[s.role] * Math.pow(s.p.attr.pas / 65, 2) * (sp || !s.run ? 1 : runOf(s.role, s.run)?.assist ?? 1));
       }
       if (assist) atk.ps.get(assist.p.id).keyPasses++;
       const ev = { min: e.min, side: atk.idx, atype: e.atype, xg: +xg.toFixed(3), pid: sh.p.id, name: sh.p.name, pen, x: spot.x, y: spot.y, big: +xg.toFixed(3) >= BIG_CHANCE, lane: laneFor(st, atk.tactics, e.atype, spot.x) };
@@ -199,8 +200,9 @@ export function step(st) {
   // Fatigue
   for (const s of [A, B]) {
     for (const pl of s.onPitch) {
-      const d = fatigueDrain(pl.p, pl.role, s.tactics);
-      const dMed = fatigueDrain(pl.p, pl.role, { ...s.tactics, press: 'Medium' });
+      const rf = pl.run ? runOf(pl.role, pl.run)?.fat ?? 1 : 1;
+      const d = fatigueDrain(pl.p, pl.role, s.tactics) * rf;
+      const dMed = fatigueDrain(pl.p, pl.role, { ...s.tactics, press: 'Medium' }) * rf;
       pl.fit = Math.max(20, pl.fit - d);
       s.fatigueSpent += d; s.pressFatigue += d - dMed;
     }
@@ -250,6 +252,7 @@ function doSub(st, s, outId, inId, min, role, reason, user) {
   const r = role || out.role, p0 = projNow(st, s);
   s.ps.get(outId).out = min; s.ps.get(outId).endFit = out.fit;
   s.onPitch[i] = { p: inP, role: r, fit: inP.fitness, yellow: false };
+  if (out.run && r === out.role) s.onPitch[i].run = out.run; // the replacement keeps the position's run
   s.usedBench.add(inId); s.subsUsed++;
   s.ps.set(inId, newPS(inP, r, min));
   const ev = { min, type: 'sub', side: s.idx, pid: inId, name: inP.name, pid2: outId, name2: out.p.name, role: r, reason, user, seg: st.seg, proj: [p0, projNow(st, s)] };
@@ -275,7 +278,7 @@ function reassignRoles(s) {
     if (!pool.length) break;
     let bi = 0, bv = -1;
     pool.forEach((pl, j) => { const v = roleRating(pl.p, role) * familiarity(pl.p.pos, role); if (v > bv) { bv = v; bi = j; } });
-    const pl = pool.splice(bi, 1)[0]; pl.role = role; assigned.push(pl);
+    const pl = pool.splice(bi, 1)[0]; pl.role = role; delete pl.run; assigned.push(pl); // a new shape clears runs
     s.ps.get(pl.p.id).role = role;
   }
   s.onPitch = assigned;

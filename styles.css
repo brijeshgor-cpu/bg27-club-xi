@@ -559,3 +559,23 @@ table.halves { width: 100%; border-collapse: collapse; font-size: 15px; }
 .unavcard { margin: 10px 0; padding: 12px 14px; border-radius: 12px; background: color-mix(in srgb, var(--red) 10%, transparent); color: var(--ink); font-size: 15px; line-height: 1.4; }
 .unavcard b { color: var(--red); }
 .list.subsl .s { white-space: normal; overflow: visible; text-overflow: clip; }
+
+/* Tactics: custom shape and runs */
+.pitch.custom .pm:not(.gk) { cursor: grab; touch-action: none; }
+.pitch.custom .pm.dragging { cursor: grabbing; }
+.pitch .zone { fill: transparent; stroke: none; }
+.pitch.custom .zone { stroke: none; }
+.pitch.custom .zone.z-mid { fill: color-mix(in srgb, var(--ink) 4%, transparent); }
+.pitch.custom.dragging .zone.z-def, .pitch.custom.dragging .zone.z-att { fill: color-mix(in srgb, var(--ink) 2%, transparent); }
+.pitch .zl { font-size: 8.5px; font-weight: 700; fill: var(--ink2); letter-spacing: .06em; text-transform: uppercase; }
+.pm text.rl { font-size: 8px; font-weight: 800; fill: var(--ink2); }
+.pitch .runa { stroke: var(--red); stroke-width: 2.2; fill: none; stroke-linecap: round; stroke-dasharray: 5 3; }
+.runseg { grid-auto-flow: column; }
+.runseg button { font-size: 14px; padding: 0 6px; }
+
+/* Opposition report */
+.vs .oppbtn { background: none; border: 0; color: inherit; font: inherit; cursor: pointer; padding: 6px; border-radius: 12px; }
+.vs .oppbtn:active { background: var(--bg2); }
+.scoutlink { font-size: 13px; font-weight: 700; color: var(--red); }
+.opphead { display: flex; align-items: center; gap: 12px; }
+.opphead .rating { font-size: 22px; font-weight: 800; }

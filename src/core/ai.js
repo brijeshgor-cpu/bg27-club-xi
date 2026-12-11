@@ -45,9 +45,9 @@ function pickBench(rest) {
   return bench.map(p => p.id);
 }
 
-export function lineupRatings(players, xi, formation, home = false) {
+export function lineupRatings(players, xi, formation, home = false, runs = null) {
   const byId = new Map(players.map(p => [p.id, p]));
-  return teamRatings(FORMATIONS[formation].map((s, i) => ({ p: byId.get(xi[i]), role: s[0], fit: byId.get(xi[i])?.fitness ?? 0 })).filter(s => s.p), home);
+  return teamRatings(FORMATIONS[formation].map((s, i) => ({ p: byId.get(xi[i]), role: s[0], fit: byId.get(xi[i])?.fitness ?? 0, run: runs?.[i] || undefined })).filter(s => s.p), home);
 }
 
 /** Pick formation + tactics for an AI club against a given opponent rating. */

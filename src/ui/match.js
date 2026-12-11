@@ -3,7 +3,7 @@
 // Animations use their own seeded random stream and never feed back into the simulation.
 import * as C from '../core/career.js';
 import { createMatch, step, finish, userSub, userTactics, commentary, SEGMENTS } from '../core/engine.js';
-import { FORMATIONS, FORMATION_NAMES, roleRating, familiarity } from '../core/player.js';
+import { FORMATIONS, FORMATION_NAMES, roleRating, familiarity, CUSTOM, formationLabel } from '../core/player.js';
 import { OPTIONS } from '../core/tactics.js';
 import { managerReview } from '../core/review.js';
 import { indexEvents, momentumBars, momentumSummary, markers, laneShares, momentumAt } from '../core/momentum.js';
@@ -586,7 +586,7 @@ export const matchAction = {
   tacticsSheet: S => {
     const m = S.match, t = m.pendingT;
     const seg = (k, opts) => `<div class="sm muted" style="margin:14px 0 6px">${{ mentality: 'Mentality', style: 'Playing style', press: 'Pressing', width: 'Width' }[k]}</div><div class="seg">${opts.map(o => `<button class="${t[k] === o ? 'on' : ''}" data-act="mSetT" data-k="${k}" data-v="${o}">${o}</button>`).join('')}</div>`;
-    return `<h3>Tactics</h3><div class="chips">${FORMATION_NAMES.map(f => `<button class="chip ${t.formation === f ? 'on' : ''}" data-act="mSetT" data-k="formation" data-v="${f}">${f}</button>`).join('')}</div>
+    return `<h3>Tactics</h3><div class="chips">${[...FORMATION_NAMES, ...(FORMATIONS[CUSTOM] ? [CUSTOM] : [])].map(f => `<button class="chip ${t.formation === f ? 'on' : ''}" data-act="mSetT" data-k="formation" data-v="${f}">${formationLabel(f)}</button>`).join('')}</div>
     ${seg('mentality', OPTIONS.mentality)}${seg('style', OPTIONS.style)}${seg('press', OPTIONS.press)}${seg('width', OPTIONS.width)}
     ${m.suggestT ? '<p class="note red">Your assistant\'s suggestion is selected. Nothing changes until you tap Apply.</p>' : ''}<button class="btn" style="margin-top:18px" data-act="mApplyT">Apply</button><p class="note">Changes affect the match from the next five-minute phase; nothing already played is altered.</p>`;
   },

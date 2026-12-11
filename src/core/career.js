@@ -6,7 +6,7 @@ const DIV_LEVEL = [72, 64.5, 59, 54], MIX = { GK: 3, CB: 4, FB: 4, DM: 2, CM: 4,
 import { roundRobin, table, zone, LEAGUE_ROUNDS, PLAYOFF_SEMI, PLAYOFF_FINAL, SEASON_END } from './league.js';
 import { simulate } from './engine.js';
 import { chooseSetup, setupPair, bestXI, available, lineupRatings } from './ai.js';
-import { FORMATIONS } from './player.js';
+import { FORMATIONS, setCustomFormation, CUSTOM } from './player.js';
 import { DEFAULT_TACTICS, projectXg } from './tactics.js';
 import { outcomeProbs } from './review.js';
 import { trainRound, seasonAgeing, academyIntake, refresh } from './development.js';
@@ -188,7 +188,7 @@ export function autoPick(c) {
 /** Opponent setup for the user's next match (deterministic for the round). */
 export function opponentSetup(c, fx) {
   const oppId = fx.h === c.userClubId ? fx.a : fx.h, opp = clubById(c, oppId);
-  const myR = lineupRatings(squad(c), c.lineup.xi, c.tactics.formation, false);
+  const myR = lineupRatings(squad(c), c.lineup.xi, c.tactics.formation, false, c.tactics.runs);
   const s = chooseSetup(opp, squad(c, oppId), myR, fx.a === c.userClubId && !fx.neutral, stream(c.seed, c.season, c.round, 'opp'));
   return { club: opp, ...s };
 }
@@ -577,6 +577,10 @@ export function quickRound(c) {
 /** Every new career starts in League Two (the fourth tier). */
 export const START_DIV = 3;
 
-export function restoreRuntime(c) { setPidCounter(c.world.pidCounter || Object.keys(c.world.players).length + 100); }
+export function restoreRuntime(c) {
+  setPidCounter(c.world.pidCounter || Object.keys(c.world.players).length + 100);
+  setCustomFormation(c.customFormation || null);
+  if (c.tactics.formation === CUSTOM && !c.customFormation) c.tactics.formation = '4-3-3';
+}
 export { repTier, sackLine };
 export { LEAGUE_ROUNDS, PLAYOFF_SEMI, PLAYOFF_FINAL, SEASON_END, zone, CUP_ROUNDS, CUP_NAME, cupFinish, tieWinner };
