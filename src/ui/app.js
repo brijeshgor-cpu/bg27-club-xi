@@ -630,6 +630,7 @@ function sheetHtml() {
     case 'confirmDelete': return `<h3>Delete this save?</h3><p>This permanently removes the career in slot ${s.slot}.</p><div class="row" style="gap:10px"><button class="btn ghost" data-act="closeSheet">Cancel</button><button class="btn" data-act="doDelete" data-slot="${s.slot}">Delete</button></div>`;
     case 'subs': return matchAction.subSheet(S);
     case 'mtactics': return matchAction.tacticsSheet(S);
+    case 'mspeed': return matchAction.speedSheet(S);
     default: return '';
   }
 }

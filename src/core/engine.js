@@ -1,14 +1,24 @@
 // Match engine: 18 five-minute segments. Every statistic is accumulated from simulated events.
 // Pure logic, no DOM. Same seed + same decisions => same match.
+// Each event has an id. Attacks and shots also carry a lane (the attacker's left, centre or right) and,
+// for attacks that do not end in a shot, the player carrying the ball. Those presentation details come from
+// a separate random stream (st.viz), so adding them leaves every result, statistic and rating unchanged.
 import { RNG } from './rng.js';
 import { FORMATIONS, roleRating, familiarity, conditionMult } from './player.js';
 import { teamRatings, matchup, fatigueDrain, ATTACK_TYPES } from './tactics.js';
 import { inMatchPolicy, bestBench } from './ai.js';
+import { momentumBars } from './momentum.js';
 
 export const SEGMENTS = 18;
 const SHOOT_W = { GK: 0, CB: 0.35, FB: 0.45, WB: 0.8, WM: 1.4, DM: 0.5, CM: 1.0, AM: 2.2, WG: 2.1, ST: 3.3 };
 const SP_SHOOT_W = { GK: 0, CB: 1.7, FB: 0.4, WB: 0.5, WM: 0.6, DM: 0.7, CM: 0.8, AM: 1.0, WG: 0.6, ST: 2.2 };
 const ASSIST_W = { GK: 0.05, CB: 0.25, FB: 1.0, WB: 1.6, WM: 1.7, DM: 0.7, CM: 1.4, AM: 2.0, WG: 1.8, ST: 0.9 };
+const LANE_ROLE = {
+  left: { GK: 0, CB: 0.2, FB: 1.4, WB: 1.8, WM: 2, DM: 0.3, CM: 0.8, AM: 0.8, WG: 2.4, ST: 0.8 },
+  centre: { GK: 0, CB: 0.3, FB: 0.1, WB: 0.2, WM: 0.4, DM: 0.9, CM: 1.8, AM: 2.4, WG: 0.6, ST: 2 },
+};
+LANE_ROLE.right = LANE_ROLE.left;
+const BIG_CHANCE = 0.3; // xG at or above this counts as a big chance
 const FOUL_W = { GK: 0.1, CB: 1.3, FB: 1.2, WB: 1.1, WM: 0.8, DM: 1.5, CM: 1.0, AM: 0.6, WG: 0.6, ST: 0.7 };
 
 function mkSide(cfg, idx) {
@@ -28,12 +38,30 @@ function mkSide(cfg, idx) {
 const newPS = (p, role, minIn) => ({ id: p.id, name: p.name, pos: p.pos, role, goals: 0, assists: 0, shots: 0, onT: 0, saves: 0, in: minIn, out: null, yellow: 0, red: false, injured: false, conceded: 0, startFit: p.fitness, endFit: p.fitness, keyPasses: 0, tackles: 0 });
 
 export function createMatch(cfg) {
-  const st = { rng: new RNG(cfg.seed), seg: 0, minute: 0, done: false, neutral: !!cfg.neutral, events: [], log: [], userActions: [] };
+  const st = { rng: new RNG(cfg.seed), viz: new RNG(`${cfg.seed}|viz`), seq: 0, seg: 0, minute: 0, done: false, neutral: !!cfg.neutral, events: [], log: [], userActions: [] };
   st.sides = [mkSide(cfg.home, 0), mkSide(cfg.away, 1)];
   st.pre = st.sides.map(s => ratingsOf(st, s));
-  st.events.push({ min: 0, type: 'kickoff' });
+  push(st, { min: 0, type: 'kickoff' });
   return st;
 }
+
+/** Record an event with a sequential id. */
+function push(st, e) { e.id = ++st.seq; st.events.push(e); return e; }
+
+/** Attack lane, from the attacker's point of view. Width and attack type shape it; presentation stream only. */
+function laneFor(st, tactics, atype, spotX) {
+  if (atype === 'setpiece') return st.viz.chance(0.62) ? (st.viz.chance(0.5) ? 'left' : 'right') : 'centre';
+  const flank = { Wide: 0.36, Balanced: 0.29, Narrow: 0.19 }[tactics.width] ?? 0.29, boost = atype === 'counter' ? 0.04 : atype === 'press' ? -0.06 : 0;
+  let l = flank + boost, r = flank + boost;
+  if (spotX != null) { l *= spotX < 0.42 ? 1.5 : spotX > 0.58 ? 0.6 : 1; r *= spotX > 0.58 ? 1.5 : spotX < 0.42 ? 0.6 : 1; }
+  const v = st.viz.next() * (l + r + Math.max(0.1, 1 - 2 * (flank + boost)));
+  return v < l ? 'left' : v < l + r ? 'right' : 'centre';
+}
+function carrier(st, side, lane) {
+  const pool = side.onPitch.filter(s => s.role !== 'GK');
+  return pool.length ? st.viz.weighted(pool, s => LANE_ROLE[lane][s.role] + 0.05) : null;
+}
+function cornerEv(st, side, min) { push(st, { min, type: 'corner', side: side.idx, quiet: true, lane: st.viz.chance(0.5) ? 'left' : 'right' }); }
 
 const ratingsOf = (st, s) => teamRatings(s.onPitch, s.idx === 0 && !st.neutral);
 
@@ -65,7 +93,7 @@ export function step(st) {
       const n = rng.poisson(m[t].lambda);
       for (let k = 0; k < n; k++) {
         const min = base + 1 + Math.floor(rng.next() * 5);
-        if (!rng.chance(m[t].conv)) { if (t === 'buildup' && rng.chance(0.3)) atk.corners += rng.chance(0.5) ? 1 : 0; segEv.push({ min, type: 'attack', side: atk.idx, atype: t, quiet: true }); continue; }
+        if (!rng.chance(m[t].conv)) { let corner = 0; if (t === 'buildup' && rng.chance(0.3)) { corner = rng.chance(0.5) ? 1 : 0; atk.corners += corner; } segEv.push({ min, type: 'attack', side: atk.idx, atype: t, quiet: true, corner }); continue; }
         segEv.push({ min, type: '_shot', side: atk.idx, atype: t, mean: m[t].xg });
       }
     }
@@ -85,7 +113,13 @@ export function step(st) {
 
   for (const e of segEv) {
     const atk = st.sides[e.side], def = st.sides[1 - e.side];
-    if (e.type === 'attack') { st.events.push(e); continue; }
+    if (e.type === 'attack') {
+      e.lane = laneFor(st, atk.tactics, e.atype); e.depth = +(0.62 + st.viz.next() * 0.22).toFixed(3);
+      const cr = carrier(st, atk, e.lane); if (cr) { e.pid = cr.p.id; e.name = cr.p.name; }
+      const corner = e.corner; delete e.corner;
+      push(st, e); if (corner) cornerEv(st, atk, e.min);
+      continue;
+    }
     if (e.type === '_shot') {
       const sp = e.atype === 'setpiece';
       const shooters = atk.onPitch.filter(s => s.role !== 'GK');
@@ -108,7 +142,8 @@ export function step(st) {
         if (others.length && rng.chance(sp ? 0.85 : 0.78)) assist = rng.weighted(others, s => ASSIST_W[s.role] * Math.pow(s.p.attr.pas / 65, 2));
       }
       if (assist) atk.ps.get(assist.p.id).keyPasses++;
-      const ev = { min: e.min, side: atk.idx, atype: e.atype, xg: +xg.toFixed(3), pid: sh.p.id, name: sh.p.name, pen, x: spot.x, y: spot.y };
+      const ev = { min: e.min, side: atk.idx, atype: e.atype, xg: +xg.toFixed(3), pid: sh.p.id, name: sh.p.name, pen, x: spot.x, y: spot.y, big: +xg.toFixed(3) >= BIG_CHANCE, lane: laneFor(st, atk.tactics, e.atype, spot.x) };
+      let corners = 0;
       if (goal) {
         atk.goals++; atk.onTarget++; atk.byType[e.atype].goals++; ps.goals++; ps.onT++;
         for (const d of def.onPitch) def.ps.get(d.p.id).conceded++;
@@ -118,12 +153,13 @@ export function step(st) {
         atk.onTarget++; ps.onT++; def.saves++;
         if (gkS) def.ps.get(gkS.p.id).saves++;
         ev.type = 'save'; ev.gk = gkS?.p.name;
-        if (rng.chance(0.35)) atk.corners++;
+        if (rng.chance(0.35)) { atk.corners++; corners++; }
       } else {
         ev.type = rng.chance(0.27) ? 'block' : 'miss';
-        if (ev.type === 'block') { const bl = def.onPitch.filter(s => ['CB', 'FB', 'WB', 'DM'].includes(s.role)); if (bl.length) { const b = rng.pick(bl); def.ps.get(b.p.id).tackles++; ev.blocker = b.p.name; } atk.corners += rng.chance(0.4) ? 1 : 0; }
+        if (ev.type === 'block') { const bl = def.onPitch.filter(s => ['CB', 'FB', 'WB', 'DM'].includes(s.role)); if (bl.length) { const b = rng.pick(bl); def.ps.get(b.p.id).tackles++; ev.blocker = b.p.name; ev.pid2 = b.p.id; } const cn = rng.chance(0.4) ? 1 : 0; atk.corners += cn; corners += cn; }
       }
-      st.events.push(ev); continue;
+      if (ev.type === 'save' && gkS) ev.gkId = gkS.p.id;
+      push(st, ev); if (corners) cornerEv(st, atk, e.min); continue;
     }
     if (e.type === '_foul') {
       const s = atk; // side committing the foul
@@ -134,12 +170,12 @@ export function step(st) {
       if (e.red || pl.yellow) {
         ps.red = true; ps.out = e.min; s.reds++;
         if (!e.red) { ps.yellow++; s.yellows++; }
-        st.events.push({ min: e.min, type: 'red', side: s.idx, pid: pl.p.id, name: pl.p.name, second: !e.red });
+        push(st, { min: e.min, type: 'red', side: s.idx, pid: pl.p.id, name: pl.p.name, second: !e.red });
         s.onPitch = s.onPitch.filter(x => x !== pl);
         if (pl.role === 'GK') replaceKeeper(st, s, e.min);
       } else {
         pl.yellow = true; ps.yellow++; s.yellows++;
-        st.events.push({ min: e.min, type: 'yellow', side: s.idx, pid: pl.p.id, name: pl.p.name });
+        push(st, { min: e.min, type: 'yellow', side: s.idx, pid: pl.p.id, name: pl.p.name });
       }
       continue;
     }
@@ -147,7 +183,7 @@ export function step(st) {
       const s = atk, pl = s.onPitch.find(x => x.p.id === e.pid);
       if (!pl) continue;
       const ps = s.ps.get(pl.p.id); ps.injured = true;
-      st.events.push({ min: e.min, type: 'injury', side: s.idx, pid: pl.p.id, name: pl.p.name });
+      push(st, { min: e.min, type: 'injury', side: s.idx, pid: pl.p.id, name: pl.p.name });
       const inP = s.subsUsed < 5 ? bestBench(s, pl.role) : null;
       if (inP) doSub(st, s, pl.p.id, inP.id, e.min, pl.role, 'injury', false);
       else { ps.out = e.min; s.onPitch = s.onPitch.filter(x => x !== pl); if (pl.role === 'GK') replaceKeeper(st, s, e.min); }
@@ -170,7 +206,7 @@ export function step(st) {
     fit: [A, B].map(s => +(s.onPitch.reduce((t, x) => t + x.fit, 0) / Math.max(1, s.onPitch.length)).toFixed(1)),
     t: [A, B].map(s => ({ ...s.tactics })), n: [A.onPitch.length, B.onPitch.length],
   });
-  if (st.seg === 9) st.events.push({ min: 45, type: 'ht', score: [A.goals, B.goals] });
+  if (st.seg === 9) push(st, { min: 45, type: 'ht', score: [A.goals, B.goals] });
 
   // Automated managers
   if (st.seg < SEGMENTS) {
@@ -184,7 +220,7 @@ export function step(st) {
     }
   } else {
     st.done = true;
-    st.events.push({ min: 90, type: 'ft', score: [A.goals, B.goals] });
+    push(st, { min: 90, type: 'ft', score: [A.goals, B.goals] });
   }
   return st.events.filter(e => e.min > base && e.min <= st.minute || (st.done && e.type === 'ft'));
 }
@@ -211,7 +247,7 @@ function doSub(st, s, outId, inId, min, role, reason, user) {
   s.usedBench.add(inId); s.subsUsed++;
   s.ps.set(inId, newPS(inP, r, min));
   const ev = { min, type: 'sub', side: s.idx, pid: inId, name: inP.name, pid2: outId, name2: out.p.name, reason, user, seg: st.seg };
-  st.events.push(ev);
+  push(st, ev);
   if (user) st.userActions.push(ev);
   return true;
 }
@@ -221,7 +257,7 @@ function setTactics(st, s, t, user) {
   s.tactics = { ...prev, ...t };
   if (s.tactics.formation !== prev.formation) reassignRoles(s);
   const ev = { min: st.minute, type: 'tactic', side: s.idx, from: prev, to: { ...s.tactics }, user, seg: st.seg };
-  st.events.push(ev);
+  push(st, ev);
   if (user) st.userActions.push(ev);
 }
 
@@ -275,6 +311,7 @@ export function finish(st) {
     score: [sides[0].goals, sides[1].goals],
     stats: sides.map(s => ({ goals: s.goals, shots: s.shots, onTarget: s.onTarget, xg: +s.xg.toFixed(2), poss: Math.round(s.possSum / SEGMENTS * 100), corners: s.corners, fouls: s.fouls, yellows: s.yellows, reds: s.reds, saves: s.saves, byType: s.byType, fatigueSpent: s.fatigueSpent, pressFatigue: s.pressFatigue, subsUsed: s.subsUsed })),
     events: st.events.filter(e => !e.quiet), log: st.log, players: ratings, motm: motm && { id: motm.id, name: motm.name, side: motm.side, rating: motm.rating },
+    momentum: momentumBars(st.events, st.log, 90, 0).map(b => b.v), // home side's view, 2-minute bars
     injuries, pre: st.pre, startTactics: sides.map(s => s.startTactics), endTactics: sides.map(s => s.tactics), userActions: st.userActions,
   };
 }

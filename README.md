@@ -47,6 +47,7 @@ src/core/            pure game logic, runs in Node and the browser
   cup.js             National Cup: entry rules, random draws, prize money, results
   reports.js         finance ledger, morale drivers, training report, development review
   season.js          season review: awards, cup and play-off runs, board verdict, next season
+  momentum.js        live momentum (weighted xG, territory, shots, possession, corners), markers, summary
   manager.js         manager reputation, board patience, job offers
   board.js           confidence drivers, mid-season reviews, ultimatums, requests to the board
   review.js          Manager Review and outcome probabilities
@@ -59,6 +60,8 @@ test/cup.mjs         cup entry, bracket, determinism and save-upgrade tests
 test/reports.mjs     ledger reconciliation, morale drivers, development projection
 test/season.mjs      season review agrees with table, ledger, cup bracket and board
 test/manager.mjs     long auto-managed careers: sacking rate, ultimatums, job moves, requests
+test/live.mjs        live match: events agree with results, momentum built from events, changes only affect the future
+test/engine-equiv.mjs results identical to an older engine copy (node test/engine-equiv.mjs <old src/core> [N])
 test/save.mjs        real v1–v4 saves (test/fixtures) upgrade, play on, round-trip, stay deterministic
 ```
 
@@ -104,6 +107,14 @@ Every check in the suite passes. Known weaknesses:
 - **Wealth concentrates in the Premier Division.** About 10 of 80 clubs carry some debt at any time.
 
 ## Changelog
+
+- **Live match visualisation, Phase 1**
+  - Redesigned live screen: sticky header (competition, live clock, score, scorers, red cards), tabs Live / Stats / Events, and a fixed bar with Tactics, Substitutions, Pause and Speed (1× Interactive, 2× Quick, 4× Fast, Instant result).
+  - Momentum graph: two-minute bars, yours in red above the axis and the opponent's in charcoal below. It weighs chance quality 35%, territory 25%, shots 20%, possession 15% and corners 5% over a rolling 5-minute window, with a one-line summary. Tappable markers for goals, red cards, substitutions, tactical changes and half-time. A goal counts only as the chance it was, so scoring gives no extra boost. The full-match graph also appears on the post-match Summary.
+  - Animated pitch driven by the engine's own events: build-up, shots from the recorded spot, corners, cards and substitutions, with the players involved named and a description line. Shading shows which channel each side has attacked recently.
+  - Live stats: possession, xG, shots, on target, big chances (xG ≥ 0.30) and team fitness. More are on the Stats tab, including attack routes.
+  - Engine events now carry an id, an attacking lane, the ball carrier and corner events. Lanes and carriers come from a separate seeded stream, so match results are identical to before (2,000 of 2,000 matches in `test/engine-equiv.mjs`), whatever speed you watch at.
+  - Limits: the engine has no positional data, so the pitch is illustrative rather than tracked. There is no final-third possession split (segment possession is used instead), no stoppage time, and no tackle or interception events.
 
 - **3.1 Reputation and job market**
   - Manager reputation from 0 to 100, in tiers from Unknown to World class. It starts by division (League Two 18, Premier 58), rises with objectives, promotions and trophies (worth more in higher divisions, harder at the top), and falls with misses, relegation and sackings.

@@ -3,6 +3,8 @@ import * as C from '../core/career.js';
 import { icon } from './icons.js';
 import { badge } from './badge.js';
 import { esc, ratingCls } from './util.js';
+import { momentumSvg } from './match.js';
+import { markers } from '../core/momentum.js';
 
 export function renderPost(S) {
   const p = S.post, r = p.result, u = p.u, c = S.career;
@@ -19,7 +21,8 @@ export function renderPost(S) {
     const injuries = r.injuries.filter(i => i.side === u);
     const motm = r.motm;
     const posDelta = p.before.pos == null ? 0 : p.before.pos - p.posAfter;
-    body = `<div class="h2">Manager Review</div>
+    const mom = r.momentum ? `<div class="h2">Match momentum</div><div class="mmom">${momentumSvg({ u, markSel: null }, r.momentum.map((v, i) => ({ from: i * 2 + 1, to: i * 2 + 2, v: u === 0 ? v : -v })), markers(r.events, 90), 90)}</div>` : '';
+    body = `${mom}<div class="h2">Manager Review</div>
     ${p.review.length ? p.review.map(v => `<div class="rv ${v.tone}"><div class="t"><span class="dot"></span>${esc(v.title)}</div><p>${esc(v.text)}</p></div>`).join('') : '<div class="rv"><p>A routine match: nothing in the data stood out for better or worse.</p></div>'}
     ${motm ? `<div class="h2">Player of the match</div><div class="card motm">${badge(motm.side === 0 ? h : a, 36, { user: motm.side === u })}<div class="grow" style="flex:1"><div style="font-weight:700;font-size:18px">${esc(motm.name)}</div><div class="sm muted">${esc(motm.side === 0 ? h.name : a.name)}</div></div><span class="ratingchip hi" style="font-size:20px">${motm.rating.toFixed(1)}</span></div>` : ''}
     ${p.summary?.cupResult ? `<div class="h2">${C.CUP_NAME}</div><div class="card"><div style="font-size:22px;font-weight:800" class="${p.summary.cupResult.won ? '' : 'red'}">${p.summary.cupResult.trophy ? 'Cup winners!' : p.summary.cupResult.won ? `Through to the ${esc(p.summary.cupResult.next.toLowerCase())}` : 'Knocked out'}</div><div class="sm muted">${p.summary.cupResult.won && !p.summary.cupResult.trophy ? 'The draw is on the League › Cup tab.' : ''}</div></div>` : `<div class="h2">League</div><div class="card row between"><div><div class="sm muted">${p.kind === 'league' ? 'Position' : esc(p.kind)}</div><div style="font-size:28px;font-weight:800">${C.ordinal(p.posAfter)}</div></div><div class="sm ${posDelta > 0 ? '' : posDelta < 0 ? 'red' : 'muted'}" style="font-weight:600;display:flex;align-items:center;gap:4px">${posDelta ? icon(posDelta > 0 ? 'arrowUp' : 'arrowDown') : ''}${posDelta ? `${Math.abs(posDelta)} place${Math.abs(posDelta) > 1 ? 's' : ''}` : p.before.pos == null ? 'First table of the season' : 'No change'}</div></div>`}
