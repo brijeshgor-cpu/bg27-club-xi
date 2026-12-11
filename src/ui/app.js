@@ -699,6 +699,7 @@ const A = {
   go: d => { S.view = d.v; S.sheet = null; },
   menu: () => { S.sheet = { type: 'settings' }; },
   sheet: d => { S.sheet = { type: d.s, ...d }; },
+  shotSel: d => { const t = S.view === 'match' ? S.match : S.post; if (!t) return; t.shotSel = t.shotSel === +d.id ? null : +d.id; if (S.match) S.match.dirty = true; },
   closeSheet: () => { if (S.view === 'match') matchAction.resume?.(S); S.sheet = null; },
   player: d => { S.sheet = { type: 'player', id: d.id }; },
   slot: d => { S.sheet = { type: 'slot', i: d.i }; },

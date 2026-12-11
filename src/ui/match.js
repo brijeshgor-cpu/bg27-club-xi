@@ -10,6 +10,7 @@ import { indexEvents, momentumBars, momentumSummary, markers, laneShares, moment
 import { RNG } from '../core/rng.js';
 import { livePlayers, insights, pauseReason, pauseWorthy } from '../core/assistant.js';
 import { setPref } from '../core/save.js';
+import { shotMapBlock, zonesHtml, phasesHtml } from './analysis.js';
 import { icon } from './icons.js';
 import { badge } from './badge.js';
 import { esc, ratingCls } from './util.js';
@@ -128,7 +129,7 @@ export function renderMatch(S) {
     <section class="mcard"><canvas class="mcanvas" id="mcv" aria-label="Live pitch"></canvas><div id="mdesc" class="mdesc"></div><div id="mlast" class="mlast"></div></section>
     <section class="mcard"><div class="mrow"><b>Match statistics</b></div><div id="mstats"></div></section>
     <section class="mcard"><div class="mrow"><b>Assistant</b><span class="sm muted">advice only: you decide</span></div><div id="masst"></div></section></div>`;
-  else if (m.tab === 'stats') body = '<section class="mcard"><div class="mrow"><b>Expected goals</b><span class="sm muted">cumulative xG</span></div><div id="mxgt" class="mxgt"></div></section><section class="mcard"><div id="mstats"></div></section><section class="mcard"><div class="mrow"><b>Attack routes</b><span class="sm muted">share of attacks</span></div><div id="mroutes"></div></section>';
+  else if (m.tab === 'stats') body = '<section class="mcard"><div class="mrow"><b>Expected goals</b><span class="sm muted">cumulative xG</span></div><div id="mxgt" class="mxgt"></div></section><section class="mcard"><div class="mrow"><b>Shot map</b><span class="sm muted">sized by xG</span></div><div id="mshots"></div></section><section class="mcard"><div id="mstats"></div></section><section class="mcard"><div class="mrow"><b>Your changes</b><span class="sm muted">what each one did</span></div><div id="mphases"></div></section><section class="mcard"><div class="mrow"><b>Attacking zones</b></div><div id="mroutes"></div></section>';
   else if (m.tab === 'players') body = `<div class="seg mside">${[m.u, 1 - m.u].map(sd => `<button class="${m.pside === sd ? 'on' : ''}" data-act="mPSide" data-v="${sd}">${esc(m.names[sd])}</button>`).join('')}</div><section class="mcard"><div id="mplayers"></div></section>`;
   else body = `<div class="chips mevf">${[['all', 'All'], ['key', 'Goals and cards'], ['chances', 'Chances'], ['changes', 'Changes']].map(([k, l]) => `<button class="chip ${m.evf === k ? 'on' : ''}" data-act="mEvf" data-k="${k}">${l}</button>`).join('')}</div><section class="mcard"><div class="feed" id="mfeed"></div></section>`;
   return `<main class="full match">
@@ -217,7 +218,11 @@ function updateDom(m) {
       document.getElementById('mmark').innerHTML = sel ? `<span class="m">${sel.min}'</span> ${esc(commentary(sel, m.names) || '')}` : '<span class="muted">Tap a marker for details: ● goal · ▮ red card · ⇄ substitution · ◇ tactical change</span>';
     }
     const routes = document.getElementById('mroutes');
-    if (routes) routes.innerHTML = [m.u, 1 - m.u].map(s => { const z = laneShares(m.revealed, s, 0, 90), t = z.total || 1; return `<div class="sline"><div class="mrow"><b>${esc(m.names[s])}</b><span class="sm muted">${Math.round(z.left / t * 100)}% left · ${Math.round(z.centre / t * 100)}% centre · ${Math.round(z.right / t * 100)}% right</span></div><div class="lanes ${s === m.u ? 'me' : ''}"><i style="flex:${z.left + 0.01}"></i><i style="flex:${z.centre + 0.01}"></i><i style="flex:${z.right + 0.01}"></i></div></div>`; }).join('');
+    if (routes) routes.innerHTML = zonesHtml(m.revealed, [0, 1].map(sd => laneShares(m.revealed, sd, 0, now)), m.u, m.names);
+    const shots = document.getElementById('mshots');
+    if (shots) shots.innerHTML = shotMapBlock(m.revealed, m.u, m.names, m.shotSel);
+    const ph = document.getElementById('mphases');
+    if (ph) ph.innerHTML = phasesHtml(m.revealed, seenLog(m), m.u, m.cfg[m.u === 0 ? 'home' : 'away'].tactics, now, m.names, { live: true });
     const f = document.getElementById('mfeed');
     if (f) f.innerHTML = feedHtml(m);
     const xt = document.getElementById('mxgt');
@@ -244,7 +249,7 @@ function feedHtml(m) {
   const fl = FILTERS[m.evf];
   const rows = m.feed.filter(({ e }) => e.type === 'ht' || !fl || fl.has(e.type)).map(({ e, txt }) => e.type === 'ht'
     ? `<div class="evsep"><span>Half-time</span><b>${e.score[0]} – ${e.score[1]}</b></div>`
-    : `<div class="ev ${e.type === 'goal' ? 'goal' : ''}"><span class="m">${e.min}'</span><span class="evi ${e.type}${e.side === m.u ? ' me' : ''}"></span><span class="grow">${esc(txt)}${SHOT.has(e.type) ? ` <span class="xgv">${e.xg.toFixed(2)} xG</span>` : ''}</span></div>`);
+    : `<div class="ev ${e.type === 'goal' ? 'goal' : ''}"><span class="m">${e.min}'</span><span class="evi ${e.type}${e.side === m.u ? ' me' : ''}"></span><span class="grow">${esc(txt)}${SHOT.has(e.type) && !txt.includes('xG') ? ` <span class="xgv">${e.xg.toFixed(2)} xG</span>` : ''}</span></div>`);
   return rows.join('') || `<div class="ev"><span class="m">${curMin(m)}'</span><span class="muted">${m.feed.length ? 'Nothing of this kind yet.' : 'The teams are out. Kick-off is moments away.'}</span></div>`;
 }
 

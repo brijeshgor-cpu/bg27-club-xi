@@ -8,6 +8,7 @@ import { teamRatings, projectXg, fatigueDrain, OPTIONS } from './tactics.js';
 import { roleRating, familiarity, conditionMult, formIndex } from './player.js';
 import { baseRating, shapeRating } from './engine.js';
 import { indexEvents, momentumAt } from './momentum.js';
+import { phases, impacts, changeWords } from './analysis.js';
 
 const SHOT = new Set(['goal', 'save', 'miss', 'block']);
 const blank = (p, side, min) => ({ id: p.id, name: p.name, pos: p.pos, role: p.role, side, in: min, out: null, onPitch: true, goals: 0, assists: 0, shots: 0, onT: 0, xg: 0, keyPasses: 0, tackles: 0, saves: 0, conceded: 0, yellow: 0, red: false, injured: false });
@@ -156,6 +157,10 @@ export function insights(ctx) {
     const ch = Object.keys(DIM).filter(k => ot.from[k] !== ot.to[k]).map(k => `${ot.to[k]} ${DIM[k]}`);
     if (ch.length) list.push({ id: `info:opp-${ot.id}`, tone: 'info', score: 0.45, title: `${names[o]} have changed approach`, text: `Now playing ${ch.join(', ')}.` });
   }
+  // What your last change has done so far.
+  const ph = phases(events, log, u, me.startTactics, minute), imp = impacts(ph, u, names).pop();
+  if (imp && imp.after.mins >= 10 && imp.after.mins <= 30) list.push({ id: `info:impact-${imp.at}`, tone: imp.verdict === 'Worse spell since' ? 'warn' : 'info', score: 0.42,
+    title: `Since your change at ${imp.at}'`, text: `${changeWords(imp.changes[0])}${imp.changes.length > 1 ? ` and ${imp.changes.length - 1} more` : ''}: per 90 minutes, xG for ${imp.xfB.toFixed(2)} → ${imp.xfA.toFixed(2)}, against ${imp.xaB.toFixed(2)} → ${imp.xaA.toFixed(2)}. ${imp.verdict}${imp.caveats.length ? ` (${imp.caveats[0]})` : ''}.` });
   const reds = [u, o].map(s => events.filter(e => e.type === 'red' && e.side === s).length);
   if (reds[0] > reds[1]) list.push({ id: `info:red-${reds[0]}`, tone: 'warn', score: 0.6, title: `Down to ${11 - reds[0]} men`, text: 'Your shape is now short a player; check the projection before committing men forward.' });
   if (reds[1] > reds[0]) list.push({ id: `info:oppred-${reds[1]}`, tone: 'info', score: 0.55, title: `${names[o]} are down to ${11 - reds[1]}`, text: 'They are a player short. Pushing on could pay off.' });

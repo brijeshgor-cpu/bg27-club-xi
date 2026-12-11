@@ -5,9 +5,9 @@
 // a separate random stream (st.viz), so adding them leaves every result, statistic and rating unchanged.
 import { RNG } from './rng.js';
 import { FORMATIONS, roleRating, familiarity, conditionMult } from './player.js';
-import { teamRatings, matchup, fatigueDrain, ATTACK_TYPES } from './tactics.js';
+import { teamRatings, matchup, fatigueDrain, projectXg, ATTACK_TYPES } from './tactics.js';
 import { inMatchPolicy, bestBench } from './ai.js';
-import { momentumBars } from './momentum.js';
+import { momentumBars, laneShares } from './momentum.js';
 
 export const SEGMENTS = 18;
 const SHOOT_W = { GK: 0, CB: 0.35, FB: 0.45, WB: 0.8, WM: 1.4, DM: 0.5, CM: 1.0, AM: 2.2, WG: 2.1, ST: 3.3 };
@@ -64,6 +64,11 @@ function carrier(st, side, lane) {
 function cornerEv(st, side, min) { push(st, { min, type: 'corner', side: side.idx, quiet: true, lane: st.viz.chance(0.5) ? 'left' : 'right' }); }
 
 const ratingsOf = (st, s) => teamRatings(s.onPitch, s.idx === 0 && !st.neutral);
+/** The model's projected xG per 90 [for, against] for a side as things stand (no randomness). */
+function projNow(st, s) {
+  const o = st.sides[1 - s.idx], Rs = ratingsOf(st, s), Ro = ratingsOf(st, o);
+  return [+projectXg(Rs, s.tactics, Ro, o.tactics).xg.toFixed(2), +projectXg(Ro, o.tactics, Rs, s.tactics).xg.toFixed(2)];
+}
 
 function sampleXg(rng, mean) {
   const v = mean * -Math.log(1 - rng.next() * 0.985);
@@ -242,22 +247,22 @@ function doSub(st, s, outId, inId, min, role, reason, user) {
   const inP = s.bench.find(p => p.id === inId);
   if (i < 0 || !inP || s.usedBench.has(inId) || s.subsUsed >= 5) return false;
   const out = s.onPitch[i];
-  const r = role || out.role;
+  const r = role || out.role, p0 = projNow(st, s);
   s.ps.get(outId).out = min; s.ps.get(outId).endFit = out.fit;
   s.onPitch[i] = { p: inP, role: r, fit: inP.fitness, yellow: false };
   s.usedBench.add(inId); s.subsUsed++;
   s.ps.set(inId, newPS(inP, r, min));
-  const ev = { min, type: 'sub', side: s.idx, pid: inId, name: inP.name, pid2: outId, name2: out.p.name, role: r, reason, user, seg: st.seg };
+  const ev = { min, type: 'sub', side: s.idx, pid: inId, name: inP.name, pid2: outId, name2: out.p.name, role: r, reason, user, seg: st.seg, proj: [p0, projNow(st, s)] };
   push(st, ev);
   if (user) st.userActions.push(ev);
   return true;
 }
 
 function setTactics(st, s, t, user) {
-  const prev = s.tactics;
+  const prev = s.tactics, p0 = projNow(st, s);
   s.tactics = { ...prev, ...t };
   if (s.tactics.formation !== prev.formation) reassignRoles(s);
-  const ev = { min: st.minute, type: 'tactic', side: s.idx, from: prev, to: { ...s.tactics }, user, seg: st.seg };
+  const ev = { min: st.minute, type: 'tactic', side: s.idx, from: prev, to: { ...s.tactics }, user, seg: st.seg, proj: [p0, projNow(st, s)] };
   push(st, ev);
   if (user) st.userActions.push(ev);
 }
@@ -323,6 +328,7 @@ export function finish(st) {
     stats: sides.map(s => ({ goals: s.goals, shots: s.shots, onTarget: s.onTarget, xg: +s.xg.toFixed(2), poss: Math.round(s.possSum / SEGMENTS * 100), corners: s.corners, fouls: s.fouls, yellows: s.yellows, reds: s.reds, saves: s.saves, byType: s.byType, fatigueSpent: s.fatigueSpent, pressFatigue: s.pressFatigue, subsUsed: s.subsUsed })),
     events: st.events.filter(e => !e.quiet), log: st.log, players: ratings, motm: motm && { id: motm.id, name: motm.name, side: motm.side, rating: motm.rating },
     momentum: momentumBars(st.events, st.log, 90, 0).map(b => b.v), // home side's view, 2-minute bars
+    lanes: [0, 1].map(sd => laneShares(st.events, sd, 0, 90)), // attack channels (quiet attacks are not kept in events)
     injuries, pre: st.pre, startTactics: sides.map(s => s.startTactics), endTactics: sides.map(s => s.tactics), userActions: st.userActions,
   };
 }

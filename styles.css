@@ -400,3 +400,54 @@ i.rc { background: var(--red); }
 }
 .mxgt { max-width: 720px; }
 .mxgt svg { aspect-ratio: 450 / 150; max-height: 240px; }
+
+/* Live match, Phase 3: shot map, zones, tactical phases, post-match analysis */
+.shotmap { width: 100%; height: auto; display: block; max-width: 720px; }
+.shotmap .pl { fill: none; stroke: var(--pitch-line); stroke-width: 1.3; }
+.shotmap > rect.pl:first-child { fill: var(--pitch); }
+.shot { cursor: pointer; }
+.shot .dot { stroke-width: 1.6; }
+.shot.me .dot { stroke: var(--red); fill: var(--red); } .shot.op .dot { stroke: var(--char); fill: var(--char); }
+.shot.save .dot { fill-opacity: .3; }
+.shot.miss .dot { fill: none; }
+.shot.block .dot { fill: none; stroke-dasharray: 3 2; }
+.shot.goal .dot { stroke: var(--bg); stroke-width: 1.8; }
+.shot.sel .dot { stroke: var(--ink); stroke-width: 3; }
+.smhead { display: flex; justify-content: space-between; font-size: 12px; font-weight: 600; margin-bottom: 4px; }
+.smhead .me { color: var(--red); } .smhead .op { color: var(--ink2); }
+.smdetail { min-height: 22px; margin: 6px 0 4px; }
+.smleg { display: flex; gap: 14px; flex-wrap: wrap; }
+.smleg span { display: inline-flex; align-items: center; gap: 5px; }
+.smleg .k { width: 11px; height: 11px; border-radius: 50%; border: 1.6px solid var(--ink2); }
+.smleg .k.goal { background: var(--ink2); } .smleg .k.save { background: color-mix(in srgb, var(--ink2) 30%, transparent); }
+.smleg .k.block { border-style: dashed; }
+.zone { margin-bottom: 12px; }
+.zgrid { display: grid; grid-template-columns: repeat(3, 1fr); gap: 6px; margin-top: 6px; }
+.zc { background: var(--bg2); border-radius: 12px; padding: 10px; display: flex; flex-direction: column; gap: 2px; min-width: 0; }
+.zc b { font-size: 20px; }
+.zc .zl { font-size: 12px; font-weight: 700; text-transform: uppercase; letter-spacing: .04em; color: var(--ink2); }
+.zone .zc.l1 { box-shadow: inset 0 -3px 0 color-mix(in srgb, var(--char) 35%, transparent); }
+.zone .zc.l2 { box-shadow: inset 0 -3px 0 color-mix(in srgb, var(--char) 65%, transparent); }
+.zone .zc.l3 { box-shadow: inset 0 -3px 0 var(--char); }
+.zone.me .zc.l1 { box-shadow: inset 0 -3px 0 color-mix(in srgb, var(--red) 35%, transparent); }
+.zone.me .zc.l2 { box-shadow: inset 0 -3px 0 color-mix(in srgb, var(--red) 65%, transparent); }
+.zone.me .zc.l3 { box-shadow: inset 0 -3px 0 var(--red); }
+.phases { display: flex; flex-direction: column; gap: 0; }
+.phase { padding: 10px 0; }
+.phase .mrow { gap: 10px; align-items: baseline; flex-wrap: wrap; }
+.pstats { display: flex; flex-wrap: wrap; gap: 4px 14px; margin-top: 4px; }
+.pchange { border-left: 3px solid var(--red); padding: 8px 0 8px 12px; margin: 2px 0; background: var(--bg2); border-radius: 0 12px 12px 0; }
+.card .pchange { background: var(--bg); }
+.pchange .mrow { gap: 10px; align-items: flex-start; }
+.pchange p { margin: 4px 12px 0 0; line-height: 1.4; }
+.vchip { flex: none; font-size: 12px; font-weight: 700; padding: 3px 8px; border-radius: 999px; background: var(--chip); white-space: nowrap; margin-right: 10px; }
+.vchip.up { background: var(--ink); color: var(--bg); } .vchip.down { background: var(--red); color: #fff; }
+.spells { display: grid; grid-template-columns: 1fr 1fr; gap: 10px; }
+.spells > div { background: var(--bg2); border-radius: 14px; padding: 12px; display: flex; flex-direction: column; gap: 4px; }
+.spells b { font-size: 20px; }
+table.halves { width: 100%; border-collapse: collapse; font-size: 15px; }
+.halves th { text-align: right; font-size: 12px; color: var(--ink2); font-weight: 600; padding: 6px 0; }
+.halves td { padding: 9px 0; border-top: 1px solid var(--line); }
+.halves td.num { text-align: right; font-weight: 700; }
+.li .m { flex: none; width: 36px; color: var(--ink2); }
+.halves td.num { white-space: nowrap; padding-left: 12px; }

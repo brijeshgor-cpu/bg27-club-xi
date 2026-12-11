@@ -5,6 +5,7 @@ import { badge } from './badge.js';
 import { esc, ratingCls } from './util.js';
 import { momentumSvg, xgTimelineSvg, xgLegend } from './match.js';
 import { markers } from '../core/momentum.js';
+import { shotMapBlock, zonesHtml, phasesHtml, oppChangesHtml, keyMomentsHtml, spellsHtml, halvesHtml } from './analysis.js';
 
 export function renderPost(S) {
   const p = S.post, r = p.result, u = p.u, c = S.career;
@@ -35,8 +36,17 @@ export function renderPost(S) {
   } else if (tab === 'ratings') {
     const list = side => r.players.filter(x => x.side === side && x.rating != null).sort((x, y) => (x.in - y.in) || (y.rating - x.rating)).map(x => `<div class="li"><span class="pos">${x.role}</span><div class="grow"><div class="t">${esc(x.name)}${x.goals ? ` <span class="sm red">${'●'.repeat(x.goals)}</span>` : ''}</div><div class="s">${x.mins}'${x.goals ? ` · ${x.goals} goal${x.goals > 1 ? 's' : ''}` : ''}${x.assists ? ` · ${x.assists} assist${x.assists > 1 ? 's' : ''}` : ''}${x.saves ? ` · ${x.saves} saves` : ''}${x.yellow ? ' · booked' : ''}${x.red ? ' · sent off' : ''}${x.in > 0 ? ` · on ${x.in}'` : ''}</div></div><span class="ratingchip ${ratingCls(x.rating)}">${x.rating.toFixed(1)}</span></div>`).join('');
     body = `<div class="h2">${esc(h.name)}</div><div class="list">${list(0)}</div><div class="h2">${esc(a.name)}</div><div class="list">${list(1)}</div>`;
+  } else if (tab === 'analysis') {
+    const start = r.startTactics || [p.cfg.home.tactics, p.cfg.away.tactics];
+    body = `<div class="h2">Your tactical phases</div><div class="card">${phasesHtml(r.events, r.log, u, start[u], 90, p.names)}</div>
+    <div class="h2">${esc(p.names[1 - u])}'s changes</div>${oppChangesHtml(r.events, r.log, u, start[1 - u], p.names)}
+    <div class="h2">Key moments</div>${keyMomentsHtml(r.events, u, p.names)}
+    <div class="h2">Spells on top <small>by momentum</small></div>${spellsHtml(r.events, r.log, u, p.names)}
+    <div class="h2">Half by half</div>${halvesHtml(r.events, r.log, u, p.names)}`;
   } else {
     body = `<div class="h2">Expected goals <small>cumulative</small></div><div class="mxgt">${xgLegend(r.events, u, p.names)}${xgTimelineSvg(r.events, u, 90)}</div><div style="margin-top:8px">${sl('Possession', s[0].poss, s[1].poss, v => v + '%')}${sl('Shots', s[0].shots, s[1].shots)}${sl('On target', s[0].onTarget, s[1].onTarget)}${sl('Expected goals', s[0].xg, s[1].xg, v => v.toFixed(2))}${sl('Saves', s[0].saves, s[1].saves)}${sl('Corners', s[0].corners, s[1].corners)}${sl('Fouls', s[0].fouls, s[1].fouls)}${sl('Yellow cards', s[0].yellows, s[1].yellows)}${sl('Red cards', s[0].reds, s[1].reds)}</div>
+    <div class="h2">Shot map <small>sized by xG</small></div><div class="card">${shotMapBlock(r.events, u, p.names, p.shotSel)}</div>
+    <div class="h2">Attacking zones</div>${zonesHtml(r.events, r.lanes, u, p.names)}
     <div class="h2">Chances by type</div><div class="list">${['buildup', 'counter', 'press', 'direct', 'setpiece'].map(k => `<div class="li"><div class="grow t">${{ buildup: 'Build-up play', counter: 'Counter-attacks', press: 'High turnovers', direct: 'Long balls', setpiece: 'Set pieces' }[k]}</div><span class="num sm">${s[0].byType[k].shots} · ${s[0].byType[k].xg.toFixed(2)}</span><span class="muted">|</span><span class="num sm">${s[1].byType[k].shots} · ${s[1].byType[k].xg.toFixed(2)}</span></div>`).join('')}</div><p class="note">Shots · xG for each side.</p>`;
   }
   const sh = r.shootout ? `<div class="sm muted" style="margin-top:4px">Penalties ${r.shootout[0]}–${r.shootout[1]}</div>` : '';
@@ -44,7 +54,7 @@ export function renderPost(S) {
   <div class="mhead"><div class="team">${badge(h, 52, { user: u === 0 })}<span>${esc(h.name)}</span><span class="sm muted" style="font-weight:500">${goals(0)}</span></div>
   <div><span class="live ft">FT</span><div class="score">${r.score[0]} – ${r.score[1]}</div>${sh}</div>
   <div class="team">${badge(a, 52, { user: u === 1 })}<span>${esc(a.name)}</span><span class="sm muted" style="font-weight:500">${goals(1)}</span></div></div>
-  <div class="seg" style="margin-top:18px">${[['summary', 'Summary'], ['ratings', 'Ratings'], ['stats', 'Stats']].map(([k, l]) => `<button class="${tab === k ? 'on' : ''}" data-act="postTab" data-k="${k}">${l}</button>`).join('')}</div>
+  <div class="seg" style="margin-top:18px">${[['summary', 'Summary'], ['ratings', 'Ratings'], ['stats', 'Stats'], ['analysis', 'Analysis']].map(([k, l]) => `<button class="${tab === k ? 'on' : ''}" data-act="postTab" data-k="${k}">${l}</button>`).join('')}</div>
   ${body}
   <div style="position:sticky;bottom:calc(16px + var(--safe-b));margin-top:22px"><button class="btn" data-act="postDone">Continue</button></div></main>`;
 }

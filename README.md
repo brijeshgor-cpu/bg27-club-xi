@@ -47,6 +47,7 @@ src/core/            pure game logic, runs in Node and the browser
   cup.js             National Cup: entry rules, random draws, prize money, results
   reports.js         finance ledger, morale drivers, training report, development review
   season.js          season review: awards, cup and play-off runs, board verdict, next season
+  analysis.js        tactical phases, change impact, attacking zones, key moments, halves
   assistant.js       live player stats, rule-based assistant advice, Smart Pause triggers
   momentum.js        live momentum (weighted xG, territory, shots, possession, corners), markers, summary
   manager.js         manager reputation, board patience, job offers
@@ -62,6 +63,7 @@ test/reports.mjs     ledger reconciliation, morale drivers, development projecti
 test/season.mjs      season review agrees with table, ledger, cup bracket and board
 test/manager.mjs     long auto-managed careers: sacking rate, ultimatums, job moves, requests
 test/live.mjs        live match: events agree with results, momentum built from events, changes only affect the future
+test/analysis.mjs    phases and zones add up to the match; the model's expectation predicts what a change does
 test/assistant.mjs   live player stats match the engine, advice never changes the match and helps when followed
 test/engine-equiv.mjs results identical to an older engine copy (node test/engine-equiv.mjs <old src/core> [N])
 test/save.mjs        real v1–v4 saves (test/fixtures) upgrade, play on, round-trip, stay deterministic
@@ -109,6 +111,15 @@ Every check in the suite passes. Known weaknesses:
 - **Wealth concentrates in the Premier Division.** About 10 of 80 clubs carry some debt at any time.
 
 ## Changelog
+
+- **Live match visualisation, Phase 3: tactical analysis**
+  - Tactical phases: the match is split at every change you make. Each phase shows its setup, xG, shots, possession and goals. Each change shows xG for and against per 90 minutes before and after, the model's expected effect at the moment you made it, and what makes the comparison unfair (the score changed, the opponent changed too, a red card, too few minutes). Shown live on the Stats tab and in the new post-match Analysis tab. The assistant also reports on your last change once it has 10 minutes of evidence.
+  - Shot map: every shot where the engine placed it, sized by xG and marked goal, saved, off target or blocked. Tap a shot for the minute, player, xG and outcome. Shown live and post-match.
+  - Attacking zones: left, centre and right channels for each side, with the share of attacks and the shots, xG and goals from each.
+  - Post-match Analysis tab: tactical phases, the opponent's changes, key moments (goals, red cards, big chances missed or saved), each side's best ten-minute spell, and a half-by-half comparison.
+  - Engine: substitution and tactic events record the model's projected xG per 90 before and after, and the result records attack channels. Match results are unchanged.
+  - What the tests found: inside one match, a before/after comparison barely tracks the real effect of a change (correlation 0.01), because the scoreline and the opponent's reactions move it. So the screens describe spells ("Better spell since") and do not claim cause. Against the same match replayed without the change, the model's expectation is well calibrated (slope 1.12 ± 0.25).
+  - Not built: heatmaps and passing networks. The engine does not simulate player positions or passes, so drawing them would mean inventing data.
 
 - **Live match visualisation, Phase 2**
   - Assistant manager (rule-based, advice only). Tactical tips run the engine's own projection over the minutes left and show the expected-points change. Substitution tips use the same effectiveness measure as the AI managers. Other cards cover the cost of a high press, a lead the xG doesn't support, spells under pressure, opponent tactical changes and red cards. "Review" opens Tactics or Substitutions with the suggestion selected; nothing changes until you confirm. In tests, following tactical advice gained about +0.8 points a match where it fired, and following substitution advice +0.05 xG difference.
