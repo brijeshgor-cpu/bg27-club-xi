@@ -89,13 +89,13 @@ function viewStart() {
 
 function viewNewCareer() {
   const n = S.newc, w = n.world;
-  const clubs = w.clubs.filter(c => c.division === n.div).map(c => ({ c, s: avgTop(w, c) })).sort((a, b) => b.s - a.s);
+  const clubs = w.clubs.filter(c => c.division === C.START_DIV).map(c => ({ c, s: avgTop(w, c) })).sort((a, b) => b.s - a.s);
   return `${header({ title: 'New career', back: 'cancelNew' })}<main class="full">
   <label class="field"><span>Manager name</span><input id="mgr" value="${esc(n.manager)}" maxlength="24" autocomplete="off"></label>
   ${n.seedOpen ? `<label class="field"><span>World seed</span><div class="row"><input id="seed" value="${esc(n.seed)}" maxlength="24" autocomplete="off"><button class="btn ghost sm" data-act="reseed">New</button><button class="btn ghost sm" data-act="applySeed">Apply</button></div></label>
   <p class="note">The same seed always builds the same football world. Share it to play the same world as a friend.</p>` : '<button class="linkbtn sm muted" data-act="seedToggle">Advanced: world seed</button>'}
-  <div class="h2">Choose a club</div>
-  <div class="chips">${C.DIVISIONS.map((d, i) => `<button class="chip ${n.div === i ? 'on' : ''}" data-act="ncDiv" data-d="${i}">${d}</button>`).join('')}</div>
+  <div class="h2">Choose your ${C.DIVISIONS[C.START_DIV]} club</div>
+  <p class="note" style="margin-top:-4px">Every manager starts in ${C.DIVISIONS[C.START_DIV]}. Win promotion, or earn a job offer from a bigger club, to climb.</p>
   <div class="list" style="margin-top:8px">${clubs.map(({ c, s }, i) => `<button class="li" data-act="ncPick" data-id="${c.id}">${badge(c, 30, { user: n.club === c.id })}<div class="grow"><div class="t">${esc(c.name)}</div><div class="s">${i < 3 ? 'Favourites' : i < 8 ? 'Contenders' : i < 14 ? 'Mid-table' : 'Underdogs'} · ${fmtMoney(c.budget)} budget</div></div><span class="ovr num">${s.toFixed(0)}</span>${n.club === c.id ? `<span class="red">${icon('check')}</span>` : ''}</button>`).join('')}</div>
   <div style="position:sticky;bottom:calc(16px + var(--safe-b));margin-top:16px"><button class="btn" data-act="startCareer" ${n.club ? '' : 'disabled'}>${icon('play')} Start career</button></div></main>`;
 }
@@ -816,15 +816,14 @@ const A = {
       S.view = 'home'; S.sheet = null; toast('Career imported');
     } catch (e) { toast(`Import failed: ${e.message}`); }
   },
-  newCareer: d => { S.slot = +d.slot; const seed = randSeed(); S.newc = { seed, manager: 'The Gaffer', world: C.previewWorld(seed), div: 3, club: null }; },
+  newCareer: d => { S.slot = +d.slot; const seed = randSeed(); S.newc = { seed, manager: 'The Gaffer', world: C.previewWorld(seed), club: null }; },
   cancelNew: () => { S.newc = null; },
   seedToggle: () => { S.newc.manager = document.getElementById('mgr').value; S.newc.seedOpen = true; },
   reseed: () => { const seed = randSeed(); S.newc.manager = document.getElementById('mgr').value; S.newc.seed = seed; S.newc.world = C.previewWorld(seed); S.newc.club = null; },
   applySeed: () => { const seed = document.getElementById('seed').value.trim() || randSeed(); S.newc.manager = document.getElementById('mgr').value; S.newc.seed = seed; S.newc.world = C.previewWorld(seed); S.newc.club = null; },
-  ncDiv: d => { S.newc.manager = document.getElementById('mgr').value; S.newc.div = +d.d; },
   ncPick: d => { S.newc.manager = document.getElementById('mgr').value; S.newc.club = d.id; },
   startCareer: async () => {
-    const n = S.newc; if (!n.club) return;
+    const n = S.newc; if (!n.club || n.world.clubs.find(x => x.id === n.club)?.division !== C.START_DIV) return;
     const mgr = (document.getElementById('mgr').value || 'The Gaffer').trim().slice(0, 24);
     const world = C.previewWorld(n.seed); // fresh copy so the preview is untouched
     S.career = C.newCareer(world, n.club, mgr); S.newc = null; S.view = 'home'; await autosave();

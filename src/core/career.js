@@ -535,6 +535,9 @@ export function quickRound(c) {
   return processRound(c, { round: c.round, season: c.season, phase: cfg.phase, result });
 }
 
+/** Every new career starts in League Two (the fourth tier). */
+export const START_DIV = 3;
+
 export function restoreRuntime(c) { setPidCounter(c.world.pidCounter || Object.keys(c.world.players).length + 100); }
 export { repTier, sackLine };
 export { LEAGUE_ROUNDS, PLAYOFF_SEMI, PLAYOFF_FINAL, SEASON_END, zone, CUP_ROUNDS, CUP_NAME, cupFinish, tieWinner };

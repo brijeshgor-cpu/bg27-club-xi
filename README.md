@@ -114,6 +114,8 @@ Every check in the suite passes. Known weaknesses:
 
 ## Changelog
 
+- **Every new career starts in League Two.** The new-career screen lists only League Two clubs; climb through promotion or job offers. Existing saves are unaffected.
+
 - **New career screen:** the world seed is now behind an "Advanced: world seed" link. A random seed is still generated, and you can still type or reroll one to share a world. The seed for an existing career is shown in the menu.
 
 - **Live match visualisation, Phase 4: the visuals the data supports**
