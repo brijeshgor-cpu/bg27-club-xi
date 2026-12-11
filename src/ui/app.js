@@ -14,6 +14,7 @@ import * as M from '../core/manager.js';
 import * as B from '../core/board.js';
 const { joinMargin } = M;
 import { icon } from './icons.js';
+import { crest } from './logo.js';
 import { badge } from './badge.js';
 import { esc, surname, roundDate, ratingCls } from './util.js';
 import { startMatch, renderMatch, matchAction, playerSheet } from './match.js';
@@ -77,14 +78,31 @@ export function render() {
 // ---------- start / new career ----------
 function viewStart() {
   if (S.newc) return viewNewCareer();
+  const slots = S.slotsMeta || [], used = slots.filter(s => s.meta);
+  const last = used.slice().sort((a, b) => (b.meta.savedAt || 0) - (a.meta.savedAt || 0))[0];
+  const item = (act, ic, t, sub, extra = '', cls = '') => `<button class="mi ${cls}" data-act="${act}"${extra}>${icon(ic)}<div class="grow"><div class="t">${t}</div><div class="s">${sub}</div></div>${icon('chev')}</button>`;
+  return `<main class="full start"><div class="stripes" aria-hidden="true"></div>
+  <div class="hero">${crest(184)}<div class="tagline">Your club. Your decisions.</div><div class="rule"></div></div>
+  <div class="menu">
+  ${last ? item('loadSlot', 'play', 'Continue career', `${esc(last.meta.club)} · Season ${last.meta.season}${last.meta.sacked ? ' · Sacked' : ''}`, ` data-slot="${last.slot}"`, 'primary') : ''}
+  ${item('newMenu', 'plus', 'New career', 'Start in League Two and climb', '', last ? '' : 'primary')}
+  ${used.length ? item('sheet', 'folder', 'Saved careers', `${used.length} of ${slots.length} slots used`, ' data-s="saves"') : item('sheet', 'upload', 'Import save', 'Bring in a career from a file', ' data-s="import"')}
+  ${item('sheet', 'gear', 'Settings', 'Theme, match speed, Smart Pause', ' data-s="settings"')}
+  </div>
+  <p class="note center">Saves are stored on this device (${Save.storageMode() === 'idb' ? 'IndexedDB' : Save.storageMode() === 'local' ? 'local storage' : 'memory only: export to keep your career'}). Export regularly to keep a backup.</p></main>`;
+}
+
+function sheetSaves() {
   const slots = S.slotsMeta || [];
-  return `<main class="full"><div class="hero"><div class="logo">BG27 <b>Club XI</b></div><p>Pick your team. Set your tactics. Build your legacy.</p></div>
-  <div class="h2">Careers</div>
-  <div class="list">${slots.map(s => s.meta ? `<div class="li">${badge({ name: s.meta.club, badge: s.meta.badge }, 34, { user: true })}<div class="grow"><div class="t">${esc(s.meta.club)}</div><div class="s">${esc(s.meta.manager)} · Season ${s.meta.season} · ${divName(s.meta.division)}${s.meta.sacked ? ' · Sacked' : ''}</div></div>
+  return `<h3>Saved careers</h3><div class="list">${slots.map(s => s.meta ? `<div class="li">${badge({ name: s.meta.club, badge: s.meta.badge }, 34, { user: true })}<div class="grow"><div class="t">${esc(s.meta.club)}</div><div class="s">${esc(s.meta.manager)} · Season ${s.meta.season} · ${divName(s.meta.division)}${s.meta.sacked ? ' · Sacked' : ''}</div></div>
       <button class="btn sm" data-act="loadSlot" data-slot="${s.slot}">Play</button><button class="iconbtn" aria-label="Delete save" data-act="askDelete" data-slot="${s.slot}">${icon('trash')}</button></div>`
     : `<button class="li" data-act="newCareer" data-slot="${s.slot}"><span class="pos">${s.slot}</span><div class="grow"><div class="t">Empty slot</div><div class="s">Start a new career</div></div>${icon('chev')}</button>`).join('')}</div>
-  <div class="row" style="margin-top:14px;gap:10px"><button class="btn ghost" data-act="sheet" data-s="import">${icon('upload')} Import save</button><button class="btn ghost" data-act="sheet" data-s="settings">${icon('moon')} Appearance</button></div>
-  <p class="note">Saves are stored on this device (${Save.storageMode() === 'idb' ? 'IndexedDB' : Save.storageMode() === 'local' ? 'local storage' : 'memory only: export to keep your career'}). Export regularly to keep a backup.</p></main>`;
+  <button class="btn ghost" style="margin-top:14px" data-act="sheet" data-s="import">${icon('upload')} Import save</button>`;
+}
+
+function sheetNewSlot() {
+  const slots = S.slotsMeta || [];
+  return `<h3>New career</h3><p class="note" style="margin-top:0">All slots are in use. Pick one to replace. The old career is only overwritten once you start the new one.</p><div class="list">${slots.map(s => `<button class="li" data-act="newCareer" data-slot="${s.slot}"><span class="pos">${s.slot}</span><div class="grow"><div class="t">${esc(s.meta.club)}</div><div class="s">${esc(s.meta.manager)} · Season ${s.meta.season} · ${divName(s.meta.division)}</div></div><span class="sm red">Replace</span></button>`).join('')}</div>`;
 }
 
 function viewNewCareer() {
@@ -621,14 +639,19 @@ function sheetHtml() {
       <p class="note">Investments come out of the club balance and the transfer budget.</p>`;
     }
     case 'settings': return `<h3>Settings</h3><div class="sm muted" style="margin-bottom:8px">Appearance</div><div class="seg">${[['auto', 'Auto'], ['light', 'Light'], ['dark', 'Dark']].map(([k, l]) => `<button class="${S.prefs.theme === k ? 'on' : ''}" data-act="theme" data-v="${k}">${l}</button>`).join('')}</div>
+      <div class="sm muted" style="margin:18px 0 8px">Default match speed</div><div class="seg">${[['interactive', 'Interactive'], ['quick', 'Quick'], ['instant', 'Instant']].map(([k, l]) => `<button class="${S.prefs.speed === k ? 'on' : ''}" data-act="prefSpeed" data-v="${k}">${l}</button>`).join('')}</div>
+      <div class="sm muted" style="margin:18px 0 8px">Smart Pause</div><div class="seg">${[['off', 'Off'], ['key', 'Key moments'], ['all', 'Plus advice']].map(([k, l]) => `<button class="${S.prefs.smartPause === k ? 'on' : ''}" data-act="prefSmart" data-v="${k}">${l}</button>`).join('')}</div>
+      <p class="note">Smart Pause stops interactive matches at goals, red cards, injuries and half-time. Plus advice also stops for strong tactical tips.</p>
       ${c ? `<div class="h2">Career</div><div class="list"><button class="opt" data-act="saveNow">${icon('save')}<span class="grow">Save now</span></button><button class="opt" data-act="sheet" data-s="export">${icon('download')}<span class="grow">Export career</span></button><button class="opt" data-act="sheet" data-s="import">${icon('upload')}<span class="grow">Import career</span></button><button class="opt" data-act="toStart">${icon('back')}<span class="grow">Main menu</span></button></div>
-      <p class="note">Seed: ${esc(c.seed)} · Slot ${S.slot} · Autosaves after every match.</p>` : ''}`;
+      <p class="note">Slot ${S.slot} · Autosaves after every match.</p>` : ''}`;
     case 'export': {
       const txt = Save.exportJSON(c);
       return `<h3>Export career</h3><p class="note" style="margin-top:0">Copy this text or download it as a file, and keep it somewhere safe.</p><textarea id="exp" readonly>${esc(txt)}</textarea><div class="row" style="gap:10px;margin-top:10px"><button class="btn ghost" data-act="copyExport">${icon('copy')} Copy</button><button class="btn ghost" data-act="downloadExport">${icon('download')} Download</button></div><p class="note">${(txt.length / 1024).toFixed(0)} KB</p>`;
     }
     case 'import': return `<h3>Import career</h3><label class="field"><span>Save file</span><input type="file" id="impfile" accept=".json,application/json"></label><label class="field"><span>Or paste save data</span><textarea id="imptext" placeholder="Paste exported text"></textarea></label>
       <label class="field"><span>Into slot</span><select id="impslot">${[1, 2, 3].map(n => `<option value="${n}" ${S.slot === n ? 'selected' : ''}>Slot ${n}</option>`).join('')}</select></label><button class="btn" style="margin-top:14px" data-act="doImport">Import</button>`;
+    case 'saves': return sheetSaves();
+    case 'newSlot': return sheetNewSlot();
     case 'confirmDelete': return `<h3>Delete this save?</h3><p>This permanently removes the career in slot ${s.slot}.</p><div class="row" style="gap:10px"><button class="btn ghost" data-act="closeSheet">Cancel</button><button class="btn" data-act="doDelete" data-slot="${s.slot}">Delete</button></div>`;
     case 'subs': return matchAction.subSheet(S);
     case 'mtactics': return matchAction.tacticsSheet(S);
@@ -816,7 +839,10 @@ const A = {
       S.view = 'home'; S.sheet = null; toast('Career imported');
     } catch (e) { toast(`Import failed: ${e.message}`); }
   },
-  newCareer: d => { S.slot = +d.slot; const seed = randSeed(); S.newc = { seed, manager: 'The Gaffer', world: C.previewWorld(seed), club: null }; },
+  newMenu: () => { const free = (S.slotsMeta || []).find(s => !s.meta); if (free) A.newCareer({ slot: free.slot }); else S.sheet = { type: 'newSlot' }; },
+  prefSpeed: d => { S.prefs.speed = d.v; Save.setPref('speed', d.v); },
+  prefSmart: d => { S.prefs.smartPause = d.v; Save.setPref('smartPause', d.v); },
+  newCareer: d => { S.sheet = null; S.slot = +d.slot; const seed = randSeed(); S.newc = { seed, manager: 'The Gaffer', world: C.previewWorld(seed), club: null }; },
   cancelNew: () => { S.newc = null; },
   seedToggle: () => { S.newc.manager = document.getElementById('mgr').value; S.newc.seedOpen = true; },
   reseed: () => { const seed = randSeed(); S.newc.manager = document.getElementById('mgr').value; S.newc.seed = seed; S.newc.world = C.previewWorld(seed); S.newc.club = null; },
@@ -828,9 +854,9 @@ const A = {
     const world = C.previewWorld(n.seed); // fresh copy so the preview is untouched
     S.career = C.newCareer(world, n.club, mgr); S.newc = null; S.view = 'home'; await autosave();
   },
-  loadSlot: async d => { const data = await Save.loadSlot(+d.slot); if (!data) return toast('Save not found'); S.career = data; S.slot = +d.slot; C.restoreRuntime(data); S.view = 'home'; },
+  loadSlot: async d => { const data = await Save.loadSlot(+d.slot); if (!data) return toast('Save not found'); S.career = data; S.slot = +d.slot; C.restoreRuntime(data); S.view = 'home'; S.sheet = null; },
   askDelete: d => { S.sheet = { type: 'confirmDelete', slot: d.slot }; },
-  doDelete: async d => { await Save.deleteSlot(+d.slot); S.sheet = null; await refreshSlots(); },
+  doDelete: async d => { await Save.deleteSlot(+d.slot); await refreshSlots(); S.sheet = S.slotsMeta.some(x => x.meta) ? { type: 'saves' } : null; },
   toStart: async () => { await autosave(); S.career = null; S.view = 'start'; S.sheet = null; await refreshSlots(); },
 };
 function talkOpen(r) {

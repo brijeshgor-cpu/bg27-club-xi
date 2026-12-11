@@ -230,9 +230,31 @@ main.full { padding-bottom: calc(24px + var(--safe-b)); }
 .motm { display: flex; align-items: center; gap: 14px; }
 
 /* Start */
-.hero { padding: 36px 0 10px; }
-.hero .logo { font-size: 44px; font-weight: 800; letter-spacing: -.04em; line-height: 1; }
-.hero .logo b { color: var(--red); }
+.start { position: relative; overflow: hidden; min-height: 100vh; min-height: 100dvh; }
+.start .stripes { position: absolute; top: 0; right: 0; width: 120px; height: 180px; pointer-events: none; z-index: 0;
+  background: linear-gradient(225deg, transparent 0 22%, var(--red) 22% 30%, transparent 30% 37%, var(--red) 37% 42%, transparent 42%);
+  -webkit-mask-image: linear-gradient(200deg, #000 15%, transparent 62%); mask-image: linear-gradient(200deg, #000 15%, transparent 62%); opacity: .9; }
+.start::before { content: ''; position: absolute; inset: 0 0 auto 0; height: 420px; pointer-events: none; z-index: 0;
+  background: linear-gradient(115deg, transparent 0 30%, color-mix(in srgb, var(--ink) 3%, transparent) 30% 46%, transparent 46% 58%, color-mix(in srgb, var(--ink) 2.5%, transparent) 58% 70%, transparent 70%);
+  -webkit-mask-image: linear-gradient(#000 55%, transparent); mask-image: linear-gradient(#000 55%, transparent); }
+.start > * { position: relative; z-index: 1; }
+.hero { padding: 40px 0 6px; display: flex; flex-direction: column; align-items: center; text-align: center; }
+.hero .crest { display: block; color: var(--ink); max-width: 60vw; height: auto; }
+.hero .tagline { margin-top: 18px; font-size: 14px; font-weight: 700; letter-spacing: .14em; text-transform: uppercase; }
+.hero .rule { width: 52px; height: 3px; border-radius: 2px; background: var(--red); margin-top: 14px; }
+.menu { display: grid; gap: 12px; margin-top: 30px; }
+.mi { display: flex; align-items: center; gap: 16px; width: 100%; text-align: left; padding: 18px 18px 18px 20px; min-height: 76px; border-radius: 18px; background: var(--card); color: var(--ink); }
+.mi .grow { flex: 1; min-width: 0; }
+.mi > svg:first-child { width: 28px; height: 28px; flex: none; }
+.mi .t { font-size: 19px; font-weight: 700; letter-spacing: -.01em; }
+.mi .s { font-size: 14px; color: var(--ink2); margin-top: 2px; }
+.mi > svg:last-child { color: var(--ink2); flex: none; }
+.mi:active { transform: scale(.985); }
+.mi.primary { background: linear-gradient(180deg, #FF1A3C, var(--red) 60%, #CC001F); color: #fff; box-shadow: 0 8px 22px color-mix(in srgb, var(--red) 30%, transparent); min-height: 86px; }
+.mi.primary .t { font-size: 21px; }
+.mi.primary .s, .mi.primary > svg:last-child { color: rgba(255,255,255,.9); }
+.mi.primary > svg:first-child { width: 34px; height: 34px; }
+.note.center { text-align: center; margin-top: 22px; }
 .hero p { font-size: 18px; color: var(--ink2); margin: 10px 0 0; max-width: 30ch; }
 .field { display: block; margin-top: 14px; }
 .field span { display: block; font-size: 13px; color: var(--ink2); margin-bottom: 6px; font-weight: 600; }

@@ -114,6 +114,7 @@ Every check in the suite passes. Known weaknesses:
 
 ## Changelog
 
+- **New main menu and crest.** The start screen shows the BG27 Club XI crest (inline SVG that follows light and dark themes) and four large options: Continue career (latest save), New career (first free slot, or pick one to replace), Saved careers (load, delete, import) and Settings (theme, default match speed, Smart Pause). The world seed is no longer shown in the in-game menu.
 - **Club names use real towns.** Each division takes towns from its real 2025–26 English counterpart with an invented second word (e.g. Barnet Athletic); real club names are avoided. Lower divisions draw a seeded 20 of 24 towns. Existing saves keep their names.
 - **Every new career starts in League Two.** The new-career screen lists only League Two clubs; climb through promotion or job offers. Existing saves are unaffected.
 
