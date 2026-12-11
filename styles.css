@@ -475,3 +475,4 @@ table.halves { width: 100%; border-collapse: collapse; font-size: 15px; }
 .sbstats b { font-size: 20px; }
 .card .zc { background: var(--bg); }
 .list.wrap .li .t, .list.wrap .li .s { white-space: normal; overflow: visible; text-overflow: clip; }
+.linkbtn { display: inline-block; padding: 6px 0; margin: 6px 0 4px; text-decoration: underline; text-underline-offset: 3px; }

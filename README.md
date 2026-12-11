@@ -114,6 +114,8 @@ Every check in the suite passes. Known weaknesses:
 
 ## Changelog
 
+- **New career screen:** the world seed is now behind an "Advanced: world seed" link. A random seed is still generated, and you can still type or reroll one to share a world. The seed for an existing career is shown in the menu.
+
 - **Live match visualisation, Phase 4: the visuals the data supports**
   - Shot heatmap: a Shots / Heatmap switch on every shot map (live, post-match and season). Heat is xG blurred around where shots were taken; each shot spreads exactly its own xG, with goals marked on top.
   - Chance-creation network: lines from the player who made the key pass to the shooter, thicker for more xG and solid where a goal came from it. Tap a player for the chances they made and took. Shown on the live Players tab and the post-match Analysis tab, for either side.

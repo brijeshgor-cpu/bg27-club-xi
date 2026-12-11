@@ -92,8 +92,8 @@ function viewNewCareer() {
   const clubs = w.clubs.filter(c => c.division === n.div).map(c => ({ c, s: avgTop(w, c) })).sort((a, b) => b.s - a.s);
   return `${header({ title: 'New career', back: 'cancelNew' })}<main class="full">
   <label class="field"><span>Manager name</span><input id="mgr" value="${esc(n.manager)}" maxlength="24" autocomplete="off"></label>
-  <label class="field"><span>World seed</span><div class="row"><input id="seed" value="${esc(n.seed)}" maxlength="24" autocomplete="off"><button class="btn ghost sm" data-act="reseed">New</button><button class="btn ghost sm" data-act="applySeed">Apply</button></div></label>
-  <p class="note">The same seed always builds the same football world.</p>
+  ${n.seedOpen ? `<label class="field"><span>World seed</span><div class="row"><input id="seed" value="${esc(n.seed)}" maxlength="24" autocomplete="off"><button class="btn ghost sm" data-act="reseed">New</button><button class="btn ghost sm" data-act="applySeed">Apply</button></div></label>
+  <p class="note">The same seed always builds the same football world. Share it to play the same world as a friend.</p>` : '<button class="linkbtn sm muted" data-act="seedToggle">Advanced: world seed</button>'}
   <div class="h2">Choose a club</div>
   <div class="chips">${C.DIVISIONS.map((d, i) => `<button class="chip ${n.div === i ? 'on' : ''}" data-act="ncDiv" data-d="${i}">${d}</button>`).join('')}</div>
   <div class="list" style="margin-top:8px">${clubs.map(({ c, s }, i) => `<button class="li" data-act="ncPick" data-id="${c.id}">${badge(c, 30, { user: n.club === c.id })}<div class="grow"><div class="t">${esc(c.name)}</div><div class="s">${i < 3 ? 'Favourites' : i < 8 ? 'Contenders' : i < 14 ? 'Mid-table' : 'Underdogs'} · ${fmtMoney(c.budget)} budget</div></div><span class="ovr num">${s.toFixed(0)}</span>${n.club === c.id ? `<span class="red">${icon('check')}</span>` : ''}</button>`).join('')}</div>
@@ -818,6 +818,7 @@ const A = {
   },
   newCareer: d => { S.slot = +d.slot; const seed = randSeed(); S.newc = { seed, manager: 'The Gaffer', world: C.previewWorld(seed), div: 3, club: null }; },
   cancelNew: () => { S.newc = null; },
+  seedToggle: () => { S.newc.manager = document.getElementById('mgr').value; S.newc.seedOpen = true; },
   reseed: () => { const seed = randSeed(); S.newc.manager = document.getElementById('mgr').value; S.newc.seed = seed; S.newc.world = C.previewWorld(seed); S.newc.club = null; },
   applySeed: () => { const seed = document.getElementById('seed').value.trim() || randSeed(); S.newc.manager = document.getElementById('mgr').value; S.newc.seed = seed; S.newc.world = C.previewWorld(seed); S.newc.club = null; },
   ncDiv: d => { S.newc.manager = document.getElementById('mgr').value; S.newc.div = +d.d; },
