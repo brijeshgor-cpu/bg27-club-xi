@@ -6,10 +6,10 @@ import { teamRatings, matchup, fatigueDrain, ATTACK_TYPES } from './tactics.js';
 import { inMatchPolicy, bestBench } from './ai.js';
 
 export const SEGMENTS = 18;
-const SHOOT_W = { GK: 0, CB: 0.35, FB: 0.45, DM: 0.5, CM: 1.0, AM: 2.2, WG: 2.1, ST: 3.3 };
-const SP_SHOOT_W = { GK: 0, CB: 1.7, FB: 0.4, DM: 0.7, CM: 0.8, AM: 1.0, WG: 0.6, ST: 2.2 };
-const ASSIST_W = { GK: 0.05, CB: 0.25, FB: 1.0, DM: 0.7, CM: 1.4, AM: 2.0, WG: 1.8, ST: 0.9 };
-const FOUL_W = { GK: 0.1, CB: 1.3, FB: 1.2, DM: 1.5, CM: 1.0, AM: 0.6, WG: 0.6, ST: 0.7 };
+const SHOOT_W = { GK: 0, CB: 0.35, FB: 0.45, WB: 0.8, WM: 1.4, DM: 0.5, CM: 1.0, AM: 2.2, WG: 2.1, ST: 3.3 };
+const SP_SHOOT_W = { GK: 0, CB: 1.7, FB: 0.4, WB: 0.5, WM: 0.6, DM: 0.7, CM: 0.8, AM: 1.0, WG: 0.6, ST: 2.2 };
+const ASSIST_W = { GK: 0.05, CB: 0.25, FB: 1.0, WB: 1.6, WM: 1.7, DM: 0.7, CM: 1.4, AM: 2.0, WG: 1.8, ST: 0.9 };
+const FOUL_W = { GK: 0.1, CB: 1.3, FB: 1.2, WB: 1.1, WM: 0.8, DM: 1.5, CM: 1.0, AM: 0.6, WG: 0.6, ST: 0.7 };
 
 function mkSide(cfg, idx) {
   const byId = new Map(cfg.players.map(p => [p.id, p]));
@@ -74,7 +74,7 @@ export function step(st) {
   for (const s of [A, B]) {
     const press = { Low: 0.85, Medium: 1, High: 1.25 }[s.tactics.press];
     if (rng.chance(0.082 * press)) segEv.push({ min: base + 1 + Math.floor(rng.next() * 5), type: '_foul', side: s.idx, card: true });
-    if (rng.chance(0.0022)) segEv.push({ min: base + 1 + Math.floor(rng.next() * 5), type: '_foul', side: s.idx, red: true });
+    if (rng.chance(0.0016)) segEv.push({ min: base + 1 + Math.floor(rng.next() * 5), type: '_foul', side: s.idx, red: true });
     s.fouls += rng.poisson(0.62 * press);
     for (const pl of s.onPitch) {
       const risk = 0.00042 * (1 + Math.max(0, 78 - pl.fit) / 22) * (s.tactics.press === 'High' ? 1.2 : 1);
@@ -121,7 +121,7 @@ export function step(st) {
         if (rng.chance(0.35)) atk.corners++;
       } else {
         ev.type = rng.chance(0.27) ? 'block' : 'miss';
-        if (ev.type === 'block') { const bl = def.onPitch.filter(s => ['CB', 'FB', 'DM'].includes(s.role)); if (bl.length) { const b = rng.pick(bl); def.ps.get(b.p.id).tackles++; ev.blocker = b.p.name; } atk.corners += rng.chance(0.4) ? 1 : 0; }
+        if (ev.type === 'block') { const bl = def.onPitch.filter(s => ['CB', 'FB', 'WB', 'DM'].includes(s.role)); if (bl.length) { const b = rng.pick(bl); def.ps.get(b.p.id).tackles++; ev.blocker = b.p.name; } atk.corners += rng.chance(0.4) ? 1 : 0; }
       }
       st.events.push(ev); continue;
     }
@@ -129,7 +129,7 @@ export function step(st) {
       const s = atk; // side committing the foul
       const pool = s.onPitch;
       if (!pool.length) continue;
-      const pl = rng.weighted(pool, x => FOUL_W[x.role] * (x.yellow ? 0.3 : 1));
+      const pl = rng.weighted(pool, x => FOUL_W[x.role] * (x.yellow ? 0.15 : 1));
       const ps = s.ps.get(pl.p.id);
       if (e.red || pl.yellow) {
         ps.red = true; ps.out = e.min; s.reds++;
@@ -260,9 +260,9 @@ export function finish(st) {
       ps.mins = mins;
       let r = 6.2 + ps.goals * 1.0 + ps.assists * 0.6 + ps.onT * 0.12 - (ps.shots - ps.onT) * 0.03 + ps.keyPasses * 0.08 + ps.tackles * 0.1 + res * 0.25;
       if (ps.role === 'GK') r += ps.saves * 0.22 - ps.conceded * 0.3 + (ps.conceded === 0 && mins >= 60 ? 0.6 : 0);
-      else if (['CB', 'FB', 'DM'].includes(ps.role)) r += -ps.conceded * 0.18 + (ps.conceded === 0 && mins >= 60 ? 0.5 : 0);
+      else if (['CB', 'FB', 'WB', 'DM'].includes(ps.role)) r += -ps.conceded * 0.18 + (ps.conceded === 0 && mins >= 60 ? 0.5 : 0);
       else r -= ps.conceded * 0.06;
-      r += (opp.xg < 1 && ['CB', 'FB', 'DM', 'GK'].includes(ps.role) ? 0.2 : 0) - ps.yellow * 0.3 - (ps.red ? 1.2 : 0);
+      r += (opp.xg < 1 && ['CB', 'FB', 'WB', 'DM', 'GK'].includes(ps.role) ? 0.2 : 0) - ps.yellow * 0.3 - (ps.red ? 1.2 : 0);
       r += st.rng.normal(0, 0.28);
       ps.rating = mins < 10 ? null : +Math.max(3.5, Math.min(10, mins < 30 ? 6 + (r - 6) * 0.6 : r)).toFixed(1);
       ratings.push({ side: s.idx, ...ps });

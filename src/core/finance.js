@@ -1,5 +1,5 @@
 // Club finances: simple income and expenditure.
-export const TICKET = [38, 29, 23, 19], SPONSOR = [110000, 58000, 42000, 34000], PRIZE_TOP = [15e6, 2e6, 7e5, 3e5];
+export const TICKET = [38, 29, 23, 19], SPONSOR = [110000, 58000, 42000, 39000], PRIZE_TOP = [15e6, 2e6, 7e5, 3e5];
 
 export function weeklyWages(club, players) { return club.squad.reduce((t, id) => t + (players[id]?.wage || 0), 0); }
 

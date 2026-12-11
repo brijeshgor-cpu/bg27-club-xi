@@ -11,8 +11,8 @@ export const OPTIONS = {
 
 // How much each role feeds the attack / midfield / defence lines.
 const LINE_W = {
-  CB: [0, 0, 1], FB: [.15, .15, .7], DM: [0, .55, .45], CM: [.15, .7, .15],
-  AM: [.55, .45, 0], WG: [.65, .25, .1], ST: [1, 0, 0],
+  CB: [0, 0, 1], FB: [.15, .15, .7], WB: [.34, .32, .34], WM: [.56, .38, .06], DM: [0, .55, .45], CM: [.15, .7, .15],
+  AM: [.55, .45, 0], WG: [.6, .28, .12], ST: [1, 0, 0],
 };
 const BASE = (() => { // average line weight over all formations
   const s = [0, 0, 0], n = Object.keys(FORMATIONS).length;
@@ -34,12 +34,12 @@ export function teamRatings(onPitch, home = false) {
     LINE_W[s.role].forEach((lw, i) => { q[i] += eff * lw; w[i] += lw; });
     const a = s.p.attr; n++;
     pace += a.pac; pas += a.pas; sta += a.sta;
-    if (s.role === 'WG' || s.role === 'FB') { wide += eff * 0.6 + a.pac * 0.4; wn++; }
-    if (s.role === 'ST' || s.role === 'WG' || s.role === 'AM') { atkPace += a.pac; an++; }
-    if (s.role === 'CB' || s.role === 'FB') { defPace += a.pac; dn++; }
+    if (s.role === 'WG' || s.role === 'FB' || s.role === 'WB' || s.role === 'WM') { wide += eff * 0.6 + a.pac * 0.4; wn++; }
+    if (s.role === 'ST' || s.role === 'WG' || s.role === 'AM' || s.role === 'WB') { atkPace += a.pac; an++; }
+    if (s.role === 'CB' || s.role === 'FB' || s.role === 'WB') { defPace += a.pac; dn++; }
   }
   const line = i => (w[i] ? q[i] / w[i] : 30) * Math.pow(Math.max(w[i], 0.2) / BASE[i], 0.35);
-  const h = home ? 1.065 : 1;
+  const h = home ? 1.07 : 1;
   return {
     att: line(0) * h, mid: line(1) * h, def: line(2) * (home ? 1.025 : 1), gk,
     pace: n ? pace / n : 50, passing: n ? pas / n : 50, stamina: n ? sta / n : 50,
@@ -61,7 +61,7 @@ export function matchup(A, ta, B, tb) {
   const widthMid = [1.04, 1, 0.965];
   const mentMid = [0.97, 1, 1.02];
   const pressOn = (_presser, tPress, victim) => { // pressing reduces victim's control unless they pass well
-    const shift = [-0.03, 0.035, 0.08][P[tPress.press]];
+    const shift = [-0.045, 0.035, 0.08][P[tPress.press]];
     const resist = (victim.passing - 62) / 100;
     return 1 - Math.max(-0.02, shift - resist * 0.6);
   };
@@ -93,11 +93,11 @@ export function matchup(A, ta, B, tb) {
   const conv = (base, r, pow = 1.6) => Math.min(0.85, base * Math.pow(r, pow));
   return {
     poss,
-    buildup: { lambda: 1.45 * poss * ment * styleBuild, conv: conv(0.43, ratio) * widthBonus * passAcc, xg: 0.09 * Math.pow(ratio, 1.1) * xgOpp },
-    direct: { lambda: (ta.style === 'Direct' ? 0.52 : 0.1) * ment, conv: conv(0.36, ratio) * Math.pow(paceEdge, 0.5), xg: 0.075 * Math.pow(ratio, 0.9) * xgOpp * (tb.press === 'High' ? 1.18 : 1) },
-    counter: { lambda: 0.17 * counterStyle * bOpen * (1 - poss) * 2 * paceEdge, conv: conv(0.5, ratio, 1.2), xg: 0.15 * Math.pow(ratio, 0.9) * (tb.press === 'High' ? 1.12 : 1) },
-    press: { lambda: 0.11 * pressMine * victimStyle * victimPass, conv: conv(0.48, ratio, 1.2), xg: 0.125 * Math.pow(ratio, 0.9) },
-    setpiece: { lambda: 0.13 * (0.55 + poss * 0.9) * ment, conv: 0.42, xg: 0.07 * Math.pow(ratio, 0.6) },
+    buildup: { lambda: 1.45 * poss * ment * styleBuild, conv: conv(0.43, ratio) * widthBonus * passAcc, xg: 0.1 * Math.pow(ratio, 1.1) * xgOpp },
+    direct: { lambda: (ta.style === 'Direct' ? 0.48 : 0.1) * ment, conv: conv(0.36, ratio) * Math.pow(paceEdge, 0.5) * (tb.press === 'Low' ? 0.88 : 1), xg: 0.083 * Math.pow(ratio, 0.9) * xgOpp * (tb.press === 'High' ? 1.18 : tb.press === 'Low' ? 0.9 : 1) },
+    counter: { lambda: 0.17 * counterStyle * bOpen * (1 - poss) * 2 * paceEdge, conv: conv(0.5, ratio, 1.2), xg: 0.165 * Math.pow(ratio, 0.9) * (tb.press === 'High' ? 1.12 : 1) },
+    press: { lambda: 0.11 * pressMine * victimStyle * victimPass, conv: conv(0.48, ratio, 1.2), xg: 0.138 * Math.pow(ratio, 0.9) },
+    setpiece: { lambda: 0.13 * (0.55 + poss * 0.9) * ment, conv: 0.42, xg: 0.077 * Math.pow(ratio, 0.6) },
   };
 }
 export const ATTACK_TYPES = ['buildup', 'direct', 'counter', 'press', 'setpiece'];
@@ -112,7 +112,7 @@ export function projectXg(A, ta, B, tb) {
 
 /** Fatigue drained per 5-minute segment for a player. */
 export function fatigueDrain(p, role, t) {
-  const work = { GK: 0.15, CB: 0.8, FB: 1.12, DM: 1.05, CM: 1.12, AM: 1.0, WG: 1.1, ST: 0.95 }[role];
+  const work = { GK: 0.15, CB: 0.8, FB: 1.12, WB: 1.22, WM: 1.15, DM: 1.05, CM: 1.12, AM: 1.0, WG: 1.1, ST: 0.95 }[role];
   const press = [0.85, 1, 1.32][P[t.press]];
   const ment = [0.95, 1, 1.07][M[t.mentality]];
   const sta = p.pos === 'GK' ? 70 : p.attr.sta;

@@ -425,7 +425,17 @@ const A = {
     if (j >= 0) { xi[j] = prev; } else { c.lineup.subs = c.lineup.subs.map(id => (id === d.id ? prev : id)).filter(Boolean); }
     xi[i] = d.id; S.sheet = null; autosave();
   },
-  formation: d => { S.career.tactics.formation = d.f; autosave(); },
+  formation: d => {
+    // Keep the same eleven, re-seated into the new shape (keeper first, then best fit per slot).
+    const c = S.career, roles = FORMATIONS[d.f].map(r => r[0]), pool = c.lineup.xi.map(P).filter(Boolean), xi = new Array(11).fill(null);
+    const order = roles.map((r, i) => i).sort((a, b) => (roles[a] === 'GK' ? -1 : roles[b] === 'GK' ? 1 : 0));
+    for (const i of order) {
+      let bi = -1, bv = -1;
+      pool.forEach((p, j) => { const v = roleRating(p, roles[i]) * familiarity(p.pos, roles[i]); if (v > bv) { bv = v; bi = j; } });
+      if (bi >= 0) xi[i] = pool.splice(bi, 1)[0].id;
+    }
+    c.tactics.formation = d.f; c.lineup.xi = xi; C.ensureLineup(c); autosave();
+  },
   setOpt: d => { S.career.tactics[d.k] = d.v; S.sheet = null; autosave(); },
   setTrain: d => { S.career.training[d.k] = d.v; if (d.k === 'focus') S.sheet = null; autosave(); },
   autoPick: () => { C.autoPick(S.career); toast('Strongest available XI selected'); autosave(); },

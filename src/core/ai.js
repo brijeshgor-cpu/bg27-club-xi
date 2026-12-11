@@ -3,7 +3,7 @@ import { FORMATIONS, FORMATION_NAMES, roleRating, familiarity, conditionMult, fo
 
 import { teamRatings, projectXg } from './tactics.js';
 
-const SLOT_ORDER = ['GK', 'CB', 'FB', 'DM', 'ST', 'AM', 'WG', 'CM'];
+const SLOT_ORDER = ['GK', 'CB', 'FB', 'WB', 'DM', 'WM', 'ST', 'AM', 'WG', 'CM'];
 export const available = p => !p.injury && !p.suspended;
 
 /** Score of a player for a slot. `rest` lowers tired players so the AI rotates. */
@@ -53,12 +53,14 @@ export function lineupRatings(players, xi, formation, home = false) {
 /** Pick formation + tactics for an AI club against a given opponent rating. */
 export function chooseSetup(club, players, oppRatings, home, rng) {
   const style0 = club.ai || { bias: 'balanced' };
+  // Pick the shape with the best projected xG balance against this opponent (or a typical one).
   let best = null;
-  for (const f of FORMATION_NAMES) {
-    const sel = bestXI(players, f);
-    const R = lineupRatings(players, sel.xi, f, false);
-    let v = R.att * 1.0 + R.mid * 1.0 + R.def * 1.05 + (f === style0.formation ? 2.5 : 0);
-    if (!best || v > best.v) best = { v, f, sel, R };
+  const t0 = { mentality: 'Balanced', style: 'Possession', press: 'Medium', width: 'Balanced' };
+  const cands = FORMATION_NAMES.map(f => { const sel = bestXI(players, f); return { f, sel, R: lineupRatings(players, sel.xi, f, false) }; });
+  const typical = oppRatings || (() => { const m = cands.reduce((t, c) => t + (c.R.att + c.R.mid + c.R.def) / 3, 0) / cands.length; return { ...cands[0].R, att: m, mid: m, def: m }; })();
+  for (const c of cands) {
+    const v = projectXg(c.R, { ...t0, formation: c.f }, typical, t0).xg - projectXg(typical, t0, c.R, { ...t0, formation: c.f }).xg + (c.f === style0.formation ? 0.06 : 0);
+    if (!best || v > best.v) best = { v, ...c };
   }
   const R = best.R, gap = oppRatings ? (R.att + R.mid + R.def) / 3 - (oppRatings.att + oppRatings.mid + oppRatings.def) / 3 : 0;
   const t = { formation: best.f, mentality: 'Balanced', style: 'Possession', press: 'Medium', width: 'Balanced' };
@@ -102,7 +104,7 @@ export function inMatchPolicy(side, opp, minute, rng, { tactics = true } = {}) {
       const inP = bestBench(side, s.role);
       if (!inP) continue;
       const gain = eff(inP, s.role, inP.fitness) / eff(s.p, s.role, s.fit);
-      const booked = s.yellow && ['CB', 'FB', 'DM'].includes(s.role) && minute < 80;
+      const booked = s.yellow && ['CB', 'FB', 'WB', 'DM'].includes(s.role) && minute < 80;
       if (gain > (minute >= 75 ? 0.97 : 1.0) || (booked && gain > 0.95)) {
         acts.push({ type: 'sub', outId: s.p.id, inId: inP.id, reason: booked && gain <= 1.01 ? 'booked' : 'tired', role: s.role }); made++;
         side._reserved = (side._reserved || new Set()).add(inP.id);

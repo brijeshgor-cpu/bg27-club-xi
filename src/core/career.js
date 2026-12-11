@@ -310,7 +310,7 @@ export function endSeason(c) {
       if (rng.chance(0.4)) { const p = academyIntake(cl, c.season, rng, 1)[0]; c.world.players[p.id] = p; cl.squad.push(p.id); continue; }
       const counts = {}; for (const id of cl.squad) { const q = c.world.players[id]; counts[q.pos] = (counts[q.pos] || 0) + 1; }
       const pos = Object.entries(MIX).sort((x, y) => (counts[x[0]] || 0) / x[1] - (counts[y[0]] || 0) / y[1])[0][0];
-      const p = makePlayer(rng, { pos, target: level + 0.5 + rng.normal(0, 3), age: rng.int(21, 29), season: c.season, clubId: cl.id });
+      const p = makePlayer(rng, { pos, target: level + 0.5 + Math.min(2.5, Math.max(0, cl.balance) / 25e6) + rng.normal(0, 3), age: rng.int(21, 29), season: c.season, clubId: cl.id });
       c.world.players[p.id] = p; cl.squad.push(p.id); cl.balance -= Math.round(p.value * 0.25);
     }
     cl.budget = Math.max(0, Math.round(cl.balance * 0.35 / 1e5) * 1e5);

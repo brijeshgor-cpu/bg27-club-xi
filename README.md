@@ -73,20 +73,29 @@ The 45/25/10/10/5/5 weighting in the brief is not implemented as a literal sum. 
 
 ## Test results (100,000 matches)
 
-See `test/results.txt` for the full output. Summary:
+See `test/results.txt` for the full output. `node test/formations.mjs` runs a quicker formation-only check. Summary:
 
 | Metric | Target | Result |
 |---|---|---|
-| Goals per match | 2.5–3.0 | 2.82 |
-| Home / draw / away | 42–48 / 22–28 / 26–34% | 43.4 / 24.1 / 32.5% |
-| 0–0 draws | 5–9% | 7.8% |
-| Shots per team | 10–15 | 11.5 |
+| Goals per match | 2.5–3.0 | 2.80 |
+| Home / draw / away | 42–48 / 22–28 / 26–34% | 43.6 / 24.1 / 32.2% |
+| 0–0 draws | 5–9% | 8.0% |
+| Shots per team | 10–15 | 10.8 |
+| Red cards per match | about 0.1 | 0.096 |
 | Event log consistency | 0 errors | 0 |
 
 Every check in the suite passes. Known weaknesses:
 
-- **Low pressing combined with Direct style is the strongest combination.** It averages about +0.2 points per game over the mean, but it is weaker against defensive sides. Monitor this as more features land.
-- **3-5-2 and 5-3-2 trail the four-at-the-back formations.** With balanced instructions they average 1.31 points per game, against 1.49 for 4-4-2. The cause is fewer wide players in the line ratings. Needs a wing-back bonus.
-- **Average squad quality drifts down slowly.** It falls by roughly 1–2 points per division over 10 seasons, while the hierarchy between divisions holds. Development rates or regen quality may need another pass.
-- **Wealth concentrates in the Premier Division.** About 10–15 of 80 clubs carry some debt at any time; relegation wage cuts and debt-driven sales keep this in check.
-- **Card rates are a little high.** About 3.1 yellows and 0.15 reds per match, against about 3.5 and 0.1 in real football.
+- **Direct style is still the most common style among the top tactical combinations.** The best combination averages about +0.16 points per game over the mean and is weaker against attacking sides.
+- **Formation spread is 0.09–0.17 points per game, depending on the opposition mix.** 4-2-3-1 and 4-3-3 lead and 4-5-1 trails. The defensive shapes (5-3-2, 4-5-1) do better with defensive or counter-attacking instructions, which is intended.
+- **Average squad quality drifts down slowly.** It falls by about 1 point per division over 10 seasons, down from about 3 before milestone 2.1. The hierarchy between divisions holds.
+- **Wealth concentrates in the Premier Division.** About 10 of 80 clubs carry some debt at any time.
+
+## Changelog
+
+- **2.1 Engine and balance**
+  - Wing-back (WB) and wide-midfielder (WM) roles. Before this, 4-3-3 and 4-5-1, and 3-5-2 and 5-3-2, rated identically because they used the same roles.
+  - AI picks its formation by projected xG balance instead of raw line ratings.
+  - Changing formation re-seats the same XI in its best-fitting slots.
+  - Red cards cut to about 0.1 per match. Direct play is less effective against a low block.
+  - AI squad renewal scales with club wealth, which reduces the quality drift.
