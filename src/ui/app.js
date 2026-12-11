@@ -16,10 +16,10 @@ const { joinMargin } = M;
 import { icon } from './icons.js';
 import { badge } from './badge.js';
 import { esc, surname, roundDate, ratingCls } from './util.js';
-import { startMatch, renderMatch, matchAction } from './match.js';
+import { startMatch, renderMatch, matchAction, playerSheet } from './match.js';
 import { renderPost } from './post.js';
 
-export const S = { career: null, slot: 1, view: 'start', sheet: null, match: null, post: null, prefs: { theme: 'auto', speed: 'interactive' }, ui: { squadTab: 'all', tf: { tab: 'market', pos: 'ALL', sort: 'ovr', maxAge: 40, maxPrice: 0 }, lg: { tab: 'table', div: null, round: null } }, newc: null, busy: false };
+export const S = { career: null, slot: 1, view: 'start', sheet: null, match: null, post: null, prefs: { theme: 'auto', speed: 'interactive', smartPause: 'key' }, ui: { squadTab: 'all', tf: { tab: 'market', pos: 'ALL', sort: 'ovr', maxAge: 40, maxPrice: 0 }, lg: { tab: 'table', div: null, round: null } }, newc: null, busy: false };
 const $app = document.getElementById('app');
 window.__S = S;
 
@@ -631,6 +631,7 @@ function sheetHtml() {
     case 'subs': return matchAction.subSheet(S);
     case 'mtactics': return matchAction.tacticsSheet(S);
     case 'mspeed': return matchAction.speedSheet(S);
+    case 'mplayer': return playerSheet(S);
     default: return '';
   }
 }
@@ -861,7 +862,7 @@ document.addEventListener('change', e => {
 document.addEventListener('keydown', e => { if (e.key === 'Escape' && S.sheet) { A.closeSheet(); render(); } });
 
 (async function boot() {
-  S.prefs.theme = await Save.getPref('theme', 'auto'); S.prefs.speed = await Save.getPref('speed', 'interactive');
+  S.prefs.theme = await Save.getPref('theme', 'auto'); S.prefs.speed = await Save.getPref('speed', 'interactive'); S.prefs.smartPause = await Save.getPref('smartPause', 'key');
   applyTheme();
   await refreshSlots();
   render();

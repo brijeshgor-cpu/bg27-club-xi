@@ -3,7 +3,7 @@ import * as C from '../core/career.js';
 import { icon } from './icons.js';
 import { badge } from './badge.js';
 import { esc, ratingCls } from './util.js';
-import { momentumSvg } from './match.js';
+import { momentumSvg, xgTimelineSvg, xgLegend } from './match.js';
 import { markers } from '../core/momentum.js';
 
 export function renderPost(S) {
@@ -36,7 +36,7 @@ export function renderPost(S) {
     const list = side => r.players.filter(x => x.side === side && x.rating != null).sort((x, y) => (x.in - y.in) || (y.rating - x.rating)).map(x => `<div class="li"><span class="pos">${x.role}</span><div class="grow"><div class="t">${esc(x.name)}${x.goals ? ` <span class="sm red">${'●'.repeat(x.goals)}</span>` : ''}</div><div class="s">${x.mins}'${x.goals ? ` · ${x.goals} goal${x.goals > 1 ? 's' : ''}` : ''}${x.assists ? ` · ${x.assists} assist${x.assists > 1 ? 's' : ''}` : ''}${x.saves ? ` · ${x.saves} saves` : ''}${x.yellow ? ' · booked' : ''}${x.red ? ' · sent off' : ''}${x.in > 0 ? ` · on ${x.in}'` : ''}</div></div><span class="ratingchip ${ratingCls(x.rating)}">${x.rating.toFixed(1)}</span></div>`).join('');
     body = `<div class="h2">${esc(h.name)}</div><div class="list">${list(0)}</div><div class="h2">${esc(a.name)}</div><div class="list">${list(1)}</div>`;
   } else {
-    body = `<div style="margin-top:8px">${sl('Possession', s[0].poss, s[1].poss, v => v + '%')}${sl('Shots', s[0].shots, s[1].shots)}${sl('On target', s[0].onTarget, s[1].onTarget)}${sl('Expected goals', s[0].xg, s[1].xg, v => v.toFixed(2))}${sl('Saves', s[0].saves, s[1].saves)}${sl('Corners', s[0].corners, s[1].corners)}${sl('Fouls', s[0].fouls, s[1].fouls)}${sl('Yellow cards', s[0].yellows, s[1].yellows)}${sl('Red cards', s[0].reds, s[1].reds)}</div>
+    body = `<div class="h2">Expected goals <small>cumulative</small></div><div class="mxgt">${xgLegend(r.events, u, p.names)}${xgTimelineSvg(r.events, u, 90)}</div><div style="margin-top:8px">${sl('Possession', s[0].poss, s[1].poss, v => v + '%')}${sl('Shots', s[0].shots, s[1].shots)}${sl('On target', s[0].onTarget, s[1].onTarget)}${sl('Expected goals', s[0].xg, s[1].xg, v => v.toFixed(2))}${sl('Saves', s[0].saves, s[1].saves)}${sl('Corners', s[0].corners, s[1].corners)}${sl('Fouls', s[0].fouls, s[1].fouls)}${sl('Yellow cards', s[0].yellows, s[1].yellows)}${sl('Red cards', s[0].reds, s[1].reds)}</div>
     <div class="h2">Chances by type</div><div class="list">${['buildup', 'counter', 'press', 'direct', 'setpiece'].map(k => `<div class="li"><div class="grow t">${{ buildup: 'Build-up play', counter: 'Counter-attacks', press: 'High turnovers', direct: 'Long balls', setpiece: 'Set pieces' }[k]}</div><span class="num sm">${s[0].byType[k].shots} · ${s[0].byType[k].xg.toFixed(2)}</span><span class="muted">|</span><span class="num sm">${s[1].byType[k].shots} · ${s[1].byType[k].xg.toFixed(2)}</span></div>`).join('')}</div><p class="note">Shots · xG for each side.</p>`;
   }
   const sh = r.shootout ? `<div class="sm muted" style="margin-top:4px">Penalties ${r.shootout[0]}–${r.shootout[1]}</div>` : '';

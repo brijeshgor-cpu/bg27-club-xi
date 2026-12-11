@@ -47,6 +47,7 @@ src/core/            pure game logic, runs in Node and the browser
   cup.js             National Cup: entry rules, random draws, prize money, results
   reports.js         finance ledger, morale drivers, training report, development review
   season.js          season review: awards, cup and play-off runs, board verdict, next season
+  assistant.js       live player stats, rule-based assistant advice, Smart Pause triggers
   momentum.js        live momentum (weighted xG, territory, shots, possession, corners), markers, summary
   manager.js         manager reputation, board patience, job offers
   board.js           confidence drivers, mid-season reviews, ultimatums, requests to the board
@@ -61,6 +62,7 @@ test/reports.mjs     ledger reconciliation, morale drivers, development projecti
 test/season.mjs      season review agrees with table, ledger, cup bracket and board
 test/manager.mjs     long auto-managed careers: sacking rate, ultimatums, job moves, requests
 test/live.mjs        live match: events agree with results, momentum built from events, changes only affect the future
+test/assistant.mjs   live player stats match the engine, advice never changes the match and helps when followed
 test/engine-equiv.mjs results identical to an older engine copy (node test/engine-equiv.mjs <old src/core> [N])
 test/save.mjs        real v1–v4 saves (test/fixtures) upgrade, play on, round-trip, stay deterministic
 ```
@@ -107,6 +109,14 @@ Every check in the suite passes. Known weaknesses:
 - **Wealth concentrates in the Premier Division.** About 10 of 80 clubs carry some debt at any time.
 
 ## Changelog
+
+- **Live match visualisation, Phase 2**
+  - Assistant manager (rule-based, advice only). Tactical tips run the engine's own projection over the minutes left and show the expected-points change. Substitution tips use the same effectiveness measure as the AI managers. Other cards cover the cost of a high press, a lead the xG doesn't support, spells under pressure, opponent tactical changes and red cards. "Review" opens Tactics or Substitutions with the suggestion selected; nothing changes until you confirm. In tests, following tactical advice gained about +0.8 points a match where it fired, and following substitution advice +0.05 xG difference.
+  - Smart Pause (in the Speed sheet): Off, Key moments (goals, red cards, your injuries, half-time) or Plus advice (also strong assistant advice). The goal or card animation plays, then the match pauses with a banner.
+  - Players tab: both line-ups with live rating, fitness, goals, assists, shots, saves and cards; substitutes and players sent off are listed separately. Tap a player for a panel with their match so far and a Substitute shortcut.
+  - Stats tab: a cumulative xG timeline with goals marked. It also appears on the post-match Stats tab.
+  - Events tab: filters (All, Goals and cards, Chances, Changes), half-time divider, and xG on every shot.
+  - Live player stats are rebuilt only from events already shown, and they match the engine's tallies exactly at full time (test/assistant.mjs). Shot events now record the key pass and sub events the role taken; match results are unchanged.
 
 - **Live match visualisation, Phase 1**
   - Redesigned live screen: sticky header (competition, live clock, score, scorers, red cards), tabs Live / Stats / Events, and a fixed bar with Tactics, Substitutions, Pause and Speed (1× Interactive, 2× Quick, 4× Fast, Instant result).

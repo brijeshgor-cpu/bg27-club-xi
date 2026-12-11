@@ -8,9 +8,11 @@ import { OPTIONS } from '../core/tactics.js';
 import { managerReview } from '../core/review.js';
 import { indexEvents, momentumBars, momentumSummary, markers, laneShares, momentumAt } from '../core/momentum.js';
 import { RNG } from '../core/rng.js';
+import { livePlayers, insights, pauseReason, pauseWorthy } from '../core/assistant.js';
+import { setPref } from '../core/save.js';
 import { icon } from './icons.js';
 import { badge } from './badge.js';
-import { esc } from './util.js';
+import { esc, ratingCls } from './util.js';
 import { render, autosave, toast } from './app.js';
 
 const BASE_MS = 2500; // one five-minute segment at 1×
@@ -38,6 +40,11 @@ export function startMatch(S, mode) {
     paused: false, speed: mode === 'quick' ? 4 : 1, tab: 'live', done: false, applied: false,
     pos: [{}, {}], ball: { x: 0.5, y: 0.5 }, tweens: [], labels: [], hl: null, possSide: 0, flash: 0, lastDom: 0,
     rnd: new RNG(`${cfg.seed}|anim`), desc: 'The teams are out. Kick-off is moments away.', descAt: 0, markSel: null, dirty: true,
+    starters: st.sides.map(sd => sd.onPitch.map(x => ({ id: x.p.id, name: x.p.name, pos: x.p.pos, role: x.role }))),
+    benchInfo: st.sides.map(sd => sd.bench.map(p => ({ id: p.id, name: p.name, pos: p.pos }))),
+    pinfo: new Map([...cfg.home.players, ...cfg.away.players].map(p => [p.id, p])),
+    fit0: new Map(), ins: [], dismissed: {}, pausedFor: new Set(), pauseWhy: null, hold: null, pside: cfg.userSide, evf: 'all',
+    smart: S.prefs.smartPause || 'key', knockout: cfg.fx.kind !== 'league',
   };
   S.match = m;
   if (mode === 'instant') { conclude(S); return; }
@@ -63,7 +70,7 @@ async function conclude(S) {
 }
 
 // ---------- derived match state (from revealed events only) ----------
-const curMin = m => (m.done ? 90 : Math.min(90, Math.floor(m.seg ? (m.seg - 1) * 5 + (m.t / segMs(m)) * 5 : 0)));
+const curMin = m => (m.done ? 90 : Math.min(90, Math.floor(m.seg ? (m.seg - 1) * 5 + Math.min(1, m.t / segMs(m)) * 5 : 0)));
 const segMs = m => BASE_MS / m.speed;
 function liveStats(m) {
   const s = [0, 1].map(() => ({ shots: 0, onT: 0, xg: 0, big: 0, corners: 0, yellows: 0, reds: 0, attacks: 0 }));
@@ -78,12 +85,28 @@ function liveStats(m) {
   }
   return s;
 }
-const avgFit = (m, i) => { const op = m.st.sides[i].onPitch; return op.reduce((t, x) => t + x.fit, 0) / Math.max(1, op.length); };
+/** Fitness as the viewer sees it: eased from the start to the end of the phase being shown. */
+function liveFit(m, id) {
+  const known = m.fitKnown?.get(id) ?? m.pinfo.get(id)?.fitness ?? 0;
+  if (m.done || !m.fit1) return known;
+  const a = m.fit0.get(id), b = m.fit1.get(id);
+  if (a == null || b == null) return known;
+  return a + (b - a) * Math.min(1, m.t / segMs(m));
+}
+/** Players' matches so far (from seen events), cached per update. */
+function lp(m) {
+  const now = curMin(m), key = `${m.revealed.length}:${now}`;
+  if (m._lpKey !== key) { m._lp = livePlayers(m.starters, m.revealed, now, m.benchInfo); m._lpKey = key; }
+  return m._lp;
+}
+const avgFit = (m, i) => { const on = lp(m)[i].filter(p => p.onPitch); return on.reduce((t, p) => t + liveFit(m, p.id), 0) / Math.max(1, on.length); };
+/** Snapshot fitness either side of an engine step. */
+function snapFit(st) { const f = new Map(); for (const sd of st.sides) for (const x of sd.onPitch) f.set(x.p.id, x.fit); return f; }
 function possNow(m) {
   const log = m.st.log; if (!log.length) return 50;
   const done = m.seg - 1, cur = log[m.seg - 1];
   let sum = 0; for (let i = 0; i < done; i++) sum += log[i].poss;
-  const w = m.t / segMs(m);
+  const w = Math.min(1, m.t / segMs(m));
   return ((sum + (cur ? cur.poss * w : 0)) / Math.max(0.001, done + (cur ? w : 0))) * 100 || 50;
 }
 /** The log as far as the viewer has seen: segments already played plus the one in progress. */
@@ -98,19 +121,22 @@ function compLabel(m) {
 export function renderMatch(S) {
   const m = S.match; if (!m) return '';
   const [h, a] = [m.cfg.home.club, m.cfg.away.club];
-  const tabs = [['live', 'Live'], ['stats', 'Stats'], ['events', 'Events']];
+  const tabs = [['live', 'Live'], ['stats', 'Stats'], ['players', 'Players'], ['events', 'Events']];
   let body = '';
   if (m.tab === 'live') body = `<div class="mlive">
     <section class="mcard"><div class="mmh"><b>Match momentum</b><span id="mmomsum" class="sm muted"></span></div><div id="mmom" class="mmom"></div><div id="mmark" class="mmark"></div></section>
     <section class="mcard"><canvas class="mcanvas" id="mcv" aria-label="Live pitch"></canvas><div id="mdesc" class="mdesc"></div><div id="mlast" class="mlast"></div></section>
-    <section class="mcard"><div class="mrow"><b>Match statistics</b></div><div id="mstats"></div></section></div>`;
-  else if (m.tab === 'stats') body = '<section class="mcard"><div id="mstats"></div></section><section class="mcard"><div class="mrow"><b>Attack routes</b><span class="sm muted">share of attacks</span></div><div id="mroutes"></div></section>';
-  else body = '<section class="mcard"><div class="feed" id="mfeed"></div></section>';
+    <section class="mcard"><div class="mrow"><b>Match statistics</b></div><div id="mstats"></div></section>
+    <section class="mcard"><div class="mrow"><b>Assistant</b><span class="sm muted">advice only: you decide</span></div><div id="masst"></div></section></div>`;
+  else if (m.tab === 'stats') body = '<section class="mcard"><div class="mrow"><b>Expected goals</b><span class="sm muted">cumulative xG</span></div><div id="mxgt" class="mxgt"></div></section><section class="mcard"><div id="mstats"></div></section><section class="mcard"><div class="mrow"><b>Attack routes</b><span class="sm muted">share of attacks</span></div><div id="mroutes"></div></section>';
+  else if (m.tab === 'players') body = `<div class="seg mside">${[m.u, 1 - m.u].map(sd => `<button class="${m.pside === sd ? 'on' : ''}" data-act="mPSide" data-v="${sd}">${esc(m.names[sd])}</button>`).join('')}</div><section class="mcard"><div id="mplayers"></div></section>`;
+  else body = `<div class="chips mevf">${[['all', 'All'], ['key', 'Goals and cards'], ['chances', 'Chances'], ['changes', 'Changes']].map(([k, l]) => `<button class="chip ${m.evf === k ? 'on' : ''}" data-act="mEvf" data-k="${k}">${l}</button>`).join('')}</div><section class="mcard"><div class="feed" id="mfeed"></div></section>`;
   return `<main class="full match">
   <div class="mhead2" id="mhead">
     <div class="mrow sm"><span class="muted up">${esc(compLabel(m))}</span><span id="mclock" class="mclock"></span></div>
     <div class="mteams"><div class="team">${badge(h, 32, { user: m.u === 0 })}<span>${esc(h.name)}<i id="mred0" class="redc"></i></span></div><div id="mscore" class="score2">0 : 0</div><div class="team">${badge(a, 32, { user: m.u === 1 })}<span>${esc(a.name)}<i id="mred1" class="redc"></i></span></div></div>
     <div class="mscorers"><div id="msc0"></div><div id="msc1"></div></div>
+    <div id="mpause" class="mpause"></div>
   </div>
   <div class="seg mtabs">${tabs.map(([k, l]) => `<button class="${m.tab === k ? 'on' : ''}" data-act="mTab" data-k="${k}">${l}</button>`).join('')}</div>
   <div id="mbody">${body}</div>
@@ -193,32 +219,122 @@ function updateDom(m) {
     const routes = document.getElementById('mroutes');
     if (routes) routes.innerHTML = [m.u, 1 - m.u].map(s => { const z = laneShares(m.revealed, s, 0, 90), t = z.total || 1; return `<div class="sline"><div class="mrow"><b>${esc(m.names[s])}</b><span class="sm muted">${Math.round(z.left / t * 100)}% left · ${Math.round(z.centre / t * 100)}% centre · ${Math.round(z.right / t * 100)}% right</span></div><div class="lanes ${s === m.u ? 'me' : ''}"><i style="flex:${z.left + 0.01}"></i><i style="flex:${z.centre + 0.01}"></i><i style="flex:${z.right + 0.01}"></i></div></div>`; }).join('');
     const f = document.getElementById('mfeed');
-    if (f) f.innerHTML = m.feed.map(({ e, txt }) => `<div class="ev ${e.type === 'goal' ? 'goal' : ''}"><span class="m">${e.min}'</span><span class="evi ${e.type}${e.side === m.u ? ' me' : ''}"></span><span>${esc(txt)}</span></div>`).join('') || '<div class="ev"><span class="m">0\'</span><span>The teams are out. Kick-off is moments away.</span></div>';
+    if (f) f.innerHTML = feedHtml(m);
+    const xt = document.getElementById('mxgt');
+    if (xt) xt.innerHTML = xgLegend(m.revealed, m.u, m.names) + xgTimelineSvg(m.revealed, m.u, now);
+    const as = document.getElementById('masst');
+    if (as) as.innerHTML = assistHtml(m);
     const last = document.getElementById('mlast');
     if (last) last.innerHTML = m.feed[0] ? `<span class="m">${m.feed[0].e.min}'</span> ${esc(m.feed[0].txt)}` : '';
     m.dirty = false;
   }
   const d = document.getElementById('mdesc'); if (d) d.textContent = m.desc;
+  const pl = document.getElementById('mplayers');
+  if (pl) { const h = playersHtml(m); if (h !== m._plH) { pl.innerHTML = h; m._plH = h; } }
+  const pb = document.getElementById('mpause');
+  if (pb) {
+    const h = m.paused && m.pauseWhy && !m.done ? `<div class="mpb"><div class="grow"><b>Smart Pause · ${esc(m.pauseWhy)}</b>${m.ins[0] && !m.pauseWhy.includes(m.ins[0].title) ? `<div class="sm muted">Assistant: ${esc(m.ins[0].title)}</div>` : ''}</div><button class="btn sm" data-act="mPause">${icon('play')} Resume</button></div>` : '';
+    if (h !== m._pbH) { pb.innerHTML = h; m._pbH = h; }
+  }
+}
+
+// ---------- Phase 2 panels ----------
+const FILTERS = { key: new Set(['goal', 'yellow', 'red']), chances: SHOT, changes: new Set(['sub', 'tactic', 'injury']) };
+function feedHtml(m) {
+  const fl = FILTERS[m.evf];
+  const rows = m.feed.filter(({ e }) => e.type === 'ht' || !fl || fl.has(e.type)).map(({ e, txt }) => e.type === 'ht'
+    ? `<div class="evsep"><span>Half-time</span><b>${e.score[0]} – ${e.score[1]}</b></div>`
+    : `<div class="ev ${e.type === 'goal' ? 'goal' : ''}"><span class="m">${e.min}'</span><span class="evi ${e.type}${e.side === m.u ? ' me' : ''}"></span><span class="grow">${esc(txt)}${SHOT.has(e.type) ? ` <span class="xgv">${e.xg.toFixed(2)} xG</span>` : ''}</span></div>`);
+  return rows.join('') || `<div class="ev"><span class="m">${curMin(m)}'</span><span class="muted">${m.feed.length ? 'Nothing of this kind yet.' : 'The teams are out. Kick-off is moments away.'}</span></div>`;
+}
+
+function assistHtml(m) {
+  if (!m.ins.length) return `<p class="sm muted mnone">${m.seg > 1 ? 'Nothing needs your attention right now.' : 'Advice appears as the match unfolds.'}</p>`;
+  return m.ins.slice(0, 2).map(i => `<div class="ins ${i.tone}"><div class="mrow"><b>${esc(i.title)}</b><button class="insx" data-act="mDismiss" data-id="${esc(i.id)}" aria-label="Dismiss">${icon('x')}</button></div><p>${esc(i.text)}</p>${i.act && !m.done ? `<button class="btn sm ghost" data-act="mAdvice" data-id="${esc(i.id)}">${i.act.type === 'sub' ? 'Review substitution' : 'Review tactics'}</button>` : ''}</div>`).join('') + (m.ins.some(i => i.id.startsWith('tac:')) ? `<p class="note">Projections use the match engine's own model and assume ${esc(m.names[1 - m.u])} keep their approach.</p>` : '');
+}
+
+const ROLE_ORDER = ['GK', 'CB', 'FB', 'WB', 'DM', 'CM', 'WM', 'AM', 'WG', 'ST'];
+function playersHtml(m) {
+  const side = m.pside, all = lp(m)[side], used = new Set(all.map(p => p.id));
+  const on = all.filter(p => p.onPitch).sort((a, b) => ROLE_ORDER.indexOf(a.role) - ROLE_ORDER.indexOf(b.role)), off = all.filter(p => !p.onPitch);
+  const bench = m.benchInfo[side].filter(b => !used.has(b.id));
+  const row = p => {
+    const fit = Math.round(liveFit(m, p.id)), bits = [`${p.mins}'`];
+    if (p.goals) bits.push(`${p.goals} goal${p.goals > 1 ? 's' : ''}`);
+    if (p.assists) bits.push(`${p.assists} assist${p.assists > 1 ? 's' : ''}`);
+    if (p.shots && !p.goals) bits.push(`${p.shots} shot${p.shots > 1 ? 's' : ''}`);
+    if (p.saves) bits.push(`${p.saves} save${p.saves > 1 ? 's' : ''}`);
+    if (p.in > 0) bits.push(`on ${p.in}'`);
+    if (!p.onPitch) bits.push(p.red ? `sent off ${p.out}'` : p.injured ? `injured ${p.out}'` : `off ${p.out}'`);
+    const cards = `${p.yellow && !p.red ? '<i class="yc"></i>' : ''}${p.red ? '<i class="rc"></i>' : ''}${p.goals ? `<span class="red sm"> ${'●'.repeat(p.goals)}</span>` : ''}`;
+    return `<button class="li" data-act="mPlayer" data-id="${p.id}" data-side="${side}"><span class="pos ${p.role === 'GK' ? 'GK' : ''}">${p.role}</span><div class="grow"><div class="t">${esc(p.name)}${cards}</div><div class="s">${bits.join(' · ')}</div></div><div class="mfit" title="Fitness"><span class="sm num">${fit}</span><div class="bar"><i class="${fit < 70 ? 'r' : ''}" style="width:${fit}%"></i></div></div><span class="ratingchip ${ratingCls(p.rating)}">${p.rating == null ? '–' : p.rating.toFixed(1)}</span></button>`;
+  };
+  return `<div class="list">${on.map(row).join('')}</div>${off.length ? `<div class="h3">Off the pitch</div><div class="list">${off.map(row).join('')}</div>` : ''}
+  ${bench.length ? `<div class="h3">Bench</div><div class="list">${bench.map(b => { const pi = m.pinfo.get(b.id); return `<div class="li"><span class="pos ${b.pos}">${b.pos}</span><div class="grow"><div class="t">${esc(b.name)}</div><div class="s">Fitness ${Math.round(pi?.fitness ?? 0)}</div></div><span class="ovr num">${pi?.ovr ?? ''}</span></div>`; }).join('')}</div>` : ''}
+  <p class="note">Live ratings update from what has happened so far. The final rating can differ slightly.</p>`;
+}
+
+/** Cumulative xG for both sides, with goals marked. */
+export function xgTimelineSvg(events, u, now) {
+  const W = 450, H = 150, L = 28, B = 18, T = 8, shots = events.filter(e => SHOT.has(e.type) && e.min <= now).sort((a, b) => a.min - b.min || a.id - b.id);
+  const tot = [0, 0]; for (const e of shots) tot[e.side] += e.xg;
+  const ymax = Math.max(1, Math.ceil(Math.max(...tot) * 2) / 2), x = mn => L + (mn / 90) * (W - L - 4), y = v => T + (1 - v / ymax) * (H - T - B);
+  const grid = []; for (let v = 0; v <= ymax + 1e-9; v += ymax > 2 ? 1 : 0.5) grid.push(`<line x1="${L}" x2="${W - 4}" y1="${y(v)}" y2="${y(v)}" class="gl"/><text x="${L - 4}" y="${y(v) + 3.5}" class="tl" text-anchor="end">${v.toFixed(1)}</text>`);
+  const line = sd => {
+    let c = 0, d = `M${x(0)} ${y(0)}`; const dots = [];
+    for (const e of shots) if (e.side === sd) { d += `H${x(e.min).toFixed(1)}`; c += e.xg; d += `V${y(c).toFixed(1)}`; if (e.type === 'goal') dots.push(`<circle cx="${x(e.min).toFixed(1)}" cy="${y(c).toFixed(1)}" r="3.6" class="${sd === u ? 'fu' : 'fo'}"/>`); }
+    d += `H${x(now).toFixed(1)}`;
+    return `<path d="${d}" class="xl ${sd === u ? 'xu' : 'xo'}"/>${dots.join('')}`;
+  };
+  return `<svg viewBox="0 0 ${W} ${H}" role="img" aria-label="Expected goals timeline">${grid.join('')}
+    <line x1="${x(45)}" x2="${x(45)}" y1="${T}" y2="${H - B}" class="ht"/>${line(1 - u)}${line(u)}
+    <text x="${L}" y="${H - 3}" class="tl">0'</text><text x="${x(45)}" y="${H - 3}" class="tl" text-anchor="middle">45'</text><text x="${W - 4}" y="${H - 3}" class="tl" text-anchor="end">90'</text></svg>`;
+}
+export function xgLegend(events, u, names) {
+  const t = [0, 1].map(sd => events.filter(e => e.side === sd && SHOT.has(e.type)).reduce((a, e) => a + e.xg, 0));
+  return `<div class="xleg"><span class="me"><i></i>${esc(names[u])} <b class="num">${t[u].toFixed(2)}</b></span><span><i></i>${esc(names[1 - u])} <b class="num">${t[1 - u].toFixed(2)}</b></span></div>`;
 }
 
 // ---------- main loop ----------
 function loop(S, now) {
   const m = S.match; if (!m || m.applied) return;
   const dt = Math.min(100, now - m.last); m.last = now;
-  if (!m.paused && !m.done) {
+  if (m.hold && now >= m.hold.at) { m.paused = true; m.pauseWhy = m.hold.why; m.hold = null; m.dirty = true; render(); }
+  if (!m.paused && !m.done && !m.hold) {
     m.t += dt;
     if (m.seg === 0 || m.t >= segMs(m)) {
       if (m.seg > 0) flush(m, m.seg * 5 + 1);
-      if (m.st.done) { m.done = true; m.doneAt = now; m.dirty = true; updateDom(m); render(); }
-      else { m.segEv = step(m.st); m.seg = m.st.seg; m.t = 0; m.possSide = m.st.log[m.seg - 1].poss >= 0.5 ? 0 : 1; m.dirty = true; }
+      if (!m.hold && m.st.done) { m.done = true; m.doneAt = now; m.dirty = true; updateDom(m); render(); }
+      else if (!m.hold) {
+        // Between phases everything simulated so far has been shown, so the assistant can read the engine state.
+        if (m.insAt !== m.seg) think(m);
+        if (!m.hold) {
+          m.fit0 = snapFit(m.st);
+          m.segEv = step(m.st); m.seg = m.st.seg; m.t = 0; m.possSide = m.st.log[m.seg - 1].poss >= 0.5 ? 0 : 1; m.dirty = true;
+          m.fit1 = snapFit(m.st);
+          for (const [id, f] of m.fit0) if (!m.fit1.has(id)) { const sd = m.st.sides.find(x => x.ps.has(id)), ps = sd?.ps.get(id); m.fit1.set(id, ps && ps.endFit !== ps.startFit ? ps.endFit : f); }
+          m.fitKnown = new Map([...(m.fitKnown || []), ...m.fit1]);
+        }
+      }
     }
-    if (!m.done) flush(m, (m.seg - 1) * 5 + (m.t / segMs(m)) * 5);
+    if (!m.done && !m.hold && m.seg > 0 && m.t < segMs(m)) flush(m, (m.seg - 1) * 5 + (m.t / segMs(m)) * 5);
   }
   if (m.done && now - m.doneAt > 1800) { conclude(S); return; }
   animate(m, dt, now);
   draw(m, now);
   if (now - m.lastDom > 250 || m.dirty) { updateDom(m); m.lastDom = now; }
   m.raf = requestAnimationFrame(t => loop(S, t));
+}
+
+/** The assistant's read of the match, at a phase boundary. Smart Pause can stop for strong advice. */
+function think(m) {
+  const minute = m.st.minute;
+  m.ins = insights({ st: m.st, u: m.u, minute, score: m.score, events: m.revealed, log: seenLog(m), names: m.names, knockout: m.knockout }).filter(i => !(m.dismissed[i.id] > minute));
+  m.insAt = m.seg; m.dirty = true;
+  if (m.smart === 'all' && minute > 0) {
+    const top = m.ins.find(i => pauseWorthy(i) && !m.pausedFor.has(i.id));
+    if (top) { m.pausedFor.add(top.id); m.hold = { why: `Assistant: ${top.title}`, at: performance.now() + 250 }; }
+  }
 }
 
 /** Reveal events up to the given match minute. Each event is revealed once. */
@@ -232,6 +348,8 @@ function flush(m, upTo) {
     if (e.quiet) continue;
     const txt = commentary(e, m.names);
     if (txt) m.feed.unshift({ e, txt });
+    const why = pauseReason(e, m.u, m.names, m.smart);
+    if (why) { m.hold = { why, at: performance.now() + 1300 / Math.sqrt(m.speed) }; break; }
   }
   if (m.revealed.length && performance.now() - m.descAt > 4500 / m.speed) idleDesc(m);
 }
@@ -411,32 +529,45 @@ function draw(m, now) {
 
 // ---------- controls ----------
 export const matchAction = {
-  mPause: () => { const m = window.__S.match; if (!m || m.done) return; m.paused = !m.paused; },
+  mPause: () => { const m = window.__S.match; if (!m || m.done) return; if (m.hold) { m.hold = null; m.paused = true; } else m.paused = !m.paused; m.pauseWhy = null; m.sheetPaused = false; },
+  mSmart: d => { const S = window.__S, m = S.match; S.prefs.smartPause = d.v; setPref('smartPause', d.v); if (m) m.smart = d.v; },
+  mPSide: d => { const m = window.__S.match; if (m) { m.pside = +d.v; m._plH = null; } },
+  mEvf: d => { const m = window.__S.match; if (m) { m.evf = d.k; m.dirty = true; } },
+  mDismiss: d => { const m = window.__S.match; if (!m) return; m.dismissed[d.id] = m.st.minute + 15; m.ins = m.ins.filter(i => i.id !== d.id); m.dirty = true; },
+  mAdvice: d => {
+    const S = window.__S, m = S.match, i = m?.ins.find(x => x.id === d.id); if (!i || m.done) return;
+    holdForSheet(m);
+    if (i.act.type === 'sub') { m.subOut = i.act.out; m.suggestIn = i.act.in; S.sheet = { type: 'subs' }; }
+    else { m.pendingT = { ...m.st.sides[m.u].tactics, ...i.act.tactics }; m.suggestT = true; S.sheet = { type: 'mtactics' }; }
+  },
+  mPlayer: d => { const S = window.__S; if (S.match) S.sheet = { type: 'mplayer', id: d.id, side: +d.side }; },
   mSpeedSheet: () => { const S = window.__S; if (!S.match || S.match.done) return; S.sheet = { type: 'mspeed' }; },
   mSpeed: d => { const S = window.__S, m = S.match; if (!m) return; S.sheet = null; if (d.v === 'instant') { m.paused = false; conclude(S); return; } m.speed = +d.v; },
   mTab: d => { const m = window.__S.match; if (m) { m.tab = d.k; m.dirty = true; } },
   mMark: d => { const m = window.__S.match; if (m) { m.markSel = m.markSel === +d.id ? null : +d.id; m.dirty = true; } },
-  mSubs: () => { const S = window.__S, m = S.match; if (!m || m.done) return; m.paused = true; m.subOut = null; S.sheet = { type: 'subs' }; },
-  mTactics: () => { const S = window.__S, m = S.match; if (!m || m.done) return; m.paused = true; m.pendingT = { ...m.st.sides[m.u].tactics }; S.sheet = { type: 'mtactics' }; },
+  mSubs: d => { const S = window.__S, m = S.match; if (!m || m.done) return; holdForSheet(m); m.subOut = d?.out || null; m.suggestIn = null; S.sheet = { type: 'subs' }; },
+  mTactics: () => { const S = window.__S, m = S.match; if (!m || m.done) return; holdForSheet(m); m.pendingT = { ...m.st.sides[m.u].tactics }; m.suggestT = false; S.sheet = { type: 'mtactics' }; },
   mSubOut: d => { const m = window.__S.match; m.subOut = d.id; },
   mSubIn: d => {
     const S = window.__S, m = S.match; if (!m.subOut) return;
     const ok = userSub(m.st, m.u, m.subOut, d.id);
-    if (ok) { const ev = m.st.events[m.st.events.length - 1]; revealAction(m, ev); }
-    m.subOut = null; S.sheet = null; m.paused = false;
+    if (ok) { const ev = m.st.events[m.st.events.length - 1]; revealAction(m, ev); m.ins = m.ins.filter(i => i.act?.type !== 'sub' || (i.act.out !== m.subOut && i.act.in !== d.id)); }
+    m.subOut = null; S.sheet = null; releaseSheet(m);
   },
   mSetT: d => { const m = window.__S.match; m.pendingT[d.k] = d.v; },
   mApplyT: () => {
     const S = window.__S, m = S.match, cur = m.st.sides[m.u].tactics;
-    if (JSON.stringify(cur) !== JSON.stringify(m.pendingT)) { userTactics(m.st, m.u, m.pendingT); revealAction(m, m.st.events[m.st.events.length - 1]); }
-    S.sheet = null; m.paused = false;
+    if (JSON.stringify(cur) !== JSON.stringify(m.pendingT)) { userTactics(m.st, m.u, m.pendingT); revealAction(m, m.st.events[m.st.events.length - 1]); m.ins = m.ins.filter(i => i.act?.type !== 'tactics'); }
+    S.sheet = null; releaseSheet(m);
   },
-  resume: S => { if (S.match) S.match.paused = false; },
+  resume: S => { if (S.match) releaseSheet(S.match); },
   speedSheet: S => {
     const m = S.match;
     return `<h3>Match speed</h3><div class="list">${SPEEDS.map(([v, l]) => `<button class="opt" data-act="mSpeed" data-v="${v}"><b class="spd">${v}×</b><div class="grow"><div>${l}</div><div class="sm muted" style="font-weight:400">About ${Math.round(BASE_MS * SEGMENTS / v / 1000)} seconds a match</div></div>${m.speed === v ? `<span class="red">${icon('check')}</span>` : ''}</button>`).join('')}
     <button class="opt" data-act="mSpeed" data-v="instant">${icon('bolt')}<div class="grow"><div>Instant result</div><div class="sm muted" style="font-weight:400">Play the rest now with your current team and tactics</div></div></button></div>
-    <p class="note">Speed changes only how fast you watch. The match plays out the same way at every speed.</p>`;
+    <p class="note">Speed changes only how fast you watch. The match plays out the same way at every speed.</p>
+    <div class="sm muted" style="margin:18px 0 6px">Smart Pause</div><div class="seg">${[['off', 'Off'], ['key', 'Key moments'], ['all', 'Plus advice']].map(([k, l]) => `<button class="${m.smart === k ? 'on' : ''}" data-act="mSmart" data-v="${k}">${l}</button>`).join('')}</div>
+    <p class="note">Key moments: goals, red cards, injuries to your players and half-time. Plus advice also pauses when your assistant has strong advice.</p>`;
   },
   subSheet: S => {
     const m = S.match, side = m.st.sides[m.u];
@@ -445,16 +576,36 @@ export const matchAction = {
     if (!m.subOut) return `<h3>Who comes off? <small class="muted" style="font-size:14px">${left} left</small></h3><div class="list">${side.onPitch.map(x => `<button class="li" data-act="mSubOut" data-id="${x.p.id}"><span class="pos ${x.role === 'GK' ? 'GK' : ''}">${x.role}</span><div class="grow"><div class="t">${esc(x.p.name)}${x.yellow ? ' <span class="tag" style="background:#F5C400;color:#111">YC</span>' : ''}</div><div class="s">Fitness ${Math.round(x.fit)}</div></div><div style="width:60px"><div class="bar"><i class="${x.fit < 65 ? 'r' : ''}" style="width:${x.fit}%"></i></div></div></button>`).join('')}</div>`;
     const out = side.onPitch.find(x => x.p.id === m.subOut);
     const bench = side.bench.filter(p => !side.usedBench.has(p.id)).sort((x, y) => roleRating(y, out.role) * familiarity(y.pos, out.role) - roleRating(x, out.role) * familiarity(x.pos, out.role));
-    return `<h3>Replace ${esc(out.p.name.split(' ').slice(-1)[0])}</h3><div class="list">${bench.map(p => `<button class="li" data-act="mSubIn" data-id="${p.id}"><span class="pos ${p.pos}">${p.pos}</span><div class="grow"><div class="t">${esc(p.name)}</div><div class="s">Fitness ${p.fitness} · plays ${out.role}</div></div><span class="ovr num">${p.ovr}</span></button>`).join('') || '<div class="empty">No substitutes available</div>'}</div><p class="note">The substitute takes the ${out.role} role.</p>`;
+    return `<h3>Replace ${esc(out.p.name.split(' ').slice(-1)[0])}</h3><div class="list">${bench.map(p => `<button class="li ${m.suggestIn === p.id ? 'sugg' : ''}" data-act="mSubIn" data-id="${p.id}"><span class="pos ${p.pos}">${p.pos}</span><div class="grow"><div class="t">${esc(p.name)}${m.suggestIn === p.id ? ' <span class="tag sg">Suggested</span>' : ''}</div><div class="s">Fitness ${p.fitness} · plays ${out.role}</div></div><span class="ovr num">${p.ovr}</span></button>`).join('') || '<div class="empty">No substitutes available</div>'}</div><p class="note">The substitute takes the ${out.role} role.</p>`;
   },
   tacticsSheet: S => {
     const m = S.match, t = m.pendingT;
     const seg = (k, opts) => `<div class="sm muted" style="margin:14px 0 6px">${{ mentality: 'Mentality', style: 'Playing style', press: 'Pressing', width: 'Width' }[k]}</div><div class="seg">${opts.map(o => `<button class="${t[k] === o ? 'on' : ''}" data-act="mSetT" data-k="${k}" data-v="${o}">${o}</button>`).join('')}</div>`;
     return `<h3>Tactics</h3><div class="chips">${FORMATION_NAMES.map(f => `<button class="chip ${t.formation === f ? 'on' : ''}" data-act="mSetT" data-k="formation" data-v="${f}">${f}</button>`).join('')}</div>
     ${seg('mentality', OPTIONS.mentality)}${seg('style', OPTIONS.style)}${seg('press', OPTIONS.press)}${seg('width', OPTIONS.width)}
-    <button class="btn" style="margin-top:18px" data-act="mApplyT">Apply</button><p class="note">Changes affect the match from the next five-minute phase; nothing already played is altered.</p>`;
+    ${m.suggestT ? '<p class="note red">Your assistant\'s suggestion is selected. Nothing changes until you tap Apply.</p>' : ''}<button class="btn" style="margin-top:18px" data-act="mApplyT">Apply</button><p class="note">Changes affect the match from the next five-minute phase; nothing already played is altered.</p>`;
   },
 };
+/** Sheets opened during play pause the match, and closing them resumes it only if it was running before. */
+function holdForSheet(m) { m.sheetPaused = !m.paused && !m.hold; if (m.hold) { m.hold = null; } m.paused = true; }
+function releaseSheet(m) { if (m.sheetPaused) { m.paused = false; m.pauseWhy = null; } m.sheetPaused = false; m.suggestIn = null; m.suggestT = false; }
+
+/** Player panel: one player's match so far. */
+export function playerSheet(S) {
+  const m = S.match, d = S.sheet; if (!m) return '';
+  const p = lp(m)[d.side].find(x => x.id === d.id), pi = m.pinfo.get(d.id); if (!p) return '<h3>Player</h3><p>Not involved yet.</p>';
+  const fit = Math.round(liveFit(m, p.id)), gk = p.role === 'GK';
+  const cell = (l, v) => `<div><span class="sm muted">${l}</span><b class="num">${v}</b></div>`;
+  const cells = [cell('Minutes', p.mins), cell('Goals', p.goals), cell('Assists', p.assists), cell('Shots', `${p.shots}${p.shots ? ` (${p.onT} on target)` : ''}`), cell('xG', p.xg.toFixed(2)), cell('Key passes', p.keyPasses), cell('Blocks', p.tackles), gk ? cell('Saves', p.saves) : '', cell('Conceded while on', p.conceded), cell('Cards', p.red ? 'Red' : p.yellow ? 'Yellow' : 'None')].join('');
+  const canSub = d.side === m.u && p.onPitch && !m.done && m.st.sides[m.u].subsUsed < 5;
+  return `<div class="pp-head"><div class="grow"><h3 style="margin:0">${esc(p.name)}</h3><div class="sm muted">${esc(m.names[d.side])} · ${p.role}${pi && pi.pos !== p.role ? ` (natural ${pi.pos})` : ''}${pi ? ` · OVR ${pi.ovr} · age ${pi.age}` : ''}</div></div><span class="ratingchip ${ratingCls(p.rating)}" style="font-size:20px">${p.rating == null ? '–' : p.rating.toFixed(1)}</span></div>
+  <div class="mfit wide"><span class="sm">Fitness <b class="num">${fit}</b></span><div class="bar"><i class="${fit < 70 ? 'r' : ''}" style="width:${fit}%"></i></div></div>
+  <div class="ppgrid">${cells}</div>
+  ${pi ? `<div class="sm muted" style="margin-top:10px">Morale ${Math.round(pi.morale)} · form ${(pi.form ?? 6.6).toFixed(1)}</div>` : ''}
+  ${canSub ? `<button class="btn" style="margin-top:16px" data-act="mSubs" data-out="${p.id}">${icon('swap')} Substitute ${esc(p.name.split(' ').slice(-1)[0])}</button>` : ''}
+  <p class="note">The live rating counts only what has happened so far. The final rating can differ slightly.</p>`;
+}
+
 /** A manager action is an engine event too; show it straight away (it carries the minute the engine recorded). */
 function revealAction(m, ev) {
   if (!ev || m.revealed.includes(ev)) return;

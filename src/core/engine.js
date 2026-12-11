@@ -143,6 +143,7 @@ export function step(st) {
       }
       if (assist) atk.ps.get(assist.p.id).keyPasses++;
       const ev = { min: e.min, side: atk.idx, atype: e.atype, xg: +xg.toFixed(3), pid: sh.p.id, name: sh.p.name, pen, x: spot.x, y: spot.y, big: +xg.toFixed(3) >= BIG_CHANCE, lane: laneFor(st, atk.tactics, e.atype, spot.x) };
+      if (assist) ev.kp = assist.p.id; // key pass (for a goal, also the assist)
       let corners = 0;
       if (goal) {
         atk.goals++; atk.onTarget++; atk.byType[e.atype].goals++; ps.goals++; ps.onT++;
@@ -246,7 +247,7 @@ function doSub(st, s, outId, inId, min, role, reason, user) {
   s.onPitch[i] = { p: inP, role: r, fit: inP.fitness, yellow: false };
   s.usedBench.add(inId); s.subsUsed++;
   s.ps.set(inId, newPS(inP, r, min));
-  const ev = { min, type: 'sub', side: s.idx, pid: inId, name: inP.name, pid2: outId, name2: out.p.name, reason, user, seg: st.seg };
+  const ev = { min, type: 'sub', side: s.idx, pid: inId, name: inP.name, pid2: outId, name2: out.p.name, role: r, reason, user, seg: st.seg };
   push(st, ev);
   if (user) st.userActions.push(ev);
   return true;
@@ -283,6 +284,20 @@ export function userSub(st, sideIdx, outId, inId) {
 }
 export function userTactics(st, sideIdx, t) { setTactics(st, st.sides[sideIdx], t, true); }
 
+/**
+ * Match rating before the random element: what the player did, the result so far and the chances conceded.
+ * The live Players tab uses this as-is; the final rating adds a small random term.
+ */
+export function baseRating(ps, mins, res, oppXg) {
+  let r = 6.2 + ps.goals * 1.0 + ps.assists * 0.6 + ps.onT * 0.12 - (ps.shots - ps.onT) * 0.03 + ps.keyPasses * 0.08 + ps.tackles * 0.1 + res * 0.25;
+  if (ps.role === 'GK') r += ps.saves * 0.22 - ps.conceded * 0.3 + (ps.conceded === 0 && mins >= 60 ? 0.6 : 0);
+  else if (['CB', 'FB', 'WB', 'DM'].includes(ps.role)) r += -ps.conceded * 0.18 + (ps.conceded === 0 && mins >= 60 ? 0.5 : 0);
+  else r -= ps.conceded * 0.06;
+  r += (oppXg < 1 && ['CB', 'FB', 'WB', 'DM', 'GK'].includes(ps.role) ? 0.2 : 0) - ps.yellow * 0.3 - (ps.red ? 1.2 : 0);
+  return r;
+}
+export const shapeRating = (r, mins) => (mins < 10 ? null : +Math.max(3.5, Math.min(10, mins < 30 ? 6 + (r - 6) * 0.6 : r)).toFixed(1));
+
 /** Run the rest of the match and build the result. */
 export function finish(st) {
   while (!st.done) step(st);
@@ -294,13 +309,9 @@ export function finish(st) {
     for (const ps of s.ps.values()) {
       const mins = (ps.out ?? 90) - ps.in;
       ps.mins = mins;
-      let r = 6.2 + ps.goals * 1.0 + ps.assists * 0.6 + ps.onT * 0.12 - (ps.shots - ps.onT) * 0.03 + ps.keyPasses * 0.08 + ps.tackles * 0.1 + res * 0.25;
-      if (ps.role === 'GK') r += ps.saves * 0.22 - ps.conceded * 0.3 + (ps.conceded === 0 && mins >= 60 ? 0.6 : 0);
-      else if (['CB', 'FB', 'WB', 'DM'].includes(ps.role)) r += -ps.conceded * 0.18 + (ps.conceded === 0 && mins >= 60 ? 0.5 : 0);
-      else r -= ps.conceded * 0.06;
-      r += (opp.xg < 1 && ['CB', 'FB', 'WB', 'DM', 'GK'].includes(ps.role) ? 0.2 : 0) - ps.yellow * 0.3 - (ps.red ? 1.2 : 0);
+      let r = baseRating(ps, mins, res, opp.xg);
       r += st.rng.normal(0, 0.28);
-      ps.rating = mins < 10 ? null : +Math.max(3.5, Math.min(10, mins < 30 ? 6 + (r - 6) * 0.6 : r)).toFixed(1);
+      ps.rating = shapeRating(r, mins);
       ratings.push({ side: s.idx, ...ps });
     }
   }
