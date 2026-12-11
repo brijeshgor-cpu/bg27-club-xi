@@ -10,9 +10,10 @@ import { DEFAULT_TACTICS, projectXg } from './tactics.js';
 import { outcomeProbs } from './review.js';
 import { trainRound, seasonAgeing, academyIntake, refresh } from './development.js';
 import { roundFinance, prizeMoney, weeklyWages } from './finance.js';
-import { aiTransfers, WINDOW, fmtMoney } from './transfers.js';
+import { aiTransfers, WINDOW } from './transfers.js';
+import { wageBudgetFor, windowTick, closeWindow, loanReturns, contractExpiries, expiring, DEADLINE, HALF_SEASON, SEASON_OVER } from './negotiation.js';
 
-export const SAVE_VERSION = 1;
+export const SAVE_VERSION = 2;
 export { DIVISIONS };
 
 export function previewWorld(seed) { return generateWorld(seed); }
@@ -22,7 +23,7 @@ export function newCareer(world, clubId, manager) {
     version: SAVE_VERSION, id: `car_${Date.now().toString(36)}`, created: Date.now(), seed: world.seed, manager: manager || 'The Gaffer',
     userClubId: clubId, season: 1, round: 0, world, fixtures: {}, playoffs: {}, tactics: { ...DEFAULT_TACTICS },
     lineup: { xi: [], subs: [], captain: null }, training: { focus: 'Passing', intensity: 'Medium' },
-    news: [], board: { confidence: 60 }, history: [], results: [], scouted: [], shortlist: [], scoutPoints: 3, academy: [], lastMatch: null,
+    news: [], talks: [], talkSeq: 0, board: { confidence: 60 }, history: [], results: [], scouted: [], shortlist: [], scoutPoints: 3, academy: [], lastMatch: null,
     stats: { played: 0, w: 0, d: 0, l: 0, gf: 0, ga: 0, trophies: [], promotions: 0 }, sacked: false,
   };
   setupSeason(c);
@@ -58,6 +59,7 @@ function setupSeason(c) {
   if (d === 0) objective = rank <= 3 ? { label: 'Challenge for the title', target: 2 } : rank <= 7 ? { label: 'Finish in the top six', target: 6 } : rank <= 12 ? { label: 'Finish in the top half', target: 10 } : { label: 'Avoid relegation', target: 17 };
   else objective = rank <= 3 ? { label: 'Win promotion', target: 2 } : rank <= 8 ? { label: 'Reach the play-offs', target: 6 } : rank <= 14 ? { label: 'Finish in the top half', target: 10 } : { label: d === 3 ? 'Finish in the top 16' : 'Avoid relegation', target: d === 3 ? 16 : 17 };
   c.board.objective = objective;
+  club.wageBudget = wageBudgetFor(club, c.world.players);
   if (!c.academy.length) c.academy = academyIntake(club, c.season, stream(c.seed, c.season, 'academy'), 3).map(p => { c.world.players[p.id] = p; p.clubId = null; p.academyOf = club.id; return p.id; });
 }
 
@@ -220,22 +222,18 @@ export function processRound(c, userRes) {
   // Transfers by AI clubs and listed user players.
   if (WINDOW(c.round)) {
     for (const n of aiTransfers(c.world, club.id, c.season, rng, 5)) if (rng.chance(0.35)) addNews(c, n);
-    for (const p of squad(c).filter(p => p.listed)) {
-      if (club.squad.length <= 18 || !rng.chance(0.35)) continue;
-      const buyers = c.world.clubs.filter(x => x.id !== club.id && x.budget > p.value && x.squad.length < 28);
-      if (!buyers.length) continue;
-      const b = rng.pick(buyers), fee = Math.round(p.value * rng.range(0.9, 1.05) / 1e4) * 1e4;
-      club.squad = club.squad.filter(id => id !== p.id); b.squad.push(p.id); p.clubId = b.id; p.listed = false;
-      b.budget -= fee; b.balance -= fee; club.balance += fee; club.budget += fee;
-      c.lineup.xi = c.lineup.xi.map(id => (id === p.id ? null : id)); c.lineup.subs = c.lineup.subs.filter(id => id !== p.id);
-      addNews(c, `${p.name} sold to ${b.name} for ${fmtMoney(fee)}.`, 'good');
-    }
+    windowTick(c);
   }
   c.scoutPoints = Math.min(6, c.scoutPoints + (WINDOW(c.round) ? 1 : 0.34));
   if (c.board.confidence < 8 && c.round >= 8) { c.sacked = true; addNews(c, 'The board has lost confidence. You have been relieved of your duties.', 'bad'); }
 
   summary.pos = pos;
+  const wasOpen = WINDOW(c.round);
   c.round++;
+  if (wasOpen && !WINDOW(c.round)) closeWindow(c);
+  if (DEADLINE(c.round)) addNews(c, 'Deadline day: the transfer window closes after this round.', 'bad');
+  if (c.round === HALF_SEASON) loanReturns(c, HALF_SEASON);
+  if (c.round === 30) { const ex = expiring(c); if (ex.length) addNews(c, `${ex.length} contract${ex.length > 1 ? 's' : ''} expire${ex.length > 1 ? '' : 's'} this summer: ${ex.slice(0, 4).map(p => p.name).join(', ')}${ex.length > 4 ? '…' : ''}. Renew from the player screen.`, 'bad'); }
   if (c.round === LEAGUE_ROUNDS) setupPlayoffs(c);
   if (c.round === PLAYOFF_FINAL) setupFinals(c);
   c.lastMatch = summary.user ? { round: summary.round, season: c.season } : c.lastMatch;
@@ -284,6 +282,9 @@ export function endSeason(c) {
   c.board.confidence = Math.max(0, Math.min(100, c.board.confidence + (met ? 18 : -22) + (summary.promoted ? 10 : 0) - (summary.relegated ? 15 : 0)));
   if (c.board.confidence < 15) { c.sacked = true; addNews(c, 'The board has decided to make a change. You have been sacked.', 'bad'); }
 
+  // Loans end, then unrenewed contracts expire before players age.
+  loanReturns(c, SEASON_OVER);
+  contractExpiries(c);
   // Ageing, retirement, replacements.
   const { retired } = seasonAgeing(c.world, c.season, rng, club.id);
   for (const id of retired) {

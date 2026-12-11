@@ -1,4 +1,4 @@
-// Transfer market: fixed asking prices, no negotiation. AI clubs trade too.
+// Transfer market: asking prices and AI-to-AI trading. User deals are negotiated in negotiation.js.
 import { hashStr } from './rng.js';
 import { overall } from './player.js';
 
@@ -53,7 +53,7 @@ export function aiTransfers(world, userClubId, season, rng, n = 6) {
       if (v < wv) { wv = v; weakest = ps; }
     }
     // Look at listed players, free agents and players at clubs in lower divisions.
-    const cands = Object.values(world.players).filter(p => !p.retired && weakest.includes(p.pos) && p.clubId !== club.id && p.clubId !== userClubId && p.ovr > wv + 1 && p.age <= 31);
+    const cands = Object.values(world.players).filter(p => !p.retired && weakest.includes(p.pos) && !p.loan && p.clubId !== club.id && p.clubId !== userClubId && p.ovr > wv + 1 && p.age <= 31);
     const affordable = cands.filter(p => askingPrice(p, world) <= club.budget * 0.7 && willJoin(p, club, world)).filter(p => !p.clubId || p.listed || world.clubs.find(c => c.id === p.clubId).division > club.division || rng.chance(0.15));
     if (!affordable.length) continue;
     const target = rng.pick(affordable.sort((a, b) => b.ovr - a.ovr).slice(0, 5));

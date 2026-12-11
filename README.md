@@ -43,11 +43,13 @@ src/core/            pure game logic, runs in Node and the browser
   development.js     training, ageing, retirement, academy intake
   finance.js         income and expenditure, investments
   transfers.js       asking prices, potential ranges, AI transfers
+  negotiation.js     fee haggling, personal terms, loans, incoming bids, renewals, expiries
   review.js          Manager Review and outcome probabilities
   career.js          orchestration: rounds, play-offs, season rollover, board, news
   save.js            IndexedDB, then localStorage, then memory; versioned migrate()
 src/ui/              rendering only (app.js, match.js, post.js, icons.js, badge.js)
 test/calibrate.mjs   automated engine and world tests
+test/negotiation.mjs transfer, loan, contract and save-upgrade tests
 ```
 
 ### How the engine works
@@ -93,6 +95,14 @@ Every check in the suite passes. Known weaknesses:
 
 ## Changelog
 
+- **2.2 Contracts, negotiation and loans**
+  - Back-and-forth transfer talks. The selling club has a hidden minimum and limited patience. Counters close part of the gap each round; lowball offers cost extra patience. Once the fee is agreed, you agree wage and contract length with the player.
+  - Loans of any player, including from Premier Division clubs, if he will drop down (ability up to 9 above your best player). Key players cost more and need full wages; others can be shared. Choose until January or for the season.
+  - AI clubs bid for your players during windows, more often for listed players and on deadline day. You can accept, counter or reject. You can also invite bids or loan a player out.
+  - Contracts: renew from the player screen. Unrenewed players leave on a free at season end. Wages change only when a contract is signed.
+  - The board sets a weekly wage budget. Loanees cost only their agreed share.
+  - Deadline days are on matchdays 5 and 23; open talks lapse when the window closes.
+  - Save format v2. v1 saves and exports upgrade automatically.
 - **2.1 Engine and balance**
   - Wing-back (WB) and wide-midfielder (WM) roles. Before this, 4-3-3 and 4-5-1, and 3-5-2 and 5-3-2, rated identically because they used the same roles.
   - AI picks its formation by projected xG balance instead of raw line ratings.

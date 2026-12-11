@@ -7,7 +7,8 @@ import { lineupRatings, available } from '../core/ai.js';
 import { outcomeProbs } from '../core/review.js';
 import { TRAINING, INTENSITY } from '../core/development.js';
 import { INVEST } from '../core/finance.js';
-import { askingPrice, potentialRange, buy, willJoin, fmtMoney, WINDOW, MAX_SQUAD, MIN_SQUAD } from '../core/transfers.js';
+import { askingPrice, potentialRange, willJoin, fmtMoney, WINDOW, MAX_SQUAD, MIN_SQUAD } from '../core/transfers.js';
+import * as N from '../core/negotiation.js';
 import { icon } from './icons.js';
 import { badge } from './badge.js';
 import { esc, surname, roundDate, ratingCls } from './util.js';
@@ -255,21 +256,32 @@ function viewTactics() {
 
 // ---------- transfers ----------
 function viewTransfers() {
-  const c = S.career, cl = club(), tf = S.ui.tf, open = WINDOW(c.round);
-  let rows = [];
+  const c = S.career, cl = club(), tf = S.ui.tf, open = WINDOW(c.round), talks = N.openTalks(c);
+  let rows = [], body = '';
   if (tf.tab === 'market') {
     rows = Object.values(c.world.players).filter(p => !p.retired && !p.academyOf && p.clubId !== cl.id && (p.clubId || c.world.freeAgents.includes(p.id)));
     if (tf.pos !== 'ALL') rows = rows.filter(p => (tf.pos === 'DEF' ? ['CB', 'FB'] : tf.pos === 'MID' ? ['DM', 'CM', 'AM'] : tf.pos === 'ATT' ? ['WG', 'ST'] : [tf.pos]).includes(p.pos));
     rows = rows.filter(p => p.age <= tf.maxAge);
     if (tf.maxPrice) rows = rows.filter(p => askingPrice(p, c.world) <= tf.maxPrice);
   } else if (tf.tab === 'shortlist') rows = c.shortlist.map(P).filter(p => p && p.clubId !== cl.id);
-  else rows = C.squad(c);
-  const sortFn = { ovr: (a, b) => b.ovr - a.ovr, pot: (a, b) => potentialRange(b, c.scouted.includes(b.id))[1] - potentialRange(a, c.scouted.includes(a.id))[1], age: (a, b) => a.age - b.age, price: (a, b) => askingPrice(a, c.world) - askingPrice(b, c.world) }[tf.sort];
-  rows.sort(sortFn);
-  const shown = rows.slice(0, 60);
+  else if (tf.tab === 'squad') rows = C.squad(c);
+  if (tf.tab === 'talks') body = talksList(c);
+  else {
+    const sortFn = { ovr: (a, b) => b.ovr - a.ovr, pot: (a, b) => potentialRange(b, c.scouted.includes(b.id))[1] - potentialRange(a, c.scouted.includes(a.id))[1], age: (a, b) => a.age - b.age, price: (a, b) => askingPrice(a, c.world) - askingPrice(b, c.world) }[tf.tab === 'squad' ? 'ovr' : tf.sort];
+    rows.sort(sortFn);
+    const shown = rows.slice(0, 60);
+    const out = tf.tab === 'squad' ? (cl.loanedOut || []).map(P).filter(Boolean) : [];
+    body = `<div class="list">${shown.map(p => tfRow(p, tf.tab === 'squad')).join('') || `<div class="empty">${tf.tab === 'shortlist' ? 'Star players in the market to track them here.' : 'No players match these filters.'}</div>`}</div>
+    ${rows.length > 60 ? `<p class="note">Showing the top 60 of ${rows.length}. Narrow the filters to see more.</p>` : ''}
+    ${out.length ? `<div class="h2">Out on loan</div><div class="list">${out.map(p => tfRow(p, true)).join('')}</div>` : ''}
+    ${tf.tab === 'squad' ? '<p class="note">Open a player to renew his contract, invite bids or loan him out. Transfer-listed players attract more bids.</p>' : ''}`;
+  }
+  const bill = N.wageBill(c), wb = cl.wageBudget || N.wageBudgetFor(cl, c.world.players), dl = N.DEADLINE(c.round);
+  const winSub = open ? (dl ? 'Deadline day: closes after this round' : c.round <= 4 ? 'Summer, closes after matchday 5' : 'January, closes after matchday 23') : c.round < 19 ? 'Reopens matchday 20' : 'Reopens in the summer';
   return `${header({ title: 'Transfers' })}<main>
-  <div class="grid2"><div class="card"><div class="sm muted">Budget</div><div style="font-size:24px;font-weight:700">${fmtMoney(cl.budget)}</div></div><div class="card"><div class="sm muted">Window</div><div style="font-size:20px;font-weight:700" class="${open ? 'red' : ''}">${open ? 'Open' : 'Closed'}</div><div class="sm muted">${open ? (c.round <= 4 ? `Closes after matchday ${5}` : 'January, closes after matchday 23') : c.round < 19 ? 'Reopens matchday 20' : 'Reopens in the summer'}</div></div></div>
-  <div class="seg" style="margin-top:14px">${[['market', 'Market'], ['shortlist', `Shortlist${c.shortlist.length ? ` (${c.shortlist.length})` : ''}`], ['sell', 'Sell']].map(([k, l]) => `<button class="${tf.tab === k ? 'on' : ''}" data-act="tfTab" data-k="${k}">${l}</button>`).join('')}</div>
+  <div class="trio tf3"><div><b>${fmtMoney(cl.budget)}</b><span>Budget</span></div><div><b class="${bill > wb ? 'red' : ''}">${fmtMoney(bill)}</b><span>Wages / ${fmtMoney(wb)} wk</span></div><div><b class="${open ? 'red' : ''}">${open ? (dl ? 'Deadline' : 'Open') : 'Closed'}</b><span>Window</span></div></div>
+  <p class="note" style="margin-top:6px">${winSub}</p>
+  <div class="seg" style="margin-top:10px">${[['market', 'Market'], ['shortlist', `Shortlist${c.shortlist.length ? ` (${c.shortlist.length})` : ''}`], ['talks', `Talks${talks.length ? ` (${talks.length})` : ''}`], ['squad', 'Squad']].map(([k, l]) => `<button class="${tf.tab === k ? 'on' : ''}" data-act="tfTab" data-k="${k}">${l}</button>`).join('')}</div>
   ${tf.tab === 'market' ? `<div class="chips" style="margin-top:12px">${['ALL', 'GK', 'DEF', 'MID', 'ATT'].map(p => `<button class="chip ${tf.pos === p ? 'on' : ''}" data-act="tfPos" data-p="${p}">${p === 'ALL' ? 'All' : p}</button>`).join('')}</div>
   <div class="row" style="gap:8px;margin-top:4px">
     <label class="field" style="margin:0;flex:1"><span>Sort</span><select data-change="tfSort">${[['ovr', 'Ability'], ['pot', 'Potential'], ['age', 'Age'], ['price', 'Price']].map(([k, l]) => `<option value="${k}" ${tf.sort === k ? 'selected' : ''}>${l}</option>`).join('')}</select></label>
@@ -277,17 +289,60 @@ function viewTransfers() {
     <label class="field" style="margin:0;flex:1"><span>Max price</span><select data-change="tfPrice">${[0, 5e5, 2e6, 5e6, 15e6].map(a => `<option value="${a}" ${tf.maxPrice === a ? 'selected' : ''}>${a ? fmtMoney(a) : 'Any'}</option>`).join('')}</select></label>
   </div>
   <p class="note">Scouting reports available: <b>${Math.floor(c.scoutPoints)}</b>. Scouting reveals a player's exact potential.</p>` : '<div style="height:12px"></div>'}
-  <div class="list">${shown.map(p => tfRow(p, tf.tab === 'sell')).join('') || `<div class="empty">${tf.tab === 'shortlist' ? 'Star players in the market to track them here.' : 'No players match these filters.'}</div>`}</div>
-  ${rows.length > 60 ? `<p class="note">Showing the top 60 of ${rows.length}. Narrow the filters to see more.</p>` : ''}
+  ${body}
   </main>`;
+}
+const KIND = { buy: 'Signing', loan: 'Loan in', sell: 'Bid received', loanOut: 'Loan out', renew: 'Contract' };
+function talksList(c) {
+  const open = N.openTalks(c).sort((a, b) => (b.incoming ? 1 : 0) - (a.incoming ? 1 : 0));
+  const past = (c.talks || []).filter(t => t.status !== 'open').slice(-12).reverse();
+  const row = t => { const p = P(t.pid); if (!p) return ''; const other = t.other && C.clubById(c, t.other);
+    const st = t.status === 'open' ? (t.stage === 'terms' ? 'Agreeing terms' : t.incoming ? 'Your move' : 'Awaiting your offer') : { done: 'Completed', failed: 'Ended', expired: 'Expired' }[t.status];
+    const amt = t.stage === 'terms' ? `${fmtMoney(t.ask)}/wk` : fmtMoney(t.ask ?? 0);
+    return `<button class="li" data-act="talk" data-id="${t.id}">${posTag(p)}<div class="grow"><div class="t">${esc(p.name)} <span class="tag ${t.incoming && t.status === 'open' ? 'xi' : ''}">${KIND[t.kind]}</span></div><div class="s">${other && t.kind !== 'renew' ? esc(other.name) + ' · ' : ''}${st}</div></div><div class="sm ${t.status === 'open' ? 'red' : 'muted'}" style="font-weight:700">${t.status === 'open' ? amt : ''}</div></button>`; };
+  return `<div class="list">${open.map(row).join('') || '<div class="empty">No talks in progress. Open a player to make an offer, ask about a loan or renew a contract.</div>'}</div>
+  ${past.length ? `<div class="h2">Recent</div><div class="list">${past.map(row).join('')}</div>` : ''}`;
 }
 function tfRow(p, own) {
   const c = S.career, sc = c.scouted.includes(p.id), [lo, hi] = potentialRange(p, sc);
   const from = p.clubId ? C.clubById(c, p.clubId) : null;
-  const price = own ? p.value : askingPrice(p, c.world);
-  return `<button class="li" data-act="player" data-id="${p.id}">${posTag(p)}<div class="grow"><div class="t">${esc(p.name)}${c.shortlist.includes(p.id) ? ` <span class="red">${icon('starFill', 'sm').replace('class="ic', 'style="width:14px;height:14px;vertical-align:-2px" class="ic')}</span>` : ''}</div>
-  <div class="s">${p.age} yrs · Pot ${lo === hi ? lo : `${lo}–${hi}`} · ${own ? (p.listed ? 'Listed' : 'Not listed') : from ? esc(from.name) : 'Free agent'} · ${fmtMoney(p.wage)}/wk</div></div>
+  const price = own ? p.value : askingPrice(p, c.world), talk = N.talkFor(c, p.id);
+  const ownNote = p.loan ? (p.loan.from === c.userClubId ? `On loan at ${esc(from?.name || '')}` : `On loan from ${esc(C.clubById(c, p.loan.from)?.name || '')}`) : `Contract S${p.contract}${p.contract <= c.season ? ' · expiring' : ''}${p.listed ? ' · Listed' : ''}`;
+  return `<button class="li" data-act="player" data-id="${p.id}">${posTag(p)}<div class="grow"><div class="t">${esc(p.name)}${c.shortlist.includes(p.id) ? ` <span class="red">${icon('starFill', 'sm').replace('class="ic', 'style="width:14px;height:14px;vertical-align:-2px" class="ic')}</span>` : ''}${talk ? ' <span class="tag xi">TALKS</span>' : ''}${p.loan && !own ? ' <span class="tag">LOAN</span>' : ''}</div>
+  <div class="s">${p.age} yrs · Pot ${lo === hi ? lo : `${lo}–${hi}`} · ${own ? ownNote : from ? esc(from.name) : 'Free agent'} · ${fmtMoney(p.wage)}/wk</div></div>
   <div style="text-align:right;flex:none"><div class="ovr num" style="width:auto">${p.ovr}</div><div class="sm ${own ? 'muted' : 'red'}" style="font-weight:600">${fmtMoney(price)}</div></div></button>`;
+}
+
+// ---------- negotiation sheet ----------
+function sheetTalk(t) {
+  const c = S.career; if (!t) return '';
+  const p = P(t.pid), other = t.other && C.clubById(c, t.other), cl = club(), open = t.status === 'open';
+  const who = { them: other?.name || 'Club', player: p.name.split(' ')[0], you: 'You', note: '' };
+  const log = t.log.map(m => `<div class="msg ${m.who}">${m.who !== 'note' ? `<b>${esc(who[m.who])}</b>` : ''}${esc(m.text)}</div>`).join('');
+  const dots = `<span class="patience" aria-label="Patience ${Math.max(0, t.patience)}">${[0, 1, 2, 3, 4].slice(0, Math.max(3, t.patience)).map(i => `<i class="${i < t.patience ? 'on' : ''}"></i>`).join('')}</span>`;
+  let form = '', title = KIND[t.kind];
+  if (open) {
+    const shareSel = (id, v) => `<label class="field" style="margin:0;flex:1"><span>Wage share</span><select id="${id}">${Array.from({ length: 21 }, (_, i) => i * 5).map(x => `<option value="${x / 100}" ${Math.round(v * 100) === x ? 'selected' : ''}>${x}%</option>`).join('')}</select></label>`;
+    const feeIn = (lbl, v) => `<label class="field" style="margin:0;flex:1"><span>${lbl} (£k)</span><input id="nfee" type="number" inputmode="numeric" min="0" step="10" value="${Math.round(v / 1e3)}"></label>`;
+    if (t.stage === 'terms') {
+      title = t.kind === 'renew' ? 'New contract' : 'Personal terms';
+      form = `<div class="row" style="gap:8px"><label class="field" style="margin:0;flex:1"><span>Wage (£/wk)</span><input id="nwage" type="number" inputmode="numeric" min="0" step="100" value="${t.ask}"></label>
+        <label class="field" style="margin:0;flex:1"><span>Years</span><select id="nyears">${[1, 2, 3, 4, 5].map(y => `<option ${y === t.years ? 'selected' : ''}>${y}</option>`).join('')}</select></label></div>
+        <p class="note">Wage bill ${fmtMoney(N.wageBill(c))} of ${fmtMoney(cl.wageBudget)}/wk. Contract length away from his preference (${t.years} yr${t.years > 1 ? "s" : ""}) makes an offer worth less to him.${t.fee ? ` Agreed fee: ${fmtMoney(t.fee)}.` : ''}</p>`;
+    } else if (t.kind === 'loan' || t.kind === 'loanOut') {
+      form = `<div class="row" style="gap:8px">${feeIn('Loan fee', t.ask)}${shareSel('nshare', t.share)}</div>
+        <p class="note">${p.name} earns ${fmtMoney(p.wage)}/wk. ${t.kind === 'loan' ? 'You pay the share; his club pays the rest.' : `${esc(other.name)} pay the share; you pay the rest.`} ${t.until === N.HALF_SEASON ? 'Until January.' : 'Until the end of the season.'}</p>`;
+    } else form = `${feeIn(t.kind === 'sell' ? 'Your asking price' : 'Your offer', t.ask)}<p class="note">${t.kind === 'sell' ? `Market value ${fmtMoney(p.value)}.` : `Budget ${fmtMoney(cl.budget)}. Market value ${fmtMoney(p.value)}.`}</p>`;
+  }
+  const current = t.stage === 'terms' ? `${fmtMoney(t.ask)}/wk · ${t.years} yr${t.years > 1 ? "s" : ""}` : (t.kind === 'loan' || t.kind === 'loanOut') ? `${fmtMoney(t.ask)} · ${Math.round(t.share * 100)}% wages` : fmtMoney(t.ask);
+  return `<h3><span>${title}: ${esc(p.name)}</span><span class="ovr num" style="font-size:26px;width:auto">${p.ovr}</span></h3>
+  <div class="row" style="margin:-8px 0 10px;flex-wrap:wrap">${posTag(p)}<span class="muted">Age ${p.age} · ${fmtMoney(p.wage)}/wk now${other && t.kind !== 'renew' ? ' · ' + esc(other.name) : ''}</span></div>
+  <div class="chat">${log}</div>
+  ${open ? `<div class="row" style="justify-content:space-between;margin:12px 0 4px"><div><div class="sm muted">${t.incoming && t.stage !== 'terms' ? 'Their offer' : 'They want'}</div><div style="font-size:20px;font-weight:700">${current}</div></div><div style="text-align:right"><div class="sm muted">Patience</div>${dots}</div></div>
+  ${form}
+  <button class="btn" style="margin-top:14px" data-act="talkAccept" data-id="${t.id}">${t.incoming && t.stage !== 'terms' ? 'Accept offer' : 'Accept their terms'}</button>
+  <div class="grid2" style="margin-top:10px"><button class="btn ghost" data-act="talkSubmit" data-id="${t.id}">${t.incoming && t.stage !== 'terms' ? 'Counter' : 'Submit offer'}</button><button class="btn ghost" data-act="talkWalk" data-id="${t.id}">${t.incoming && t.stage !== 'terms' ? 'Reject' : 'Walk away'}</button></div>`
+  : `<p class="note">${{ done: 'Deal completed.', failed: 'These talks have ended.', expired: 'The window closed before a deal was done.' }[t.status]}</p>`}`;
 }
 
 // ---------- league ----------
@@ -333,6 +388,8 @@ function sheetHtml() {
   const s = S.sheet, c = S.career;
   switch (s.type) {
     case 'player': return sheetPlayer(P(s.id));
+    case 'talk': return sheetTalk((S.career.talks || []).find(t => t.id === s.id));
+    case 'loanDur': return `<h3>${s.out ? 'Loan out' : 'Loan'}: ${esc(P(s.id).name)}</h3><p class="note" style="margin-top:0">How long for?</p><div class="list"><button class="opt" data-act="${s.out ? 'loanOut' : 'loanIn'}" data-id="${s.id}" data-dur="half" ${S.career.round >= N.HALF_SEASON ? 'disabled' : ''}><span class="grow">Until January</span></button><button class="opt" data-act="${s.out ? 'loanOut' : 'loanIn'}" data-id="${s.id}" data-dur="season"><span class="grow">${S.career.round >= N.HALF_SEASON ? 'Rest of the season' : 'Whole season'}</span></button></div>`;
     case 'slot': return sheetSlot(+s.i);
     case 'opt': {
       const desc = {
@@ -381,20 +438,31 @@ function sheetPlayer(p) {
   const from = p.clubId ? C.clubById(c, p.clubId) : null;
   const price = askingPrice(p, c.world), open = WINDOW(c.round);
   let actions = '';
-  if (mine) {
+  const talk = N.talkFor(c, p.id), talkBtn = talk ? `<button class="btn" style="margin-top:14px" data-act="talk" data-id="${talk.id}">Continue talks (${KIND[talk.kind].toLowerCase()})</button>` : '';
+  if (mine && p.loan) {
+    actions = `<p class="note">On loan from ${esc(C.clubById(c, p.loan.from)?.name || '')} until ${p.loan.until === N.HALF_SEASON ? 'January' : 'the end of the season'}. You pay ${Math.round(p.loan.share * 100)}% of his wage.</p>
+      <div class="grid2" style="margin-top:14px">${st.k !== 'xi' ? `<button class="btn ghost" data-act="toXI" data-id="${p.id}" ${available(p) ? '' : 'disabled'}>Start</button>` : `<button class="btn ghost" data-act="toBench" data-id="${p.id}">Bench</button>`}
+      ${st.k !== 'sub' ? `<button class="btn ghost" data-act="toSubs" data-id="${p.id}" ${available(p) ? '' : 'disabled'}>Substitute</button>` : `<button class="btn ghost" data-act="toRes" data-id="${p.id}">Drop</button>`}</div>`;
+  } else if (p.loan && p.loan.from === c.userClubId) {
+    actions = `<p class="note">Your player, on loan at ${esc(from?.name || '')} until ${p.loan.until === N.HALF_SEASON ? 'January' : 'the end of the season'}. They pay ${Math.round(p.loan.share * 100)}% of his wage.</p>`;
+  } else if (mine) {
     actions = `<div class="grid2" style="margin-top:14px">
       ${st.k !== 'xi' ? `<button class="btn ghost" data-act="toXI" data-id="${p.id}" ${available(p) ? '' : 'disabled'}>Start</button>` : `<button class="btn ghost" data-act="toBench" data-id="${p.id}">Bench</button>`}
       ${st.k !== 'sub' ? `<button class="btn ghost" data-act="toSubs" data-id="${p.id}" ${available(p) ? '' : 'disabled'}>Substitute</button>` : `<button class="btn ghost" data-act="toRes" data-id="${p.id}">Drop</button>`}
       <button class="btn ghost" data-act="captain" data-id="${p.id}" ${st.k === 'xi' && c.lineup.captain !== p.id ? '' : 'disabled'}>${c.lineup.captain === p.id ? 'Captain' : 'Make captain'}</button>
-      <button class="btn ghost" data-act="list" data-id="${p.id}">${p.listed ? 'Unlist' : 'Transfer list'}</button></div>
-      <button class="btn ghost" style="margin-top:10px" data-act="sell" data-id="${p.id}" ${open && cl.squad.length > MIN_SQUAD ? '' : 'disabled'}>Sell now for ${fmtMoney(Math.round(p.value * 0.85 / 1e4) * 1e4)}</button>
-      ${!open ? '<p class="note">Instant sales only while the transfer window is open. Listed players attract bids during windows.</p>' : ''}`;
+      <button class="btn ghost" data-act="list" data-id="${p.id}">${p.listed ? 'Unlist' : 'Transfer list'}</button>
+      <button class="btn ghost" data-act="renew" data-id="${p.id}" ${talk || p.contract > c.season + 2 ? 'disabled' : ''}>Renew contract</button>
+      <button class="btn ghost" data-act="sheet" data-s="loanDur" data-id="${p.id}" data-out="1" ${talk || !open || cl.squad.length <= MIN_SQUAD ? 'disabled' : ''}>Loan out</button></div>
+      <button class="btn ghost" style="margin-top:10px" data-act="inviteBids" data-id="${p.id}" ${talk || !open || cl.squad.length <= MIN_SQUAD ? 'disabled' : ''}>Invite bids</button>
+      ${talkBtn}
+      <p class="note">${p.contract <= c.season ? `<span class="red">Contract expires this summer: he leaves on a free unless renewed.</span> ` : ''}${!open ? 'Bids and loans happen while the transfer window is open.' : ''}</p>`;
   } else if (acad) {
     actions = `<button class="btn" style="margin-top:14px" data-act="promote" data-id="${p.id}" ${cl.squad.length < MAX_SQUAD ? '' : 'disabled'}>Promote to first team</button>`;
   } else {
+    const can = open && !talk && cl.squad.length < MAX_SQUAD;
     actions = `<div class="grid2" style="margin-top:14px"><button class="btn ghost" data-act="shortlist" data-id="${p.id}">${c.shortlist.includes(p.id) ? 'Remove from shortlist' : 'Shortlist'}</button><button class="btn ghost" data-act="scout" data-id="${p.id}" ${sc || c.scoutPoints < 1 ? 'disabled' : ''}>${sc ? 'Scouted' : 'Scout'}</button></div>
-      <button class="btn" style="margin-top:10px" data-act="buy" data-id="${p.id}" ${open && cl.budget >= price && cl.squad.length < MAX_SQUAD && willJoin(p, cl, c.world) ? '' : 'disabled'}>Buy for ${fmtMoney(price)}</button>
-      <p class="note">${!willJoin(p, cl, c.world) ? `${esc(p.name.split(' ')[0])} is not interested in joining a club at your level.` : !open ? 'The transfer window is closed.' : cl.budget < price ? 'Not enough budget.' : cl.squad.length >= MAX_SQUAD ? 'Squad is full (32).' : 'No negotiation: the asking price is final.'}</p>`;
+      ${talkBtn || `<div class="grid2" style="margin-top:10px"><button class="btn" data-act="offerBuy" data-id="${p.id}" ${can && !p.loan && willJoin(p, cl, c.world) ? '' : 'disabled'}>${p.clubId ? 'Make offer' : 'Offer contract'}</button><button class="btn dark" data-act="sheet" data-s="loanDur" data-id="${p.id}" ${can && p.clubId && !p.loan ? '' : 'disabled'}>Ask to loan</button></div>`}
+      <p class="note">${p.loan ? 'Currently on loan elsewhere.' : !willJoin(p, cl, c.world) ? `${esc(p.name.split(' ')[0])} is not interested in a permanent move to a club at your level, but may consider a loan.` : !open ? 'The transfer window is closed.' : cl.squad.length >= MAX_SQUAD ? 'Squad is full (32).' : p.clubId ? `Asking price around ${fmtMoney(price)}. Clubs negotiate: offer less and see how they respond.` : 'Free agent: agree personal terms only.'}</p>`;
   }
   return `<h3><span>${esc(p.name)}</span><span class="ovr num" style="font-size:30px;width:auto">${p.ovr}</span></h3>
   <div class="row" style="margin:-8px 0 14px;flex-wrap:wrap">${posTag(p)}<span class="muted">${POS_LABEL[p.pos]} · Age ${p.age} · ${from ? esc(from.name) : acad ? 'Academy' : 'Free agent'}</span></div>
@@ -460,21 +528,22 @@ const A = {
   toRes: d => { const c = S.career; c.lineup.subs = c.lineup.subs.filter(id => id !== d.id); S.sheet = null; autosave(); },
   captain: d => { S.career.lineup.captain = d.id; autosave(); },
   list: d => { const p = P(d.id); p.listed = !p.listed; toast(p.listed ? 'Transfer listed: clubs may bid during windows' : 'Removed from transfer list'); autosave(); },
-  sell: d => {
-    const c = S.career, p = P(d.id), cl = club();
-    if (!WINDOW(c.round) || cl.squad.length <= MIN_SQUAD || p.clubId !== cl.id) return;
-    const buyers = c.world.clubs.filter(x => x.id !== cl.id && x.squad.length < 30).sort((a, b) => b.budget - a.budget);
-    const b = buyers[0], fee = Math.round(p.value * 0.85 / 1e4) * 1e4;
-    cl.squad = cl.squad.filter(id => id !== p.id); b.squad.push(p.id); p.clubId = b.id; p.listed = false; b.balance -= fee; b.budget = Math.max(0, b.budget - fee); cl.balance += fee; cl.budget += fee;
-    c.lineup.xi = c.lineup.xi.map(id => (id === p.id ? null : id)); c.lineup.subs = c.lineup.subs.filter(id => id !== p.id); C.ensureLineup(c);
-    C.addNews(c, `${p.name} sold to ${b.name} for ${fmtMoney(fee)}.`, 'good'); S.sheet = null; toast(`Sold to ${b.name}`); autosave();
-  },
-  buy: d => {
-    const c = S.career, p = P(d.id), cl = club(), price = askingPrice(p, c.world);
-    if (!WINDOW(c.round) || p.clubId === cl.id || !willJoin(p, cl, c.world)) return;
-    const from = p.clubId ? C.clubById(c, p.clubId).name : 'free agency';
-    if (buy(c.world, cl, p, price)) { p.wage = Math.max(p.wage, Math.round(p.wage * 1.1 / 100) * 100); c.shortlist = c.shortlist.filter(x => x !== p.id); C.addNews(c, `${p.name} signs from ${from} for ${fmtMoney(price)}.`, 'good'); S.sheet = null; toast(`${p.name} signed`); autosave(); }
-    else toast('Transfer failed');
+  offerBuy: d => talkOpen(N.openBuy(S.career, d.id)),
+  loanIn: d => talkOpen(N.openLoan(S.career, d.id, d.dur)),
+  loanOut: d => talkOpen(N.openLoanOut(S.career, d.id, d.dur)),
+  renew: d => talkOpen(N.openRenew(S.career, d.id)),
+  inviteBids: d => talkOpen(N.inviteBids(S.career, d.id)),
+  talk: d => { S.sheet = { type: 'talk', id: d.id }; },
+  talkAccept: d => talkAct(d.id, 'accept'),
+  talkWalk: d => talkAct(d.id, 'walk'),
+  talkSubmit: d => {
+    const g = id => document.getElementById(id), o = {};
+    if (g('nfee')) o.fee = Math.max(0, +g('nfee').value || 0) * 1e3;
+    if (g('nwage')) o.wage = Math.max(0, +g('nwage').value || 0);
+    if (g('nyears')) o.years = +g('nyears').value;
+    if (g('nshare')) o.share = +g('nshare').value;
+    if (!g('nyears')) { const t = S.career.talks.find(x => x.id === d.id); o.years = t?.years; }
+    talkAct(d.id, 'offer', o);
   },
   shortlist: d => { const c = S.career; c.shortlist = c.shortlist.includes(d.id) ? c.shortlist.filter(x => x !== d.id) : [...c.shortlist, d.id]; autosave(); },
   scout: d => { const c = S.career; if (c.scoutPoints < 1 || c.scouted.includes(d.id)) return; c.scoutPoints -= 1; c.scouted.push(d.id); toast(`Scout report: potential ${P(d.id).potential}`); autosave(); },
@@ -528,6 +597,18 @@ const A = {
   doDelete: async d => { await Save.deleteSlot(+d.slot); S.sheet = null; await refreshSlots(); },
   toStart: async () => { await autosave(); S.career = null; S.view = 'start'; S.sheet = null; await refreshSlots(); },
 };
+function talkOpen(r) {
+  if (r.reason) { toast(r.reason); return; }
+  S.sheet = { type: 'talk', id: r.talk.id }; autosave();
+}
+function talkAct(id, action, offer) {
+  const c = S.career, t = c.talks.find(x => x.id === id);
+  const years = action === 'accept' && t?.stage === 'terms' ? { years: t.years } : {};
+  const r = N.respond(c, id, action, { ...years, ...offer });
+  if (r.message) toast(r.message);
+  if (r.done || action === 'walk') C.ensureLineup(c);
+  autosave();
+}
 const randSeed = () => Math.random().toString(36).slice(2, 8).toUpperCase();
 async function refreshSlots() { S.slotsMeta = await Save.listSlots(); }
 

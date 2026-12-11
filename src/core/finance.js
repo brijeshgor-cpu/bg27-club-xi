@@ -1,7 +1,13 @@
 // Club finances: simple income and expenditure.
 export const TICKET = [38, 29, 23, 19], SPONSOR = [110000, 58000, 42000, 39000], PRIZE_TOP = [15e6, 2e6, 7e5, 3e5];
 
-export function weeklyWages(club, players) { return club.squad.reduce((t, id) => t + (players[id]?.wage || 0), 0); }
+/** Weekly wage bill. Loanees cost their agreed share; players out on loan cost the remainder. */
+export function weeklyWages(club, players) {
+  let t = 0;
+  for (const id of club.squad) { const p = players[id]; if (p) t += p.wage * (p.loan ? p.loan.share : 1); }
+  for (const id of club.loanedOut || []) { const p = players[id]; if (p?.loan) t += p.wage * (1 - p.loan.share); }
+  return Math.round(t);
+}
 
 /** Per-round finances. Returns a ledger entry. */
 export function roundFinance(club, players, homeGame, posRatio, rng) {

@@ -13,7 +13,7 @@ export const TRAINING = {
 export const INTENSITY = { Low: { grow: 0.5, tire: 0, injury: 0.5 }, Medium: { grow: 1, tire: 2, injury: 1 }, High: { grow: 1.6, tire: 4.5, injury: 1.8 } };
 
 const ageGrowth = a => (a <= 20 ? 1.5 : a <= 23 ? 1.15 : a <= 27 ? 0.6 : a <= 30 ? 0.25 : 0.05);
-export const refresh = p => { p.ovr = overall(p); p.value = marketValue(p); p.wage = Math.max(p.wage || 0, weeklyWage(p)); };
+export const refresh = p => { p.ovr = overall(p); p.value = marketValue(p); p.wage ||= weeklyWage(p); }; // wages change only when a contract is signed
 
 /** Apply one round of training to the user's squad. Returns notable changes. */
 export function trainRound(players, training, facilities, minutesById, rng) {
@@ -55,7 +55,7 @@ export function seasonAgeing(world, season, rng, userClubId) {
     if (p.age >= 33 && rng.chance(0.25 + (p.age - 33) * 0.22) || p.age >= 38) { p.retired = true; retired.push(p.id); }
     p.apps = 0; p.goals = 0; p.assists = 0; p.ratingSum = 0; p.ratingN = 0; p.yellows = 0;
     p.fitness = 100; p.injury = 0; p.suspended = 0; p.form = 6.6;
-    if (!p.retired && p.contract <= season) { p.contract = season + rng.int(1, 3); p.wage = weeklyWage(p); } // simple renewal at current level
+    if (!p.retired && p.contract <= season && p.clubId !== userClubId) { p.contract = season + rng.int(1, 3); p.wage = weeklyWage(p); } // AI clubs and free agents renew automatically
   }
   return { retired };
 }

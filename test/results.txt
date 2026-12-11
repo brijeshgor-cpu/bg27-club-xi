@@ -1,5 +1,5 @@
 # 1. Calibration (100,000 matches, AI tactics, all divisions)
-time 131.559s | goals/match 2.80 | xG/match 2.79 | home 43.6% draw 24.1% away 32.2% | 0-0 8.0% | shots/team 10.8 | on target 39.4% | yellows 3.13 reds 0.096 injuries 0.18
+time 133.265s | goals/match 2.80 | xG/match 2.79 | home 43.6% draw 24.1% away 32.2% | 0-0 8.0% | shots/team 10.8 | on target 39.4% | yellows 3.13 reds 0.096 injuries 0.18
 PASS  Average goals 2.5–3.0
 PASS  Home wins 42–48%
 PASS  Draws 22–28%
@@ -78,19 +78,19 @@ PASS  Same seed and decisions replay the identical match
 
 # 7. League rules, finances and world balance over 10 seasons
   S1: players 1951 avg age 26.2 | avg OVR 70.1 / 62.1 / 56.3 / 51.7 | avg balance £m 16.7 / 13.8 / 7.2 / 4.8 | clubs in debt 0
-  S2: players 1948 avg age 26.7 | avg OVR 69.5 / 62.4 / 56.8 / 52.0 | avg balance £m 16.7 / 16.7 / 7.5 / 6.2 | clubs in debt 1
-  S3: players 1955 avg age 27.2 | avg OVR 69.4 / 62.6 / 56.3 / 52.5 | avg balance £m 18.1 / 17.8 / 7.5 / 6.6 | clubs in debt 5
-  S4: players 1956 avg age 27.6 | avg OVR 69.8 / 62.4 / 56.4 / 52.4 | avg balance £m 20.1 / 17.1 / 8.3 / 6.1 | clubs in debt 6
-  S5: players 1943 avg age 27.8 | avg OVR 69.4 / 61.6 / 56.2 / 52.8 | avg balance £m 20.9 / 18.7 / 5.5 / 7.7 | clubs in debt 6
-  S6: players 1944 avg age 27.7 | avg OVR 68.5 / 61.2 / 56.7 / 52.0 | avg balance £m 23.4 / 16.8 / 10.1 / 4.7 | clubs in debt 8
-  S7: players 1946 avg age 27.6 | avg OVR 68.6 / 61.6 / 55.1 / 52.4 | avg balance £m 30.5 / 14.7 / 7.7 / 5.1 | clubs in debt 6
-  S8: players 1937 avg age 27.4 | avg OVR 68.6 / 61.7 / 54.9 / 52.1 | avg balance £m 30.8 / 21.7 / 4.9 / 3.7 | clubs in debt 6
-  S9: players 1927 avg age 27.0 | avg OVR 68.8 / 61.0 / 55.2 / 52.0 | avg balance £m 36.3 / 19.0 / 6.2 / 2.3 | clubs in debt 12
-  S10: players 1942 avg age 26.7 | avg OVR 68.8 / 61.0 / 54.9 / 51.7 | avg balance £m 37.8 / 17.8 / 7.9 / 2.2 | clubs in debt 9
+  S2: players 1952 avg age 26.7 | avg OVR 69.9 / 62.5 / 56.5 / 52.0 | avg balance £m 20.5 / 16.0 / 7.2 / 5.8 | clubs in debt 2
+  S3: players 1961 avg age 27.3 | avg OVR 69.3 / 62.3 / 56.9 / 52.2 | avg balance £m 24.8 / 17.8 / 7.6 / 6.1 | clubs in debt 2
+  S4: players 1948 avg age 27.6 | avg OVR 69.7 / 61.9 / 56.7 / 52.6 | avg balance £m 27.2 / 20.2 / 8.5 / 6.9 | clubs in debt 3
+  S5: players 1938 avg age 27.9 | avg OVR 69.2 / 62.0 / 56.5 / 52.7 | avg balance £m 31.1 / 21.9 / 8.4 / 6.2 | clubs in debt 2
+  S6: players 1925 avg age 27.9 | avg OVR 69.3 / 61.5 / 56.2 / 52.6 | avg balance £m 36.6 / 19.6 / 8.5 / 6.8 | clubs in debt 4
+  S7: players 1927 avg age 27.7 | avg OVR 68.5 / 61.6 / 56.0 / 52.3 | avg balance £m 38.4 / 22.6 / 8.5 / 6.4 | clubs in debt 3
+  S8: players 1932 avg age 27.4 | avg OVR 68.1 / 61.4 / 55.9 / 52.1 | avg balance £m 44.0 / 20.6 / 10.1 / 6.4 | clubs in debt 9
+  S9: players 1933 avg age 27.1 | avg OVR 67.9 / 61.7 / 55.2 / 52.1 | avg balance £m 45.4 / 28.1 / 4.5 / 8.5 | clubs in debt 8
+  S10: players 1926 avg age 26.8 | avg OVR 68.2 / 61.1 / 55.9 / 51.6 | avg balance £m 48.4 / 29.0 / 7.8 / 7.1 | clubs in debt 4
 PASS  Player population stays stable (retirements balanced by intake)
 PASS  Division hierarchy is preserved after 10 seasons
-PASS  Club finances stay broadly sustainable (9 of 80 clubs in debt)
+PASS  Club finances stay broadly sustainable (4 of 80 clubs in debt)
 PASS  Every club plays 38 matches; tables add up; 3 up / 3 down at every boundary; 20 clubs per division
-  (10 seasons simulated in 25.6s)
+  (10 seasons simulated in 25.7s)
 
 All checks passed

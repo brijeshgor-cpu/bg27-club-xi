@@ -1,5 +1,6 @@
 // Versioned saves: IndexedDB, falling back to localStorage, then memory.
 import { SAVE_VERSION } from './career.js';
+import { upgradeV2 } from './negotiation.js';
 
 const DB = 'bg27-club-xi', LEGACY_DB = 'bg27-gaffer', STORE = 'saves', SLOTS = [1, 2, 3];
 let dbp = null, mode = 'idb';
@@ -79,7 +80,7 @@ async function del(key) {
 export function migrate(data) {
   if (!data || typeof data !== 'object' || !data.world) throw new Error('Not a BG27 Club XI save');
   if (data.version > SAVE_VERSION) throw new Error('Save is from a newer version of the game');
-  // v1 is current. Future: if (data.version === 1) { ...; data.version = 2; }
+  if (!data.version || data.version < 2) upgradeV2(data); // v1 → v2: negotiations, loans, wage budget
   return data;
 }
 
