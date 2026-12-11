@@ -10,7 +10,7 @@ import { indexEvents, momentumBars, momentumSummary, markers, laneShares, moment
 import { RNG } from '../core/rng.js';
 import { livePlayers, insights, pauseReason, pauseWorthy } from '../core/assistant.js';
 import { setPref } from '../core/save.js';
-import { shotMapBlock, zonesHtml, phasesHtml } from './analysis.js';
+import { shotMapBlock, zonesHtml, phasesHtml, networkBlock } from './analysis.js';
 import { icon } from './icons.js';
 import { badge } from './badge.js';
 import { esc, ratingCls } from './util.js';
@@ -220,7 +220,7 @@ function updateDom(m) {
     const routes = document.getElementById('mroutes');
     if (routes) routes.innerHTML = zonesHtml(m.revealed, [0, 1].map(sd => laneShares(m.revealed, sd, 0, now)), m.u, m.names);
     const shots = document.getElementById('mshots');
-    if (shots) shots.innerHTML = shotMapBlock(m.revealed, m.u, m.names, m.shotSel);
+    if (shots) shots.innerHTML = shotMapBlock(m.revealed, m.u, m.names, m.shotSel, m.shotMode || 'dots');
     const ph = document.getElementById('mphases');
     if (ph) ph.innerHTML = phasesHtml(m.revealed, seenLog(m), m.u, m.cfg[m.u === 0 ? 'home' : 'away'].tactics, now, m.names, { live: true });
     const f = document.getElementById('mfeed');
@@ -276,7 +276,8 @@ function playersHtml(m) {
   };
   return `<div class="list">${on.map(row).join('')}</div>${off.length ? `<div class="h3">Off the pitch</div><div class="list">${off.map(row).join('')}</div>` : ''}
   ${bench.length ? `<div class="h3">Bench</div><div class="list">${bench.map(b => { const pi = m.pinfo.get(b.id); return `<div class="li"><span class="pos ${b.pos}">${b.pos}</span><div class="grow"><div class="t">${esc(b.name)}</div><div class="s">Fitness ${Math.round(pi?.fitness ?? 0)}</div></div><span class="ovr num">${pi?.ovr ?? ''}</span></div>`; }).join('')}</div>` : ''}
-  <p class="note">Live ratings update from what has happened so far. The final rating can differ slightly.</p>`;
+  <p class="note">Live ratings update from what has happened so far. The final rating can differ slightly.</p>
+  <div class="h3">Chance creation</div>${networkBlock(m.revealed, all, side, m.st.sides[side].tactics.formation, m.names, m.u, m.netSel)}`;
 }
 
 /** Cumulative xG for both sides, with goals marked. */

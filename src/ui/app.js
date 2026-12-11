@@ -17,6 +17,7 @@ import { icon } from './icons.js';
 import { badge } from './badge.js';
 import { esc, surname, roundDate, ratingCls } from './util.js';
 import { startMatch, renderMatch, matchAction, playerSheet } from './match.js';
+import { seasonBlock } from './analysis.js';
 import { renderPost } from './post.js';
 
 export const S = { career: null, slot: 1, view: 'start', sheet: null, match: null, post: null, prefs: { theme: 'auto', speed: 'interactive', smartPause: 'key' }, ui: { squadTab: 'all', tf: { tab: 'market', pos: 'ALL', sort: 'ovr', maxAge: 40, maxPrice: 0 }, lg: { tab: 'table', div: null, round: null } }, newc: null, busy: false };
@@ -433,6 +434,7 @@ function viewTactics() {
   <div class="h2">Assessment</div>
   <div class="card stack">${A.pros.map(t => `<div class="row" style="align-items:flex-start"><span style="color:var(--ink)">${icon('check')}</span><span>${esc(t)}</span></div>`).join('')}${A.cons.map(t => `<div class="row" style="align-items:flex-start"><span class="red">${icon('x')}</span><span>${esc(t)}</span></div>`).join('') || ''}${!A.pros.length && !A.cons.length ? '<div class="muted">A balanced, low-risk approach with no glaring weaknesses or edges.</div>' : ''}</div>
   ${fx ? `<div class="h2">Matchup</div>${proj}<div class="h2">Scouting report</div>${scout}` : ''}
+  <div class="h2">Season shot book</div>${seasonBlock(c, S.ui.shotMode || 'heat', S.ui.shotSel, id => c.world.players[id]?.name)}
   </div></div></main>`;
 }
 
@@ -699,7 +701,10 @@ const A = {
   go: d => { S.view = d.v; S.sheet = null; },
   menu: () => { S.sheet = { type: 'settings' }; },
   sheet: d => { S.sheet = { type: d.s, ...d }; },
-  shotSel: d => { const t = S.view === 'match' ? S.match : S.post; if (!t) return; t.shotSel = t.shotSel === +d.id ? null : +d.id; if (S.match) S.match.dirty = true; },
+  shotMode: d => { const t = S.view === 'match' ? S.match : S.view === 'post' ? S.post : S.ui; t.shotMode = d.v; t.shotSel = null; if (S.match) S.match.dirty = true; },
+  netSel: d => { const t = S.view === 'match' ? S.match : S.post; if (!t) return; t.netSel = t.netSel === d.id ? null : d.id; if (S.match) { S.match.dirty = true; S.match._plH = null; } },
+  postNet: d => { if (S.post) { S.post.netSide = +d.v; S.post.netSel = null; } },
+  shotSel: d => { const t = S.view === 'match' ? S.match : S.view === 'post' ? S.post : S.ui; if (!t) return; t.shotSel = t.shotSel === +d.id ? null : +d.id; if (S.match) S.match.dirty = true; },
   closeSheet: () => { if (S.view === 'match') matchAction.resume?.(S); S.sheet = null; },
   player: d => { S.sheet = { type: 'player', id: d.id }; },
   slot: d => { S.sheet = { type: 'slot', i: d.i }; },

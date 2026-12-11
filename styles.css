@@ -451,3 +451,27 @@ table.halves { width: 100%; border-collapse: collapse; font-size: 15px; }
 .halves td.num { text-align: right; font-weight: 700; }
 .li .m { flex: none; width: 36px; color: var(--ink2); }
 .halves td.num { white-space: nowrap; padding-left: 12px; }
+
+/* Phase 4: shot heatmap, chance-creation network, season shot book */
+.seg.mini { margin: 0 0 8px; }
+.seg.mini button { min-height: 34px; font-size: 14px; }
+.shotmap .hm { fill: var(--red); } .shotmap .ho { fill: var(--char); }
+.smleg .k.heat { border: 0; border-radius: 3px; background: linear-gradient(90deg, color-mix(in srgb, var(--red) 15%, transparent), var(--red)); }
+.cnetwrap { display: flex; justify-content: center; }
+.cnet { width: 100%; max-width: 360px; height: auto; display: block; }
+.cnet .pl { fill: none; stroke: var(--pitch-line); stroke-width: 1.3; } .cnet .pl.fill { fill: var(--pitch); }
+.cnet .edge { stroke-linecap: round; opacity: .45; }
+.cnet.me .edge { stroke: var(--red); } .cnet.op .edge { stroke: var(--char); }
+.cnet .edge.g { opacity: .95; } .cnet .edge.dim { opacity: .1; }
+.cnet.me .ahead { fill: var(--red); } .cnet.op .ahead { fill: var(--char); }
+.cnet .node { cursor: pointer; }
+.cnet.me .node circle { fill: var(--red); } .cnet.op .node circle { fill: var(--char); }
+.cnet .node circle { stroke: var(--bg); stroke-width: 2; }
+.cnet .node.idle circle { opacity: .3; }
+.cnet .node.sel circle { stroke: var(--ink); stroke-width: 3; }
+.cnet .node text { font-size: 10px; font-weight: 600; fill: var(--ink); paint-order: stroke; stroke: var(--pitch); stroke-width: 3px; }
+.sbstats { display: grid; grid-template-columns: 1fr 1fr; gap: 10px; margin-bottom: 12px; }
+.sbstats > div { background: var(--bg); border-radius: 12px; padding: 10px; display: flex; flex-direction: column; gap: 2px; }
+.sbstats b { font-size: 20px; }
+.card .zc { background: var(--bg); }
+.list.wrap .li .t, .list.wrap .li .s { white-space: normal; overflow: visible; text-overflow: clip; }

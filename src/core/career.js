@@ -1,4 +1,5 @@
 // Career orchestration: rounds, results, play-offs, season rollover, board, news.
+import { recordMatch } from './shotbook.js';
 import { stream } from './rng.js';
 import { generateWorld, setPidCounter, DIVISIONS, makePlayer } from './gen.js';
 const DIV_LEVEL = [72, 64.5, 59, 54], MIX = { GK: 3, CB: 4, FB: 4, DM: 2, CM: 4, AM: 2, WG: 3, ST: 3 };
@@ -228,7 +229,7 @@ export function processRound(c, userRes) {
     const res = isUser ? userRes.result : aiMatch(c, fx, rng);
     if (c.round >= LEAGUE_ROUNDS && res.score[0] === res.score[1]) res.shootout = rng.chance(0.5) ? [5, 4] : [3, 4];
     for (const id of applyResult(c, fx, res, rng)) playedIds.add(id);
-    if (isUser) summary.user = { fx, res };
+    if (isUser) { summary.user = { fx, res }; recordMatch(c, fx, res); }
   }
   for (const p of Object.values(c.world.players)) if (p.clubId) recover(p, playedIds.has(p.id));
 
@@ -304,6 +305,7 @@ function playCupRound(c, userRes) {
   for (const fx of c.cup.rounds[i].ties) {
     const isUser = fx.h === club.id || fx.a === club.id;
     const res = isUser ? userRes.result : aiMatch(c, fx, rng, '|cup');
+    if (isUser) recordMatch(c, fx, res);
     if (res.score[0] === res.score[1]) res.shootout = shootout(rng);
     for (const id of applyResult(c, fx, res, rng)) playedIds.add(id);
     if (!R.neutral) { const hc = clubById(c, fx.h), g = Math.round(hc.capacity * 0.8) * TICKET[hc.division]; hc.balance += g; if (hc.id === club.id) book(c, 'gate', g); }
@@ -496,6 +498,7 @@ function sack(c, why) {
 
 /** Take a job: hand back the old club and start at the new one, keeping the manager's record. */
 export function takeJob(c, clubId) {
+  c.shotbook = null; // the season shot book is per club
   const offer = c.offers?.list.find(o => o.id === clubId);
   if (!offer) return { reason: 'That offer is no longer open.' };
   const old = userClub(c), nw = clubById(c, clubId), P = c.world.players;

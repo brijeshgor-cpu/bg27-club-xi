@@ -3,6 +3,7 @@
 // substitutions, tactical changes and possession per five-minute phase. Nothing here is positional
 // tracking: the engine does not simulate player positions, so there are no heatmaps or passing networks.
 import { indexEvents, momentumAt } from './momentum.js';
+import { FORMATIONS } from './player.js';
 
 const SHOT = new Set(['goal', 'save', 'miss', 'block']);
 const r2 = v => Math.round(v * 100) / 100;
@@ -125,4 +126,50 @@ export function halves(events, log, u) {
       poss: segs.length ? Math.round(segs.reduce((t, l) => t + (u === 0 ? l.poss : 1 - l.poss), 0) / segs.length * 100) : null,
     };
   });
+}
+
+/**
+ * Shot heat: xG spread over a grid with a small Gaussian blur. Pitch frame: px 0..1 along the pitch (your goal
+ * on the left, theirs on the right), py 0..1 across. Your shots heat the right end, shots against the left.
+ * shots: [{ x, y, xg, mine }] in the attacker's frame (x across, y towards goal). Returns cells per side.
+ */
+export function heatGrid(shots, cols = 36, rows = 22, sigma = 0.03) {
+  const grid = [new Float64Array(cols * rows), new Float64Array(cols * rows)];
+  const two = 2 * sigma * sigma;
+  for (const s of shots) {
+    const px = s.mine ? s.y : 1 - s.y, py = s.mine ? s.x : 1 - s.x, g = grid[s.mine ? 0 : 1];
+    let norm = 0; const w = [];
+    for (let j = 0; j < rows; j++) for (let i = 0; i < cols; i++) {
+      const cx = (i + 0.5) / cols, cy = (j + 0.5) / rows, d = ((cx - px) ** 2 + ((cy - py) * 0.65) ** 2) / two;
+      if (d < 9) { const v = Math.exp(-d); w.push([j * cols + i, v]); norm += v; }
+    }
+    for (const [k, v] of w) g[k] += s.xg * v / (norm || 1); // each shot spreads exactly its xG
+  }
+  return { cols, rows, mine: grid[0], theirs: grid[1] };
+}
+
+/**
+ * Chance-creation network for one side: who set up whose shots. Nodes sit at formation positions (the shape
+ * the team lined up in), not tracked positions. players: [{ id, name, role, in, mins }] who played.
+ */
+export function chanceNetwork(events, players, side, formation) {
+  const slots = (FORMATIONS[formation] || FORMATIONS['4-3-3']).map(([role, x, y]) => ({ role, x, y }));
+  const played = players.filter(p => p.mins > 0 || p.in === 0);
+  const used = new Set(), pos = new Map();
+  const starters = played.filter(p => p.in === 0), subsOn = events.filter(e => e.type === 'sub' && e.side === side);
+  for (const p of starters) { let k = slots.findIndex((s, i) => !used.has(i) && s.role === p.role); if (k < 0) k = slots.findIndex((s, i) => !used.has(i)); if (k >= 0) { used.add(k); pos.set(p.id, { x: slots[k].x, y: slots[k].y }); } }
+  for (const e of subsOn) { const o = pos.get(e.pid2); if (o && !pos.has(e.pid)) pos.set(e.pid, { x: o.x > 0.8 ? o.x - 0.13 : o.x + 0.13, y: Math.max(0, o.y - 0.06) }); }
+  const nodes = new Map(played.filter(p => pos.has(p.id)).map(p => [p.id, { id: p.id, name: p.name, role: p.role, ...pos.get(p.id), shots: 0, xg: 0, goals: 0, created: 0, xgc: 0, assists: 0 }]));
+  const edges = new Map();
+  for (const e of events) {
+    if (!SHOT.has(e.type) || e.side !== side) continue;
+    const sh = nodes.get(e.pid); if (sh) { sh.shots++; sh.xg += e.xg; if (e.type === 'goal') sh.goals++; }
+    if (!e.kp) continue;
+    const cr = nodes.get(e.kp); if (cr) { cr.created++; cr.xgc += e.xg; if (e.type === 'goal') cr.assists++; }
+    if (!cr || !sh) continue;
+    const k = `${e.kp}>${e.pid}`, ed = edges.get(k) || { from: e.kp, to: e.pid, n: 0, xg: 0, goals: 0 };
+    ed.n++; ed.xg += e.xg; if (e.type === 'goal') ed.goals++; edges.set(k, ed);
+  }
+  for (const n of nodes.values()) { n.xg = r2(n.xg); n.xgc = r2(n.xgc); }
+  return { nodes: [...nodes.values()], edges: [...edges.values()].map(e => ({ ...e, xg: r2(e.xg) })).sort((a, b) => a.xg - b.xg) };
 }

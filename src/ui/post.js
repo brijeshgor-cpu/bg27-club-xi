@@ -5,7 +5,7 @@ import { badge } from './badge.js';
 import { esc, ratingCls } from './util.js';
 import { momentumSvg, xgTimelineSvg, xgLegend } from './match.js';
 import { markers } from '../core/momentum.js';
-import { shotMapBlock, zonesHtml, phasesHtml, oppChangesHtml, keyMomentsHtml, spellsHtml, halvesHtml } from './analysis.js';
+import { shotMapBlock, zonesHtml, phasesHtml, oppChangesHtml, keyMomentsHtml, spellsHtml, halvesHtml, networkBlock } from './analysis.js';
 
 export function renderPost(S) {
   const p = S.post, r = p.result, u = p.u, c = S.career;
@@ -40,12 +40,13 @@ export function renderPost(S) {
     const start = r.startTactics || [p.cfg.home.tactics, p.cfg.away.tactics];
     body = `<div class="h2">Your tactical phases</div><div class="card">${phasesHtml(r.events, r.log, u, start[u], 90, p.names)}</div>
     <div class="h2">${esc(p.names[1 - u])}'s changes</div>${oppChangesHtml(r.events, r.log, u, start[1 - u], p.names)}
+    <div class="h2">Chance creation</div><div class="card">${networkBlock(r.events, r.players.filter(x => x.side === (p.netSide ?? u)), p.netSide ?? u, (r.endTactics || [p.cfg.home.tactics, p.cfg.away.tactics])[p.netSide ?? u].formation, p.names, u, p.netSel, 'postNet')}</div>
     <div class="h2">Key moments</div>${keyMomentsHtml(r.events, u, p.names)}
     <div class="h2">Spells on top <small>by momentum</small></div>${spellsHtml(r.events, r.log, u, p.names)}
     <div class="h2">Half by half</div>${halvesHtml(r.events, r.log, u, p.names)}`;
   } else {
     body = `<div class="h2">Expected goals <small>cumulative</small></div><div class="mxgt">${xgLegend(r.events, u, p.names)}${xgTimelineSvg(r.events, u, 90)}</div><div style="margin-top:8px">${sl('Possession', s[0].poss, s[1].poss, v => v + '%')}${sl('Shots', s[0].shots, s[1].shots)}${sl('On target', s[0].onTarget, s[1].onTarget)}${sl('Expected goals', s[0].xg, s[1].xg, v => v.toFixed(2))}${sl('Saves', s[0].saves, s[1].saves)}${sl('Corners', s[0].corners, s[1].corners)}${sl('Fouls', s[0].fouls, s[1].fouls)}${sl('Yellow cards', s[0].yellows, s[1].yellows)}${sl('Red cards', s[0].reds, s[1].reds)}</div>
-    <div class="h2">Shot map <small>sized by xG</small></div><div class="card">${shotMapBlock(r.events, u, p.names, p.shotSel)}</div>
+    <div class="h2">Shot map <small>sized by xG</small></div><div class="card">${shotMapBlock(r.events, u, p.names, p.shotSel, p.shotMode || 'dots')}</div>
     <div class="h2">Attacking zones</div>${zonesHtml(r.events, r.lanes, u, p.names)}
     <div class="h2">Chances by type</div><div class="list">${['buildup', 'counter', 'press', 'direct', 'setpiece'].map(k => `<div class="li"><div class="grow t">${{ buildup: 'Build-up play', counter: 'Counter-attacks', press: 'High turnovers', direct: 'Long balls', setpiece: 'Set pieces' }[k]}</div><span class="num sm">${s[0].byType[k].shots} · ${s[0].byType[k].xg.toFixed(2)}</span><span class="muted">|</span><span class="num sm">${s[1].byType[k].shots} · ${s[1].byType[k].xg.toFixed(2)}</span></div>`).join('')}</div><p class="note">Shots · xG for each side.</p>`;
   }

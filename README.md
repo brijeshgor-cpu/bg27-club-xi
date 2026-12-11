@@ -47,7 +47,8 @@ src/core/            pure game logic, runs in Node and the browser
   cup.js             National Cup: entry rules, random draws, prize money, results
   reports.js         finance ledger, morale drivers, training report, development review
   season.js          season review: awards, cup and play-off runs, board verdict, next season
-  analysis.js        tactical phases, change impact, attacking zones, key moments, halves
+  shotbook.js        season shot book: every shot of your matches and who set up whom (about 20 KB a season)
+  analysis.js        heat grid, chance-creation network, tactical phases, change impact, attacking zones, key moments, halves
   assistant.js       live player stats, rule-based assistant advice, Smart Pause triggers
   momentum.js        live momentum (weighted xG, territory, shots, possession, corners), markers, summary
   manager.js         manager reputation, board patience, job offers
@@ -63,6 +64,7 @@ test/reports.mjs     ledger reconciliation, morale drivers, development projecti
 test/season.mjs      season review agrees with table, ledger, cup bracket and board
 test/manager.mjs     long auto-managed careers: sacking rate, ultimatums, job moves, requests
 test/live.mjs        live match: events agree with results, momentum built from events, changes only affect the future
+test/shotbook.mjs    season shot book, heatmap mass and chance network agree with the engine
 test/analysis.mjs    phases and zones add up to the match; the model's expectation predicts what a change does
 test/assistant.mjs   live player stats match the engine, advice never changes the match and helps when followed
 test/engine-equiv.mjs results identical to an older engine copy (node test/engine-equiv.mjs <old src/core> [N])
@@ -111,6 +113,12 @@ Every check in the suite passes. Known weaknesses:
 - **Wealth concentrates in the Premier Division.** About 10 of 80 clubs carry some debt at any time.
 
 ## Changelog
+
+- **Live match visualisation, Phase 4: the visuals the data supports**
+  - Shot heatmap: a Shots / Heatmap switch on every shot map (live, post-match and season). Heat is xG blurred around where shots were taken; each shot spreads exactly its own xG, with goals marked on top.
+  - Chance-creation network: lines from the player who made the key pass to the shooter, thicker for more xG and solid where a goal came from it. Tap a player for the chances they made and took. Shown on the live Players tab and the post-match Analysis tab, for either side.
+  - Season shot book (Tactics tab): every shot for and against in your league and cup matches, as a season heatmap or shot map, with xG per match, xG per shot, attacking zones, top creator-to-shooter partnerships, and how many chances came without a key pass. This season and last season are kept, and the book starts again when you change clubs. It adds about 20 KB a season to the save; older saves start with an empty book, so no migration is needed.
+  - Not built, on purpose: player movement heatmaps and full passing networks. The engine does not simulate positions or ordinary passes, so the network places players at their formation positions and says so.
 
 - **Live match visualisation, Phase 3: tactical analysis**
   - Tactical phases: the match is split at every change you make. Each phase shows its setup, xG, shots, possession and goals. Each change shows xG for and against per 90 minutes before and after, the model's expected effect at the moment you made it, and what makes the comparison unfair (the score changed, the opponent changed too, a red card, too few minutes). Shown live on the Stats tab and in the new post-match Analysis tab. The assistant also reports on your last change once it has 10 minutes of evidence.
