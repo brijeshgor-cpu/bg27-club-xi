@@ -12,11 +12,11 @@ export const TRAINING = {
 };
 export const INTENSITY = { Low: { grow: 0.5, tire: 0, injury: 0.5 }, Medium: { grow: 1, tire: 2, injury: 1 }, High: { grow: 1.6, tire: 4.5, injury: 1.8 } };
 
-const ageGrowth = a => (a <= 20 ? 1.5 : a <= 23 ? 1.15 : a <= 27 ? 0.6 : a <= 30 ? 0.25 : 0.05);
+export const ageGrowth = a => (a <= 20 ? 1.5 : a <= 23 ? 1.15 : a <= 27 ? 0.6 : a <= 30 ? 0.25 : 0.05);
 export const refresh = p => { p.ovr = overall(p); p.value = marketValue(p); p.wage ||= weeklyWage(p); }; // wages change only when a contract is signed
 
 /** Apply one round of training to the user's squad. Returns notable changes. */
-export function trainRound(players, training, facilities, minutesById, rng) {
+export function trainRound(players, training, facilities, minutesById, rng, log = []) {
   const I = INTENSITY[training.intensity], T = TRAINING[training.focus], notes = [];
   for (const p of players) {
     // Fitness effects
@@ -26,13 +26,13 @@ export function trainRound(players, training, facilities, minutesById, rng) {
     if (!p.injury && rng.chance(0.004 * I.injury * (p.fitness < 75 ? 1.6 : 1))) { p.injury = rng.int(1, 3); notes.push(`${p.name} picked up a knock in training (${p.injury} match${p.injury > 1 ? 'es' : ''}).`); }
     // Development
     if (p.ovr >= p.potential || !T.attr.length || p.pos === 'GK' && training.focus !== 'Fitness') {
-      if (p.pos === 'GK' && p.ovr < p.potential && rng.chance(0.05 * I.grow * ageGrowth(p.age))) { p.gk = Math.min(99, p.gk + 1); refresh(p); }
+      if (p.pos === 'GK' && p.ovr < p.potential && rng.chance(0.05 * I.grow * ageGrowth(p.age))) { p.gk = Math.min(99, p.gk + 1); refresh(p); log.push({ id: p.id, attr: 'gk' }); }
       continue;
     }
     const play = minutesById[p.id] ? 1 : 0.7, fac = 1 + 0.15 * (facilities.training - 1);
     if (rng.chance(0.07 * I.grow * ageGrowth(p.age) * play * fac)) {
       const k = rng.pick(T.attr); const before = p.ovr;
-      p.attr[k] = Math.min(99, p.attr[k] + 1); refresh(p);
+      p.attr[k] = Math.min(99, p.attr[k] + 1); refresh(p); log.push({ id: p.id, attr: k });
       if (p.ovr > before && p.age <= 21 && rng.chance(0.3)) notes.push(`${p.name} is improving quickly in training (OVR ${p.ovr}).`);
     }
   }

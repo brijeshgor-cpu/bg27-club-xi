@@ -81,7 +81,8 @@ export function migrate(data) {
   if (!data || typeof data !== 'object' || !data.world) throw new Error('Not a BG27 Club XI save');
   if (data.version > SAVE_VERSION) throw new Error('Save is from a newer version of the game');
   if (!data.version || data.version < 2) upgradeV2(data); // v1 → v2: negotiations, loans, wage budget
-  if (data.version < 3) { if (!data.cup) { setupCup(data); if (data.round > 3) data.cup = null; } data.version = 3; } // mid-season upgrades join the cup next season // v2 → v3: National Cup
+  if (data.version < 3) { if (!data.cup) { setupCup(data); if (data.round > 3) data.cup = null; } data.version = 3; } // v2 → v3: National Cup (mid-season upgrades join it next season)
+  if (data.version < 4) { data.ledger ||= {}; data.version = 4; } // v3 → v4: finance ledger and club reports
   return data;
 }
 

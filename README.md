@@ -45,6 +45,7 @@ src/core/            pure game logic, runs in Node and the browser
   transfers.js       asking prices, potential ranges, AI transfers
   negotiation.js     fee haggling, personal terms, loans, incoming bids, renewals, expiries
   cup.js             National Cup: entry rules, random draws, prize money, results
+  reports.js         finance ledger, morale drivers, training report, development review
   review.js          Manager Review and outcome probabilities
   career.js          orchestration: rounds, play-offs, season rollover, board, news
   save.js            IndexedDB, then localStorage, then memory; versioned migrate()
@@ -52,6 +53,7 @@ src/ui/              rendering only (app.js, match.js, post.js, icons.js, badge.
 test/calibrate.mjs   automated engine and world tests
 test/negotiation.mjs transfer, loan, contract and save-upgrade tests
 test/cup.mjs         cup entry, bracket, determinism and save-upgrade tests
+test/reports.mjs     ledger reconciliation, morale drivers, development projection
 ```
 
 ### How the engine works
@@ -97,6 +99,15 @@ Every check in the suite passes. Known weaknesses:
 
 ## Changelog
 
+- **2.4 Club reports**
+  - Finance summary: a season ledger (matchday, sponsorship, league and cup prize money, sales, loan fees, wages, transfer fees, investment) compared with last season, plus the weekly running profit and what it means for the rest of the season. Tested to match the balance to the pound.
+  - Training report: last week's attribute gains and training injuries, and each player's gains this season.
+  - Development review (Squad › Development): OVR change since the season started. Also a summer projection that uses the same formula as end-of-season ageing (age, potential, appearances, facilities); in tests it is within 0.3–0.4 OVR of what actually happens. Young players short of minutes are flagged, and last summer's changes are listed.
+  - Morale drivers (Squad › Morale and the player screen):
+    - Results and playing time judged against each player's expected role, i.e. whether he makes your best XI for the current formation on ability. A dropped key player loses morale quickly.
+    - Transfer listing, contract uncertainty and blocking a move to a bigger club also lower morale.
+    - Moods settle back toward normal, and each player shows his recent reasons.
+  - Save format v4.
 - **2.3 National Cup**
   - Knockout for all 80 clubs. League Two and the bottom 12 of League One (32 clubs) play a qualifying round. The 16 winners join the Premier Division, Championship and top 8 of League One in a 64-club first round. Then R2, R3, quarter-finals, semi-finals and a final; the semi-finals and final are at a neutral venue.
   - Single matches, penalties if level, random draws. Ties are midweek, before matchdays 4, 8, 13, 18, 24, 30 and 38, so they cost fitness.

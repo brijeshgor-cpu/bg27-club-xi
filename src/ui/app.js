@@ -9,6 +9,7 @@ import { TRAINING, INTENSITY } from '../core/development.js';
 import { INVEST } from '../core/finance.js';
 import { askingPrice, potentialRange, willJoin, fmtMoney, WINDOW, MAX_SQUAD, MIN_SQUAD } from '../core/transfers.js';
 import * as N from '../core/negotiation.js';
+import * as R from '../core/reports.js';
 import { icon } from './icons.js';
 import { badge } from './badge.js';
 import { esc, surname, roundDate, ratingCls } from './util.js';
@@ -192,8 +193,11 @@ function viewSquad() {
   const sorted = [...sq].sort((a, b) => statusOf(c, a.id).order - statusOf(c, b.id).order || b.ovr - a.ovr);
   const xi = sorted.filter(p => statusOf(c, p.id).k === 'xi'), subs = sorted.filter(p => statusOf(c, p.id).k === 'sub'), res = sorted.filter(p => statusOf(c, p.id).k === 'res');
   const tired = xi.filter(p => p.fitness < 80).length;
-  const acad = c.academy.map(P).filter(Boolean);
+  const acad = c.academy.map(P).filter(Boolean), tab = S.ui.squadTab;
+  const seg = `<div class="seg" style="margin-bottom:12px">${[['all', 'Squad'], ['dev', 'Development'], ['morale', 'Morale']].map(([k, l]) => `<button class="${tab === k ? 'on' : ''}" data-act="sqTab" data-k="${k}">${l}</button>`).join('')}</div>`;
+  if (tab === 'dev' || tab === 'morale') return `${header({ title: 'Squad' })}<main>${seg}${tab === 'dev' ? devTab(c) : moraleTab(c)}</main>`;
   return `${header({ title: 'Squad', right: `<button class="iconbtn" data-act="autoPick" aria-label="Auto pick">${icon('wand')}</button>` })}<main>
+  ${seg}
   <div class="row" style="gap:10px"><button class="btn ghost" data-act="autoPick">${icon('wand')} Pick strongest XI</button><button class="btn ghost" data-act="rotate" ${tired ? '' : 'disabled'}>${icon('pulse')} Rotate tired${tired ? ` (${tired})` : ''}</button></div>
   <div class="legend"><span>Fitness</span><span>Form</span><span>Morale</span></div>
   <div class="h2" style="margin-top:6px">Starting XI <small>${c.tactics.formation}</small></div><div class="list">${xi.map(p => playerRow(p)).join('')}</div>
@@ -201,6 +205,54 @@ function viewSquad() {
   <div class="h2">Reserves <small>${sq.length} players</small></div><div class="list">${res.map(p => playerRow(p)).join('') || '<div class="empty">Everyone is in the matchday squad</div>'}</div>
   <div class="h2">Academy <small>${acad.length} prospects</small></div><div class="list">${acad.map(p => `<button class="li" data-act="player" data-id="${p.id}">${posTag(p)}<div class="grow"><div class="t">${esc(p.name)}</div><div class="s">Age ${p.age} · Potential ${p.potential}</div></div><span class="ovr num">${p.ovr}</span></button>`).join('') || '<div class="empty">No academy prospects</div>'}</div>
   </main>`;
+}
+
+// ---------- reports ----------
+const ATTR_NAME = { att: 'Attacking', def: 'Defending', pas: 'Passing', pac: 'Pace', sta: 'Stamina', gk: 'Goalkeeping' };
+function financeSummary(c) {
+  const cur = R.ledgerSummary(c), prev = R.ledgerSummary(c, c.season - 1);
+  const rows = (list, plist) => list.map((x, i) => (x.v || plist[i].v) ? `<tr><td>${esc(x.l)}</td><td class="num">${fmtMoney(x.v)}</td>${prev.any ? `<td class="num muted">${fmtMoney(plist[i].v)}</td>` : ''}</tr>` : '').join('');
+  const weeks = Math.max(1, Math.min(c.round, C.LEAGUE_ROUNDS)), led = c.ledger?.[c.season] || {};
+  const weekly = ((led.gate || 0) + (led.sponsor || 0) + (led.wages || 0)) / weeks;
+  const left = Math.max(0, C.LEAGUE_ROUNDS - c.round);
+  if (!cur.any && !prev.any) return '<p class="note">The season ledger fills in as matches are played.</p>';
+  return `<div class="h2">Season ${c.season} so far</div>
+  <table class="ledger"><thead><tr><th></th><th>S${c.season}</th>${prev.any ? `<th>S${c.season - 1}</th>` : ''}</tr></thead><tbody>
+  <tr class="sec"><td colspan="3">Income</td></tr>${rows(cur.income, prev.income)}<tr class="tot"><td>Total income</td><td class="num">${fmtMoney(cur.tin)}</td>${prev.any ? `<td class="num muted">${fmtMoney(prev.tin)}</td>` : ''}</tr>
+  <tr class="sec"><td colspan="3">Spending</td></tr>${rows(cur.spend, prev.spend)}<tr class="tot"><td>Total spending</td><td class="num">${fmtMoney(cur.tout)}</td>${prev.any ? `<td class="num muted">${fmtMoney(prev.tout)}</td>` : ''}</tr>
+  <tr class="net"><td>Net</td><td class="num ${cur.net < 0 ? 'red' : ''}">${cur.net >= 0 ? '+' : ''}${fmtMoney(cur.net)}</td>${prev.any ? `<td class="num muted">${prev.net >= 0 ? '+' : ''}${fmtMoney(prev.net)}</td>` : ''}</tr></tbody></table>
+  ${c.round > 0 && left ? `<p class="note">Day-to-day running (gate + sponsor − wages) averages <b class="${weekly < 0 ? 'red' : ''}">${weekly >= 0 ? '+' : ''}${fmtMoney(Math.round(weekly))}</b> a week. Over the ${left} remaining league weeks that is about ${weekly >= 0 ? '+' : ''}${fmtMoney(Math.round(weekly * left))}, before prize money, cup runs and transfers. The summer costs 14 weeks of wages.</p>` : ''}`;
+}
+function trainingSummary(c) {
+  const t = c.trainReport, sq = C.squad(c);
+  let out = '';
+  if (t && t.season === c.season) {
+    const g = t.gains.map(x => ({ p: P(x.id), a: x.attr })).filter(x => x.p);
+    out += `<div class="h2">Last week <small>${esc(t.focus)} · ${esc(t.intensity)}</small></div>
+    <div class="list">${g.map(x => `<div class="li">${posTag(x.p)}<div class="grow t">${esc(x.p.name)}</div><span class="sm" style="font-weight:600">${ATTR_NAME[x.a]} +1</span></div>`).join('') || '<div class="li"><div class="grow sm muted">No attribute gains this week.</div></div>'}
+    ${t.injuries.map(id => P(id)).filter(Boolean).map(p => `<div class="li"><span class="tag out">INJ</span><div class="grow t">${esc(p.name)}</div><span class="sm red">Training knock</span></div>`).join('')}</div>
+    <p class="note">Squad fitness changed by ${t.fitness >= 0 ? '+' : ''}${t.fitness} on average in training.</p>`;
+  }
+  const rows = R.devReview(c, sq, club()).filter(r => r.trainingPoints > 0).sort((a, b) => b.trainingPoints - a.trainingPoints).slice(0, 6);
+  if (rows.length) out += `<div class="h2">This season</div><div class="list">${rows.map(r => `<div class="li">${posTag(r.p)}<div class="grow"><div class="t">${esc(r.p.name)}</div><div class="s">${Object.entries(r.gains).map(([k, v]) => `${ATTR_NAME[k]} +${v}`).join(' · ')}</div></div><span class="ovr num">${r.p.ovr}</span></div>`).join('')}</div>`;
+  return out + '<p class="note">Young players gain most. Players who get minutes train better, and better training facilities speed things up.</p>';
+}
+function devTab(c) {
+  const rows = R.devReview(c, C.squad(c), club()), avg = rows.reduce((t, r) => t + r.change, 0) / Math.max(1, rows.length);
+  const needs = rows.filter(r => r.p.age <= 23 && r.proj.playF < 0.8 && r.p.ovr < r.p.potential);
+  const ls = c.lastSummer;
+  return `<div class="trio" style="margin:6px 0 14px"><div><b>${avg >= 0 ? '+' : ''}${avg.toFixed(1)}</b><span>Avg OVR change</span></div><div><b>${rows.filter(r => r.change > 0).length}</b><span>Improved</span></div><div><b class="${needs.length ? 'red' : ''}">${needs.length}</b><span>Need minutes</span></div></div>
+  <p class="note" style="margin-top:0">Change since the start of season ${c.season}. The summer projection uses each player's age, potential, appearances and your training facilities (appearances count: 0 apps gives 55% of normal growth, 30+ gives 130%).</p>
+  <div class="list">${rows.map(r => `<button class="li" data-act="player" data-id="${r.p.id}">${posTag(r.p)}<div class="grow"><div class="t">${esc(r.p.name)}</div><div class="s">Age ${r.p.age} · Pot ${r.p.potential} · ${r.p.apps} apps · ${esc(r.proj.note)}${r.proj.delta ? ` (summer ${r.proj.delta > 0 ? '+' : ''}${r.proj.delta})` : ''}</div></div>
+    <div style="text-align:right;flex:none"><div class="ovr num" style="width:auto">${r.p.ovr}</div><div class="sm ${r.change > 0 ? '' : r.change < 0 ? 'red' : 'muted'}" style="font-weight:600">${r.change > 0 ? '+' : ''}${r.change} from ${r.start}</div></div></button>`).join('')}</div>
+  ${ls ? `<div class="h2">Summer ${ls.season} → ${ls.season + 1}</div><div class="list">${ls.rows.filter(r => r.after !== r.before || r.retired).slice(0, 12).map(r => `<div class="li"><div class="grow"><div class="t">${esc(r.name)}</div><div class="s">${r.retired ? 'Retired' : `Age ${r.age + 1}`}</div></div><span class="sm ${r.after > r.before ? '' : 'red'}" style="font-weight:700">${r.retired ? '' : `${r.before} → ${r.after}`}</span></div>`).join('') || '<div class="empty">No changes over the summer.</div>'}</div>` : ''}`;
+}
+function moraleTab(c) {
+  const sq = C.squad(c), roles = R.squadRoles(sq, c.tactics.formation), sorted = [...sq].sort((a, b) => a.morale - b.morale);
+  const avg = sq.reduce((t, p) => t + p.morale, 0) / Math.max(1, sq.length);
+  return `<div class="trio" style="margin:6px 0 14px"><div><b>${Math.round(avg)}</b><span>Average</span></div><div><b class="${sq.some(p => p.morale < 35) ? 'red' : ''}">${sq.filter(p => p.morale < 35).length}</b><span>Unhappy</span></div><div><b>${sq.filter(p => p.morale >= 80).length}</b><span>Delighted</span></div></div>
+  <p class="note" style="margin-top:0">Morale moves with results, playing time against each player's expected role, transfer listing, contract uncertainty and blocked moves, and settles back toward normal over time. It changes match performance by up to about 3%. Players below 30 refuse new contracts.</p>
+  <div class="list">${sorted.map(p => { const top = (p.mlog || [])[0]; return `<button class="li" data-act="player" data-id="${p.id}">${posTag(p)}<div class="grow"><div class="t">${esc(p.name)}</div><div class="s">${roles[p.id]} · ${top ? `${top.d > 0 ? '+' : ''}${top.d} ${esc(top.why.toLowerCase())}` : 'No recent changes'}</div></div><div style="text-align:right;flex:none"><div class="ovr num" style="width:auto;${p.morale < 35 ? 'color:var(--red)' : ''}">${Math.round(p.morale)}</div><div class="sm muted">${R.moraleLabel(p.morale)}</div></div></button>`; }).join('')}</div>`;
 }
 
 // ---------- tactics ----------
@@ -425,11 +477,13 @@ function sheetHtml() {
       const t = c.training;
       return `<h3>Training</h3><div class="sm muted" style="margin-bottom:8px">Focus for the coming week</div><div class="list">${Object.entries(TRAINING).map(([k, v]) => `<button class="opt" data-act="setTrain" data-k="focus" data-v="${k}">${icon(k === 'Recovery' ? 'heart' : k === 'Bonding' ? 'smile' : k === 'Fitness' ? 'pulse' : 'dumbbell')}<div class="grow"><div>${k === 'Bonding' ? 'Team bonding' : k}</div><div class="sm muted" style="font-weight:400">${v.desc}</div></div>${t.focus === k ? `<span class="red">${icon('check')}</span>` : ''}</button>`).join('')}</div>
       <div class="sm muted" style="margin:16px 0 8px">Intensity</div><div class="seg">${Object.keys(INTENSITY).map(k => `<button class="${t.intensity === k ? 'on' : ''}" data-act="setTrain" data-k="intensity" data-v="${k}">${k}</button>`).join('')}</div>
-      <p class="note">Higher intensity speeds up development but costs fitness and raises injury risk.</p>`;
+      <p class="note">Higher intensity speeds up development but costs fitness and raises injury risk.</p>
+      ${trainingSummary(c)}`;
     }
     case 'finance': {
-      const cl = club(), wages = cl.squad.reduce((t, id) => t + P(id).wage, 0);
-      return `<h3>Finances</h3><div class="kv"><div><span>Balance</span><b>${fmtMoney(cl.balance)}</b></div><div><span>Budget</span><b>${fmtMoney(cl.budget)}</b></div><div><span>Wages/wk</span><b>${fmtMoney(wages)}</b></div><div><span>Capacity</span><b>${cl.capacity.toLocaleString('en-GB')}</b></div><div><span>Training</span><b>Lv ${cl.facilities.training}</b></div><div><span>Academy</span><b>Lv ${cl.facilities.academy}</b></div></div>
+      const cl = club(), wages = N.wageBill(c);
+      return `<h3>Finances</h3><div class="kv"><div><span>Balance</span><b class="${cl.balance < 0 ? 'red' : ''}">${fmtMoney(cl.balance)}</b></div><div><span>Budget</span><b>${fmtMoney(cl.budget)}</b></div><div><span>Wages/wk</span><b class="${wages > cl.wageBudget ? 'red' : ''}">${fmtMoney(wages)}</b><span>of ${fmtMoney(cl.wageBudget || 0)}</span></div><div><span>Capacity</span><b>${cl.capacity.toLocaleString('en-GB')}</b></div><div><span>Training</span><b>Lv ${cl.facilities.training}</b></div><div><span>Academy</span><b>Lv ${cl.facilities.academy}</b></div></div>
+      ${financeSummary(c)}
       <div class="h2">Invest</div><div class="list">${Object.entries(INVEST).map(([k, v]) => { const lvl = k === 'stadium' ? Math.round(Math.log(cl.capacity / cl.capacity0 || 1) / Math.log(1.15)) + 1 : cl.facilities[k]; const cost = v.cost(lvl); return `<button class="opt" data-act="invest" data-k="${k}" ${cl.balance < cost || lvl >= 5 ? 'disabled' : ''}>${icon(k === 'stadium' ? 'building' : k === 'training' ? 'dumbbell' : 'star')}<div class="grow"><div>${v.label}</div><div class="sm muted" style="font-weight:400">${v.effect}</div></div><span class="val">${lvl >= 5 ? 'Max' : fmtMoney(cost)}</span></button>`; }).join('')}</div>
       <p class="note">Investments come out of the club balance and the transfer budget.</p>`;
     }
@@ -489,10 +543,18 @@ function sheetPlayer(p) {
   <div class="kv" style="margin-top:14px"><div><span>Potential</span><b>${lo === hi ? lo : `${lo}–${hi}`}</b></div><div><span>Value</span><b>${fmtMoney(p.value)}</b></div><div><span>Wage</span><b>${fmtMoney(p.wage)}/wk</b></div>
   <div><span>Fitness</span><b>${p.fitness}%</b></div><div><span>Morale</span><b>${Math.round(p.morale)}</b></div><div><span>Form</span><b>${p.form.toFixed(1)}</b></div>
   <div><span>Apps</span><b>${p.apps}</b></div><div><span>Goals</span><b>${p.goals}</b></div><div><span>Contract</span><b>S${p.contract}</b></div></div>
+  ${mine ? playerReport(c, p) : ''}
   ${p.injury ? `<p class="red" style="font-weight:600">Injured: out for ${p.injury} match${p.injury > 1 ? 'es' : ''}.</p>` : ''}${p.suspended ? `<p class="red" style="font-weight:600">Suspended for ${p.suspended} match${p.suspended > 1 ? 'es' : ''}.</p>` : ''}
   ${actions}`;
 }
 
+function playerReport(c, p) {
+  const role = R.squadRoles(C.squad(c), c.tactics.formation)[p.id], proj = R.projectedGrowth(p, club(), true), start = c.dev?.start?.[p.id];
+  const log = (p.mlog || []).slice(0, 4);
+  return `<div class="h2" style="margin-top:16px">Morale <small>${R.moraleLabel(p.morale)} · ${role}</small></div>
+  <div class="list">${log.map(m => `<div class="li"><div class="grow sm" style="font-size:15px">${esc(m.why)}</div><span class="sm ${m.d < 0 ? 'red' : ''}" style="font-weight:700">${m.d > 0 ? '+' : ''}${m.d}</span></div>`).join('') || '<div class="li"><div class="grow sm muted">No recent changes.</div></div>'}</div>
+  <div class="h2">Development</div><div class="kv"><div><span>Season start</span><b>${start ?? p.ovr}</b></div><div><span>Now</span><b>${p.ovr}</b></div><div><span>Summer (est.)</span><b class="${proj.delta < 0 ? 'red' : ''}">${proj.delta > 0 ? '+' : ''}${proj.delta}</b></div></div><p class="note">${esc(proj.note)}. Minutes factor ×${proj.playF.toFixed(2)} from ${p.apps} appearance${p.apps === 1 ? '' : 's'}.</p>`;
+}
 function sheetSlot(i) {
   const c = S.career, role = FORMATIONS[c.tactics.formation][i][0], cur = c.lineup.xi[i];
   const sq = C.squad(c).filter(available).map(p => ({ p, v: roleRating(p, role) * familiarity(p.pos, role) })).sort((a, b) => b.v - a.v);
@@ -572,7 +634,7 @@ const A = {
     cl.capacity0 ||= cl.capacity;
     const lvl = d.k === 'stadium' ? Math.round(Math.log(cl.capacity / cl.capacity0) / Math.log(1.15)) + 1 : cl.facilities[d.k], cost = v.cost(lvl);
     if (cl.balance < cost || lvl >= 5) return;
-    cl.balance -= cost; cl.budget = Math.max(0, cl.budget - cost);
+    cl.balance -= cost; cl.budget = Math.max(0, cl.budget - cost); R.book(S.career, 'invest', -cost);
     if (d.k === 'stadium') cl.capacity = Math.round(cl.capacity * 1.15 / 100) * 100; else cl.facilities[d.k]++;
     C.addNews(S.career, `Board approves investment: ${v.label.toLowerCase()} upgraded.`, 'good'); toast('Investment complete'); autosave();
   },
@@ -582,7 +644,7 @@ const A = {
   play: d => { if (S.busy) return; S.prefs.speed = d.mode; Save.setPref('speed', d.mode); S.sheet = null; startMatch(S, d.mode); },
   advance: async () => { if (S.busy) return; S.busy = true; try { C.processRound(S.career, null); await autosave(); } finally { S.busy = false; } },
   endSeason: async () => { if (S.busy) return; S.busy = true; try { const r = C.endSeason(S.career); if (r) toast(`Welcome to season ${S.career.season}`); await autosave(); } finally { S.busy = false; } },
-  tfTab: d => { S.ui.tf.tab = d.k; }, tfPos: d => { S.ui.tf.pos = d.p; },
+  tfTab: d => { S.ui.tf.tab = d.k; }, sqTab: d => { S.ui.squadTab = d.k; }, tfPos: d => { S.ui.tf.pos = d.p; },
   lgTab: d => { S.ui.lg.tab = d.k; S.ui.lg.cupRound = null; }, cupRound: d => { S.ui.lg.cupRound = +d.i; }, lgDiv: d => { S.ui.lg.div = +d.d; }, lgRound: d => { S.ui.lg.round = Math.max(0, Math.min(37, +d.r)); },
   theme: d => { S.prefs.theme = d.v; applyTheme(); Save.setPref('theme', d.v); },
   saveNow: async () => { await autosave(); toast('Career saved'); },

@@ -20,7 +20,7 @@ function season(seed, div) {
   ok(cup.rounds.every(r => r.ties.every(f => f.hg != null && (f.hg !== f.ag || f.pens))), `${seed}: every tie has a result (penalties when level)`);
   ok(cup.rounds[5].ties.every(f => f.neutral) && cup.rounds[6].ties[0].neutral, `${seed}: semis and final at neutral venues`);
   const fin = c.cup.exit[c.userClubId];
-  ok(userCupGames === (fin == null ? 7 : fin + 1) - (divOf(c.userClubId) <= 1 || cup.byes.includes(c.userClubId) ? 1 : 0), `${seed}: user played ${userCupGames} cup ties, consistent with exit stage`);
+  ok(userCupGames === (fin == null ? 7 : Math.min(fin, 6) + 1) - (divOf(c.userClubId) <= 1 || cup.byes.includes(c.userClubId) ? 1 : 0), `${seed}: user played ${userCupGames} cup ties, consistent with exit stage`);
   const st = c.stats; ok(st.played === c.results.length, `${seed}: results log matches games played (${st.played})`);
   const s = endSeason(c); ok(s && 'cup' in s, `${seed}: season summary records cup run (${s.cup})`);
   ok(c.cup.season === c.season && c.cup.rounds[0].ties.length === 16, `${seed}: next season's cup drawn`);

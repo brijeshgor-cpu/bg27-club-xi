@@ -4,6 +4,7 @@ import { stream } from './rng.js';
 import { weeklyWage } from './player.js';
 import { askingPrice, willJoin, fmtMoney, WINDOW, MAX_SQUAD, MIN_SQUAD } from './transfers.js';
 import { weeklyWages, SPONSOR, TICKET } from './finance.js';
+import { book, blockedMove } from './reports.js';
 
 export const HALF_SEASON = 19, SEASON_OVER = 40;
 export const DEADLINE = r => r === 4 || r === 22;
@@ -181,7 +182,12 @@ export function respond(c, id, action, offer = {}) {
   const p = c.world.players[t.pid];
   const stale = staleReason(c, t, p);
   if (stale) { close(t, 'failed', stale); return { failed: true, message: stale }; }
-  if (action === 'walk') { close(t, 'failed', t.incoming ? 'You rejected the offer.' : 'You walked away.'); t.walked = true; return { failed: true, message: 'Talks ended' }; }
+  if (action === 'walk') {
+    close(t, 'failed', t.incoming ? 'You rejected the offer.' : 'You walked away.'); t.walked = true;
+    const buyer = clubOf(c, t.other);
+    if (t.kind === 'sell' && buyer && buyer.division < user(c).division) { blockedMove(c, p, buyer); say(t, 'note', `${p.name} is unhappy that you blocked the move.`); }
+    return { failed: true, message: 'Talks ended' };
+  }
   const rng = rngFor(c, t);
   if (t.stage === 'terms') return terms(c, t, p, action, offer, rng);
   if (t.kind === 'buy') return feeBuy(c, t, p, action, offer, rng);
@@ -252,7 +258,7 @@ function terms(c, t, p, action, offer, rng) {
   }
   const seller = t.other && clubOf(c, t.other);
   if (cl.budget < t.fee || cl.squad.length >= MAX_SQUAD) { close(t, 'failed', 'The deal could not be completed.'); return { failed: true, message: 'Deal could not be completed' }; }
-  cl.budget -= t.fee; cl.balance -= t.fee;
+  cl.budget -= t.fee; cl.balance -= t.fee; book(c, 'buys', -t.fee);
   if (seller) { seller.squad = seller.squad.filter(id => id !== p.id); seller.balance += t.fee; seller.budget += Math.round(t.fee * 0.6); }
   else c.world.freeAgents = c.world.freeAgents.filter(id => id !== p.id);
   p.clubId = cl.id; cl.squad.push(p.id); p.listed = false; p.wage = wage; p.contract = c.season + years; p.morale = Math.min(90, p.morale + 8);
@@ -274,7 +280,7 @@ function feeSell(c, t, p, action, offer, rng) {
   const fee = r.agree;
   removeFromLineup(c, p.id);
   cl.squad = cl.squad.filter(id => id !== p.id); b.squad.push(p.id); p.clubId = b.id; p.listed = false;
-  b.balance -= fee; b.budget = Math.max(0, b.budget - fee); cl.balance += fee; cl.budget += fee;
+  b.balance -= fee; b.budget = Math.max(0, b.budget - fee); cl.balance += fee; cl.budget += fee; book(c, 'sales', fee);
   if (p.wage < weeklyWage(p)) p.wage = weeklyWage(p);
   close(t, 'done', `${p.name} joins ${b.name} for ${fmtMoney(fee)}.`);
   news(c, `${p.name} sold to ${b.name} for ${fmtMoney(fee)}.`, 'good');
@@ -313,7 +319,7 @@ function loanIn(c, t, p, action, offer, rng) {
     }
   }
   if (cl.squad.length >= MAX_SQUAD) return { message: 'Your squad is full (32).' };
-  cl.budget -= fee; cl.balance -= fee; parent.balance += fee;
+  cl.budget -= fee; cl.balance -= fee; parent.balance += fee; book(c, 'loanOut', -fee);
   parent.squad = parent.squad.filter(id => id !== p.id); (parent.loanedOut ||= []).push(p.id);
   cl.squad.push(p.id); p.clubId = cl.id; p.listed = false;
   p.loan = { from: parent.id, share, until: t.until };
@@ -346,7 +352,7 @@ function loanOut(c, t, p, action, offer, rng) {
   }
   removeFromLineup(c, p.id);
   cl.squad = cl.squad.filter(id => id !== p.id); (cl.loanedOut ||= []).push(p.id);
-  x.squad.push(p.id); p.clubId = x.id; p.listed = false; x.balance -= fee; cl.balance += fee; cl.budget += fee;
+  x.squad.push(p.id); p.clubId = x.id; p.listed = false; x.balance -= fee; cl.balance += fee; cl.budget += fee; book(c, 'loanIn', fee);
   p.loan = { from: cl.id, share, until: t.until };
   close(t, 'done', `${p.name} goes on loan to ${x.name}.`);
   news(c, `${p.name} loaned to ${x.name} ${t.until === HALF_SEASON ? 'until January' : 'for the season'} (${fmtMoney(fee)}, they pay ${Math.round(share * 100)}% of wages).`, 'good');
