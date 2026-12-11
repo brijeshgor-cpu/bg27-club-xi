@@ -43,7 +43,7 @@ async function conclude(S) {
   cancelAnimationFrame(m.raf);
   const result = finish(m.st);
   const c = S.career;
-  const summary = C.processRound(c, { round: m.cfg.round, season: m.cfg.season, result });
+  const summary = C.processRound(c, { round: m.cfg.round, season: m.cfg.season, phase: m.cfg.phase, result });
   if (!summary) { S.busy = false; toast('This match was already played'); S.view = 'home'; render(); return; }
   const tbl = C.divTable(c, C.userClub(c).division);
   S.post = { result, cfg: m.cfg, u: m.u, names: m.names, before: m.before, posAfter: tbl.findIndex(r => r.id === c.userClubId) + 1, review: managerReview(result, m.u), summary, tab: 'summary', kind: m.cfg.fx.kind };

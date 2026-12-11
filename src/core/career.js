@@ -9,11 +9,13 @@ import { FORMATIONS } from './player.js';
 import { DEFAULT_TACTICS, projectXg } from './tactics.js';
 import { outcomeProbs } from './review.js';
 import { trainRound, seasonAgeing, academyIntake, refresh } from './development.js';
-import { roundFinance, prizeMoney, weeklyWages } from './finance.js';
+import { roundFinance, prizeMoney, weeklyWages, TICKET } from './finance.js';
 import { aiTransfers, WINDOW } from './transfers.js';
 import { wageBudgetFor, windowTick, closeWindow, loanReturns, contractExpiries, expiring, DEADLINE, HALF_SEASON, SEASON_OVER } from './negotiation.js';
 
-export const SAVE_VERSION = 2;
+import { createCup, cupPending, userTie, advanceCup, tieWinner, cupFinish, CUP_ROUNDS, CUP_NAME } from './cup.js';
+
+export const SAVE_VERSION = 3;
 export { DIVISIONS };
 
 export function previewWorld(seed) { return generateWorld(seed); }
@@ -52,6 +54,7 @@ function setupSeason(c) {
   const rng = stream(c.seed, c.season, 'fixtures');
   for (let d = 0; d < 4; d++) c.fixtures[d] = roundRobin(divClubs(c, d).map(x => x.id), rng);
   c.playoffs = {};
+  setupCup(c);
   const club = userClub(c), d = club.division;
   const ranked = divClubs(c, d).map(x => ({ id: x.id, s: clubStrength(c, x) })).sort((a, b) => b.s - a.s);
   const rank = ranked.findIndex(x => x.id === club.id) + 1;
@@ -63,9 +66,21 @@ function setupSeason(c) {
   if (!c.academy.length) c.academy = academyIntake(club, c.season, stream(c.seed, c.season, 'academy'), 3).map(p => { c.world.players[p.id] = p; p.clubId = null; p.academyOf = club.id; return p.id; });
 }
 
-/** The user's fixture this round, or null. */
+/** Seed the cup: clubs ranked within each division by last season's finish, else by strength. */
+export function setupCup(c) {
+  const order = {};
+  for (let d = 0; d < 4; d++) {
+    const last = x => { const h = x.history[x.history.length - 1]; return h && h.season === c.season - 1 ? (h.div - d) * 30 + h.pos : 100 - clubStrength(c, x); };
+    order[d] = divClubs(c, d).sort((a, b) => last(a) - last(b)).map(x => x.id);
+  }
+  c.cup = createCup(c.season, order, stream(c.seed, c.season, 'cup-draw'));
+}
+
+/** The user's fixture this round, or null. A pending cup tie comes before the league match. */
 export function userFixture(c) {
   const d = userClub(c).division;
+  const tie = userTie(c);
+  if (tie) return { ...tie, div: d, kind: `${CUP_NAME}: ${CUP_ROUNDS[c.cup.stage].name}`, cup: true, stage: c.cup.stage };
   if (c.round < LEAGUE_ROUNDS) { const fx = c.fixtures[d][c.round].find(f => f.h === c.userClubId || f.a === c.userClubId); return fx && { ...fx, div: d, kind: 'league' }; }
   const po = c.playoffs[d];
   if (!po) return null;
@@ -129,13 +144,13 @@ export function matchConfig(c, mode) {
   const mine = { club: me, players: squad(c), xi: c.lineup.xi, subs: c.lineup.subs, tactics: { ...c.tactics }, auto: { subs: mode !== 'interactive', tactics: false } };
   const theirs = { club: opp.club, players: squad(c, opp.club.id), xi: opp.xi, subs: opp.subs, tactics: opp.tactics, auto: { subs: true, tactics: true } };
   const userHome = fx.h === c.userClubId;
-  return { seed: `${c.seed}|${c.season}|${c.round}|${fx.h}|${fx.a}`, neutral: !!fx.neutral, home: userHome ? mine : theirs, away: userHome ? theirs : mine, userSide: userHome ? 0 : 1, round: c.round, season: c.season, fx };
+  return { seed: `${c.seed}|${c.season}|${c.round}|${fx.h}|${fx.a}${fx.cup ? '|cup' : ''}`, phase: fx.cup ? 'cup' : 'league', neutral: !!fx.neutral, home: userHome ? mine : theirs, away: userHome ? theirs : mine, userSide: userHome ? 0 : 1, round: c.round, season: c.season, fx };
 }
 
-function aiMatch(c, fx, rng) {
+function aiMatch(c, fx, rng, tag = '') {
   const h = clubById(c, fx.h), a = clubById(c, fx.a);
   const [hs, as] = setupPair(h, squad(c, h.id), a, squad(c, a.id), rng);
-  return simulate({ seed: `${c.seed}|${c.season}|${c.round}|${fx.h}|${fx.a}`, neutral: !!fx.neutral, home: { club: h, players: squad(c, h.id), xi: hs.xi, subs: hs.subs, tactics: hs.tactics }, away: { club: a, players: squad(c, a.id), xi: as.xi, subs: as.subs, tactics: as.tactics } });
+  return simulate({ seed: `${c.seed}|${c.season}|${c.round}|${fx.h}|${fx.a}${tag}`, neutral: !!fx.neutral, home: { club: h, players: squad(c, h.id), xi: hs.xi, subs: hs.subs, tactics: hs.tactics }, away: { club: a, players: squad(c, a.id), xi: as.xi, subs: as.subs, tactics: as.tactics } });
 }
 
 /** Apply a match result to players and the fixture. */
@@ -165,13 +180,18 @@ function recover(p, playedNow) {
   if (p.suspended > 0) p.suspended--;
 }
 
-function shootout(rng) { const a = rng.int(3, 5), b = a === 5 ? rng.int(3, 4) : rng.chance(0.5) ? a + 1 : a - 1; return [Math.max(a, b) === a ? a : b, Math.max(a, b) === a ? b : a].map(Number); }
+function shootout(rng) { const hi = rng.int(4, 5), lo = hi === 5 ? rng.int(2, 4) : rng.int(2, 3); return rng.chance(0.5) ? [hi, lo] : [lo, hi]; }
 
 /** Process a full round. `userRes` is the result of the user's match (if any). Idempotent per round. */
 export function processRound(c, userRes) {
   if (c.sacked || c.round >= SEASON_END) return null;
   if (userRes && (userRes.round !== c.round || userRes.season !== c.season)) return null; // stale or duplicate
   const rng = stream(c.seed, c.season, c.round, 'round');
+  if (cupPending(c)) {
+    if (userTie(c)) return userRes && userRes.phase === 'cup' ? playCupRound(c, userRes) : null;
+    playCupRound(c, null); // AI-only cup round, then carry on with the league round
+  }
+  if (userRes && userRes.phase === 'cup') return null; // stale cup result
   const ufx = userFixture(c);
   if (ufx && !userRes) return null; // user must play their match first
   const lists = [];
@@ -240,6 +260,40 @@ export function processRound(c, userRes) {
   return summary;
 }
 
+/** Play a midweek cup round. The league round number does not advance. */
+function playCupRound(c, userRes) {
+  const rng = stream(c.seed, c.season, c.round, 'cup'), i = c.cup.stage, R = CUP_ROUNDS[i], club = userClub(c);
+  const summary = { user: null, round: c.round, cup: true, stage: i };
+  const playedIds = new Set();
+  for (const fx of c.cup.rounds[i].ties) {
+    const isUser = fx.h === club.id || fx.a === club.id;
+    const res = isUser ? userRes.result : aiMatch(c, fx, rng, '|cup');
+    if (res.score[0] === res.score[1]) res.shootout = shootout(rng);
+    for (const id of applyResult(c, fx, res, rng)) playedIds.add(id);
+    if (!R.neutral) { const hc = clubById(c, fx.h); hc.balance += Math.round(hc.capacity * 0.8) * TICKET[hc.division]; }
+    if (isUser) summary.user = { fx, res };
+  }
+  for (const p of Object.values(c.world.players)) if (p.clubId) recover(p, playedIds.has(p.id));
+  if (summary.user) {
+    const { fx, res } = summary.user, u = fx.h === club.id ? 0 : 1, gf = res.score[u], ga = res.score[1 - u];
+    const won = tieWinner(fx) === club.id, r = gf > ga ? 'W' : gf < ga ? 'L' : won ? 'W' : 'L';
+    const opp = clubById(c, u === 0 ? fx.a : fx.h), gap = club.division - opp.division; // > 0: opponent from a higher division
+    c.results.push({ season: c.season, round: c.round, opp: opp.id, home: u === 0 && !fx.neutral, gf, ga, r, kind: 'cup' });
+    const st = c.stats; st.played++; st[r === 'W' ? 'w' : gf === ga ? 'd' : 'l']++; st.gf += gf; st.ga += ga;
+    c.board.confidence = Math.max(0, Math.min(100, c.board.confidence + (won ? 1 + Math.max(0, gap) * 1.5 + (i === CUP_ROUNDS.length - 1 ? 8 : 0) : -(gap < 0 ? 2 - gap : 0.5))));
+    addNews(c, `${CUP_NAME} ${R.name.toLowerCase()}: ${won ? 'through' : 'out'} after ${gf}–${ga} ${u === 0 && !fx.neutral ? 'vs' : fx.neutral ? 'v' : 'at'} ${opp.name}${res.shootout ? ` (pens ${res.shootout[u]}–${res.shootout[1 - u]})` : ''}.`, won ? 'good' : 'bad');
+    summary.cupResult = { won, next: won && i + 1 < CUP_ROUNDS.length ? CUP_ROUNDS[i + 1].name : null, trophy: won && i === CUP_ROUNDS.length - 1 };
+    c.lastMatch = { round: c.round, season: c.season, cup: true };
+  }
+  for (const n of advanceCup(c, rng, id => clubById(c, id))) addNews(c, n);
+  if (c.cup.winner) {
+    const w = clubById(c, c.cup.winner);
+    if (w.id === club.id) { c.stats.trophies.push(`${CUP_NAME} ${c.season}`); addNews(c, `${club.name} win the ${CUP_NAME}!`, 'good'); }
+    else addNews(c, `${w.name} win the ${CUP_NAME}.`);
+  }
+  return summary;
+}
+
 function setupPlayoffs(c) {
   for (let d = 1; d < 4; d++) {
     const t = divTable(c, d);
@@ -276,7 +330,8 @@ export function endSeason(c) {
   const me = moves.find(m => m.id === club.id);
   const met = upos <= c.board.objective.target || !!(me && me.to < me.from);
   const summary = { season: c.season, division: ud, pos: upos, pts: tables[ud][upos - 1].pts, objective: c.board.objective, met, promoted: me && me.to < me.from, relegated: me && me.to > me.from, champion: upos === 1, moves, tables };
-  c.history.push({ season: c.season, div: ud, pos: upos, pts: summary.pts, objective: c.board.objective.label, met, promoted: !!summary.promoted, relegated: !!summary.relegated });
+  c.history.push({ season: c.season, div: ud, pos: upos, pts: summary.pts, objective: c.board.objective.label, met, promoted: !!summary.promoted, relegated: !!summary.relegated, cup: cupFinish(c.cup, club.id) });
+  summary.cup = cupFinish(c.cup, club.id); summary.cupWinner = c.cup?.winner;
   if (upos === 1) c.stats.trophies.push(`${DIVISIONS[ud]} ${c.season}`);
   if (summary.promoted) c.stats.promotions++;
   c.board.confidence = Math.max(0, Math.min(100, c.board.confidence + (met ? 18 : -22) + (summary.promoted ? 10 : 0) - (summary.relegated ? 15 : 0)));
@@ -344,8 +399,8 @@ export function quickRound(c) {
   const cfg = matchConfig(c, 'instant');
   if (!cfg) return processRound(c, null);
   const result = simulate(cfg);
-  return processRound(c, { round: c.round, season: c.season, result });
+  return processRound(c, { round: c.round, season: c.season, phase: cfg.phase, result });
 }
 
 export function restoreRuntime(c) { setPidCounter(c.world.pidCounter || Object.keys(c.world.players).length + 100); }
-export { LEAGUE_ROUNDS, PLAYOFF_SEMI, PLAYOFF_FINAL, SEASON_END, zone };
+export { LEAGUE_ROUNDS, PLAYOFF_SEMI, PLAYOFF_FINAL, SEASON_END, zone, CUP_ROUNDS, CUP_NAME, cupFinish, tieWinner };

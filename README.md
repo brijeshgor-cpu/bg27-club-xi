@@ -44,12 +44,14 @@ src/core/            pure game logic, runs in Node and the browser
   finance.js         income and expenditure, investments
   transfers.js       asking prices, potential ranges, AI transfers
   negotiation.js     fee haggling, personal terms, loans, incoming bids, renewals, expiries
+  cup.js             National Cup: entry rules, random draws, prize money, results
   review.js          Manager Review and outcome probabilities
   career.js          orchestration: rounds, play-offs, season rollover, board, news
   save.js            IndexedDB, then localStorage, then memory; versioned migrate()
 src/ui/              rendering only (app.js, match.js, post.js, icons.js, badge.js)
 test/calibrate.mjs   automated engine and world tests
 test/negotiation.mjs transfer, loan, contract and save-upgrade tests
+test/cup.mjs         cup entry, bracket, determinism and save-upgrade tests
 ```
 
 ### How the engine works
@@ -95,6 +97,13 @@ Every check in the suite passes. Known weaknesses:
 
 ## Changelog
 
+- **2.3 National Cup**
+  - Knockout for all 80 clubs. League Two and the bottom 12 of League One (32 clubs) play a qualifying round. The 16 winners join the Premier Division, Championship and top 8 of League One in a 64-club first round. Then R2, R3, quarter-finals, semi-finals and a final; the semi-finals and final are at a neutral venue.
+  - Single matches, penalties if level, random draws. Ties are midweek, before matchdays 4, 8, 13, 18, 24, 30 and 38, so they cost fitness.
+  - Prize money per round (£25k qualifying to £2.5m for the winner, £1.2m for the runner-up). Home clubs keep the gate.
+  - Board confidence rewards giant-killings and punishes losing to lower-division sides. Cup wins count as trophies, and the cup run is recorded in season history.
+  - League › Cup tab shows every round's draw and results. The post-match screen shows whether you went through.
+  - Save format v3. Saves upgraded mid-season join the cup from the next season.
 - **2.2 Contracts, negotiation and loans**
   - Back-and-forth transfer talks. The selling club has a hidden minimum and limited patience. Counters close part of the gap each round; lowball offers cost extra patience. Once the fee is agreed, you agree wage and contract length with the player.
   - Loans of any player, including from Premier Division clubs, if he will drop down (ability up to 9 above your best player). Key players cost more and need full wages; others can be shared. Choose until January or for the season.

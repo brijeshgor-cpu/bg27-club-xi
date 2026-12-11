@@ -167,7 +167,8 @@ function seasonCard(c, tbl, pos) {
   return `<div class="card next"><div style="font-weight:700;font-size:20px">Season ${c.season} complete</div>
   <p style="margin:8px 0 0">${esc(club().name)} finished <b>${C.ordinal(pos)}</b> in the ${divName(d)} with ${tbl[pos - 1].pts} points.
   ${promoted ? '<b class="red">Promoted!</b>' : relegated ? '<b class="red">Relegated.</b>' : ''} Objective (${esc(c.board.objective.label.toLowerCase())}): <b>${met ? 'achieved' : 'missed'}</b>.</p>
-  ${pw ? `<p class="sm muted" style="margin:6px 0 0">Play-off winner: ${esc(C.clubById(c, pw).name)}</p>` : ''}</div>`;
+  ${pw ? `<p class="sm muted" style="margin:6px 0 0">Play-off winner: ${esc(C.clubById(c, pw).name)}</p>` : ''}
+  ${c.cup?.winner ? `<p class="sm muted" style="margin:6px 0 0">${C.CUP_NAME}: ${c.cup.winner === c.userClubId ? '<b class="red">Winners!</b>' : `${esc(C.cupFinish(c.cup, c.userClubId) || '')} · won by ${esc(C.clubById(c, c.cup.winner).name)}`}</p>` : ''}</div>`;
 }
 
 // ---------- squad ----------
@@ -348,7 +349,7 @@ function sheetTalk(t) {
 // ---------- league ----------
 function viewLeague() {
   const c = S.career, lg = S.ui.lg, d = lg.div ?? club().division;
-  const tabs = [['table', 'Table'], ['fixtures', 'Fixtures'], ['scorers', 'Scorers'], ['history', 'History']];
+  const tabs = [['table', 'Table'], ['fixtures', 'Fixtures'], ['cup', 'Cup'], ['scorers', 'Scorers'], ['history', 'History']];
   let body = '';
   if (lg.tab === 'table') {
     const t = C.divTable(c, d);
@@ -361,6 +362,8 @@ function viewLeague() {
     const fx = c.fixtures[d][r];
     body = `<div class="row between" style="margin-bottom:8px"><button class="iconbtn" data-act="lgRound" data-r="${r - 1}" ${r <= 0 ? 'disabled' : ''} aria-label="Previous">${icon('back')}</button><div style="font-weight:700">Matchday ${r + 1} · <span class="muted">${roundDate(c.season, r)}</span></div><button class="iconbtn" data-act="lgRound" data-r="${r + 1}" ${r >= 37 ? 'disabled' : ''} aria-label="Next">${icon('chev')}</button></div>
     <div class="list">${fx.map(f => { const h = C.clubById(c, f.h), a = C.clubById(c, f.a), me = f.h === c.userClubId || f.a === c.userClubId; return `<div class="li" style="${me ? 'font-weight:700' : ''}"><div class="grow t" style="text-align:right;${f.h === c.userClubId ? 'color:var(--red)' : ''}">${esc(h.name)}</div><div class="num" style="min-width:56px;text-align:center;font-weight:700">${f.hg != null ? `${f.hg} – ${f.ag}` : '<span class="muted">v</span>'}</div><div class="grow t" style="${f.a === c.userClubId ? 'color:var(--red)' : ''}">${esc(a.name)}</div></div>`; }).join('')}</div>`;
+  } else if (lg.tab === 'cup') {
+    body = cupView(c);
   } else if (lg.tab === 'scorers') {
     const ids = C.divClubs(c, d).flatMap(x => x.squad);
     const top = ids.map(P).filter(p => p && p.goals > 0).sort((a, b) => b.goals - a.goals || b.assists - a.assists).slice(0, 15);
@@ -368,13 +371,29 @@ function viewLeague() {
   } else {
     const h = c.history;
     body = `<div class="kv"><div><span>Matches</span><b>${c.stats.played}</b></div><div><span>Record</span><b>${c.stats.w}-${c.stats.d}-${c.stats.l}</b></div><div><span>Win rate</span><b>${c.stats.played ? Math.round(c.stats.w / c.stats.played * 100) : 0}%</b></div><div><span>Goals</span><b>${c.stats.gf}–${c.stats.ga}</b></div><div><span>Promotions</span><b>${c.stats.promotions}</b></div><div><span>Trophies</span><b>${c.stats.trophies.length}</b></div></div>
-    <div class="h2">Seasons</div><div class="list">${h.slice().reverse().map(s => `<div class="li"><span class="pos">S${s.season}</span><div class="grow"><div class="t">${C.ordinal(s.pos)} · ${divName(s.div)}</div><div class="s">${s.pts} pts · ${esc(s.objective)}: ${s.met ? 'achieved' : 'missed'}</div></div>${s.promoted ? `<span class="tag xi">UP</span>` : s.relegated ? '<span class="tag out">DOWN</span>' : ''}</div>`).join('') || '<div class="empty">Your first season is under way.</div>'}</div>
+    <div class="h2">Seasons</div><div class="list">${h.slice().reverse().map(s => `<div class="li"><span class="pos">S${s.season}</span><div class="grow"><div class="t">${C.ordinal(s.pos)} · ${divName(s.div)}</div><div class="s">${s.pts} pts · ${esc(s.objective)}: ${s.met ? 'achieved' : 'missed'}${s.cup ? ` · Cup: ${esc(s.cup)}` : ''}</div></div>${s.promoted ? `<span class="tag xi">UP</span>` : s.relegated ? '<span class="tag out">DOWN</span>' : ''}</div>`).join('') || '<div class="empty">Your first season is under way.</div>'}</div>
     ${c.stats.trophies.length ? `<div class="h2">Trophies</div><div class="list">${c.stats.trophies.map(t => `<div class="li">${icon('trophy')}<div class="grow t">${esc(t)}</div></div>`).join('')}</div>` : ''}`;
   }
   return `${header({ title: 'League' })}<main>
   <div class="chips">${C.DIVISIONS.map((n, i) => `<button class="chip ${d === i ? 'on' : ''}" data-act="lgDiv" data-d="${i}">${n}</button>`).join('')}</div>
   <div class="seg" style="margin:6px 0 14px">${tabs.map(([k, l]) => `<button class="${lg.tab === k ? 'on' : ''}" data-act="lgTab" data-k="${k}">${l}</button>`).join('')}</div>
   ${body}</main>`;
+}
+function cupView(c) {
+  const cup = c.cup;
+  if (!cup) return '<div class="empty">The National Cup starts next season.</div>';
+  const me = c.userClubId, fin = C.cupFinish(cup, me);
+  const divShort = id => divName(C.clubById(c, id).division);
+  const line = f => { const h = C.clubById(c, f.h), a = C.clubById(c, f.a), w = C.tieWinner(f), mine = f.h === me || f.a === me;
+    const nm = (cl, id, right) => `<div class="grow" style="min-width:0;${right ? 'text-align:right;' : ''}${w && w !== id ? 'opacity:.5;' : ''}"><div class="t" style="${id === me ? 'color:var(--red);' : ''}">${esc(cl.name)}</div><div class="s">${divShort(id)}</div></div>`;
+    return `<div class="li ${mine ? 'me' : ''}">${nm(h, f.h, true)}<div class="num" style="min-width:64px;text-align:center;font-weight:700">${f.hg != null ? `${f.hg} – ${f.ag}${f.pens ? `<div class="sm muted">pens ${f.pens[0]}–${f.pens[1]}</div>` : ''}` : 'v'}</div>${nm(a, f.a)}</div>`; };
+  const status = cup.winner ? `${esc(C.clubById(c, cup.winner).name)} won the cup.` : fin ? `${esc(club().name)}: out in the ${esc(fin.toLowerCase())}.` : cup.byes.includes(me) && cup.stage === 0 ? `${esc(club().name)} enter in the first round.` : `${esc(club().name)} are still in the cup.`;
+  const sel = S.ui.lg.cupRound ?? Math.min(cup.stage, C.CUP_ROUNDS.length - 1);
+  const R = C.CUP_ROUNDS[sel], ties = cup.rounds[sel].ties.slice().sort((x, y) => ((y.h === me || y.a === me) ? 1 : 0) - ((x.h === me || x.a === me) ? 1 : 0));
+  return `<div class="card"><div style="font-weight:700;font-size:18px">${icon('trophy')} ${C.CUP_NAME} · Season ${c.season}</div><p class="sm muted" style="margin:6px 0 0">All 80 clubs. League Two and the bottom 12 of League One qualify for the first round, where the top 48 clubs enter. One match per tie, penalties if level. Semi-finals and final at a neutral venue.</p><p style="margin:8px 0 0;font-weight:600">${status}</p></div>
+  <div class="chips" style="margin-top:12px">${C.CUP_ROUNDS.map((r, i) => `<button class="chip ${sel === i ? 'on' : ''}" data-act="cupRound" data-i="${i}" ${cup.rounds[i].ties.length ? '' : 'disabled'}>${r.key}</button>`).join('')}</div>
+  <div class="h2" style="margin-bottom:2px">${esc(R.name)}</div><p class="note" style="margin:0 0 10px">${cup.rounds[sel].played ? 'Played' : `Played before matchday ${R.at + 1}`} · ${fmtMoney(R.prize)} to each winner${R.runnerUp ? `, ${fmtMoney(R.runnerUp)} to the runner-up` : ''}</p>
+  <div class="list">${ties.map(line).join('') || '<div class="empty">Not drawn yet.</div>'}</div>`;
 }
 function playoffBlock(c, d) {
   const po = c.playoffs[d];
@@ -564,7 +583,7 @@ const A = {
   advance: async () => { if (S.busy) return; S.busy = true; try { C.processRound(S.career, null); await autosave(); } finally { S.busy = false; } },
   endSeason: async () => { if (S.busy) return; S.busy = true; try { const r = C.endSeason(S.career); if (r) toast(`Welcome to season ${S.career.season}`); await autosave(); } finally { S.busy = false; } },
   tfTab: d => { S.ui.tf.tab = d.k; }, tfPos: d => { S.ui.tf.pos = d.p; },
-  lgTab: d => { S.ui.lg.tab = d.k; }, lgDiv: d => { S.ui.lg.div = +d.d; }, lgRound: d => { S.ui.lg.round = Math.max(0, Math.min(37, +d.r)); },
+  lgTab: d => { S.ui.lg.tab = d.k; S.ui.lg.cupRound = null; }, cupRound: d => { S.ui.lg.cupRound = +d.i; }, lgDiv: d => { S.ui.lg.div = +d.d; }, lgRound: d => { S.ui.lg.round = Math.max(0, Math.min(37, +d.r)); },
   theme: d => { S.prefs.theme = d.v; applyTheme(); Save.setPref('theme', d.v); },
   saveNow: async () => { await autosave(); toast('Career saved'); },
   copyExport: async () => { try { await navigator.clipboard.writeText(Save.exportJSON(S.career)); toast('Copied to clipboard'); } catch { const t = document.getElementById('exp'); t.select(); toast('Select all and copy the text'); } },
