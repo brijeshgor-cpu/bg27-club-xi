@@ -3,9 +3,9 @@
 // the engine (a five-minute phase is simulated when it starts), the match clock (one match minute a second at 1×)
 // and the highlight clock (its own fixed pace, whatever the match speed). Highlights never change a result.
 import * as C from '../core/career.js';
-import { createMatch, step, finish, userSub, userTactics, commentary } from '../core/engine.js';
-import { FORMATIONS, FORMATION_NAMES, roleRating, familiarity, CUSTOM, formationLabel } from '../core/player.js';
-import { OPTIONS } from '../core/tactics.js';
+import { createMatch, step, finish, userSub, userTactics, userShape, commentary } from '../core/engine.js';
+import { FORMATIONS, FORMATION_NAMES, roleRating, familiarity, CUSTOM, formationLabel, ZONE_OF, placeIn, POS_LABEL } from '../core/player.js';
+import { OPTIONS, RUNS, RUN_FOR, runOf } from '../core/tactics.js';
 import { managerReview } from '../core/review.js';
 import { indexEvents, momentumBars, momentumSummary, markers, laneShares } from '../core/momentum.js';
 import { livePlayers, insights, pauseReason, pauseWorthy } from '../core/assistant.js';
@@ -245,11 +245,29 @@ function updateDom(m) {
 
 // ---------- Phase 2 panels ----------
 const FILTERS = { key: new Set(['goal', 'yellow', 'red']), chances: SHOT, changes: new Set(['sub', 'tactic', 'injury']) };
+/** Escape a commentary line and colour every name by team: yours in red, theirs in dark. */
+function namesHtml(m, txt, pairs) {
+  const list = pairs.filter(([n]) => n && n.length > 1).sort((a, b) => b[0].length - a[0].length);
+  const out = esc(txt);
+  if (!list.length) return out;
+  const map = new Map(list.map(([n, sd]) => [esc(n), sd]));
+  const re = new RegExp([...map.keys()].map(k => k.replace(/[.*+?^${}()|[\]\\]/g, '\\$&')).join('|'), 'g');
+  return out.replace(re, k => `<b class="pn ${map.get(k) === m.u ? 'me' : 'op'}">${k}</b>`);
+}
+function eventNames(m, e) {
+  const sd = e.side, op = sd == null ? null : 1 - sd, pairs = [[m.names[0], 0], [m.names[1], 1]];
+  if (sd == null) return pairs;
+  for (const k of ['name', 'name2']) if (e[k]) pairs.push([e[k], sd]);
+  for (const k of ['gk', 'blocker']) if (e[k]) pairs.push([e[k], op]);
+  if (e.shape) for (const p of lp(m)[sd]) pairs.push([surnameOf(p.name), sd]);
+  return pairs;
+}
+
 function feedHtml(m, limit) {
   const fl = limit ? null : FILTERS[m.evf];
   const rows = m.feed.filter(({ e }) => e.type === 'ht' || !fl || fl.has(e.type)).slice(0, limit || Infinity).map(({ e, txt }) => e.type === 'ht'
     ? `<div class="evsep"><span>Half-time</span><b>${e.score[0]} – ${e.score[1]}</b></div>`
-    : `<div class="ev ${e.type === 'goal' ? 'goal' : e.type === 'note' ? 'note' : ''}"><span class="m">${e.min}'</span><span class="evi ${e.type}${e.side === m.u ? ' me' : ''}"></span><span class="grow">${esc(txt)}${SHOT.has(e.type) && !txt.includes('xG') ? ` <span class="xgv">${e.xg.toFixed(2)} xG</span>` : ''}</span></div>`);
+    : `<div class="ev ${e.type === 'goal' ? 'goal' : e.type === 'note' ? 'note' : ''} ${e.side == null ? '' : e.side === m.u ? 'me' : 'op'}"><span class="m">${e.min}'</span><span class="evi ${e.type}${e.side === m.u ? ' me' : ''}"></span><span class="grow">${namesHtml(m, txt, eventNames(m, e))}${SHOT.has(e.type) && !txt.includes('xG') ? ` <span class="xgv">${e.xg.toFixed(2)} xG</span>` : ''}</span></div>`);
   return rows.join('') || `<div class="ev"><span class="m">${curMin(m)}'</span><span class="muted">${m.feed.length ? 'Nothing of this kind yet.' : 'The teams are out. Kick-off is moments away.'}</span></div>`;
 }
 
@@ -581,13 +599,16 @@ function drawHl(m, now) {
     if (goal) { const pr = Math.min(1, st.t / 900); g.globalAlpha = fade * 0.35 * (1 - pr); g.strokeStyle = red; g.lineWidth = 3; g.beginPath(); g.arc(X(1), Y(0.5), 8 + pr * 46, 0, Math.PI * 2); g.stroke(); }
     g.globalAlpha = fade * a; g.font = `800 ${Math.max(15, Math.min(22, W / 18))}px -apple-system, Inter, sans-serif`;
     const tw = g.measureText(word).width + 22, tx = Math.min(W - tw / 2 - 8, X(1 - 0.18)), ty = Y(0.5) < H / 2 ? Y(0.16) : Y(0.84);
-    g.fillStyle = goal ? red : ink; roundRect(g, tx - tw / 2, ty - 17, tw, 34, 10); g.fill();
-    g.fillStyle = goal ? '#FFFFFF' : bg; g.fillText(word, tx, ty + 1);
+    g.fillStyle = goal && h.side === m.u ? red : ink; roundRect(g, tx - tw / 2, ty - 17, tw, 34, 10); g.fill();
+    g.fillStyle = goal && h.side === m.u ? '#FFFFFF' : bg; g.fillText(word, tx, ty + 1);
   }
   g.globalAlpha = 1;
   // Caption: the commentary for this stage.
   const cap = st.name === 'BUILD_UP' ? h.lines.build : st.name === 'CHANCE_CREATION' ? h.lines.create[Math.max(0, sc.step - 1)] || h.lines.build : st.name === 'SHOT' ? h.lines.shot : h.lines.out;
-  if (cap !== m._cap) { m._cap = cap; const t = document.getElementById('mhlt'); if (t) t.textContent = cap || ''; }
+  if (cap !== m._cap) {
+    m._cap = cap; const t = document.getElementById('mhlt');
+    if (t) t.innerHTML = cap ? namesHtml(m, cap, [...eventNames(m, h.ev), ...h.players.flatMap(p => [[p.name, p.side], [surnameOf(p.name), p.side]])]) : '';
+  }
 }
 function arrow(g, x1, y1, x2, y2, c, a, w) {
   const ang = Math.atan2(y2 - y1, x2 - x1), len = Math.hypot(x2 - x1, y2 - y1); if (len < 6) return;
@@ -612,7 +633,7 @@ export const matchAction = {
     const S = window.__S, m = S.match, i = m?.ins.find(x => x.id === d.id); if (!i || m.done) return;
     holdForSheet(m);
     if (i.act.type === 'sub') { m.subOut = i.act.out; m.suggestIn = i.act.in; S.sheet = { type: 'subs' }; }
-    else { m.pendingT = { ...m.st.sides[m.u].tactics, ...i.act.tactics }; m.suggestT = true; S.sheet = { type: 'mtactics' }; }
+    else { m.pendingT = { ...m.st.sides[m.u].tactics, ...i.act.tactics }; m.suggestT = true; initShape(m); S.sheet = { type: 'mtactics' }; }
   },
   mPlayer: d => { const S = window.__S; if (S.match) S.sheet = { type: 'mplayer', id: d.id, side: +d.side }; },
   mSpeedSheet: () => { const S = window.__S; if (!S.match || S.match.done) return; S.sheet = { type: 'mspeed' }; },
@@ -621,7 +642,7 @@ export const matchAction = {
   mMark: d => { const m = window.__S.match; if (m) { m.markSel = m.markSel === +d.id ? null : +d.id; m.dirty = true; } },
   mHelp: () => { const S = window.__S, m = S.match; if (!m) return; if (!m.done) holdForSheet(m); S.sheet = { type: 'help', t: 'match' }; },
   mSubs: d => { const S = window.__S, m = S.match; if (!m || m.done) return; holdForSheet(m); m.subOut = d?.out || null; m.suggestIn = null; S.sheet = { type: 'subs' }; },
-  mTactics: () => { const S = window.__S, m = S.match; if (!m || m.done) return; holdForSheet(m); m.pendingT = { ...m.st.sides[m.u].tactics }; m.suggestT = false; S.sheet = { type: 'mtactics' }; },
+  mTactics: () => { const S = window.__S, m = S.match; if (!m || m.done) return; holdForSheet(m); m.pendingT = { ...m.st.sides[m.u].tactics }; m.suggestT = false; initShape(m); S.sheet = { type: 'mtactics' }; },
   mSubOut: d => { const m = window.__S.match; m.subOut = m.subOut === d.id ? null : d.id; m.suggestIn = null; },
   mSubIn: d => {
     const S = window.__S, m = S.match; if (!m.subOut || m.done) return;
@@ -636,9 +657,25 @@ export const matchAction = {
   },
   mSubDone: () => { const S = window.__S, m = S.match; if (!m) return; m.subOut = null; S.sheet = null; releaseSheet(m); },
   mSetT: d => { const m = window.__S.match; m.pendingT[d.k] = d.v; },
+  mShSel: d => {
+    const m = window.__S.match; if (!m?.shape) return;
+    const a = m.shape.find(x => x.id === m.shSel), b = m.shape.find(x => x.id === d.id); if (!b) return;
+    if (m.shSwap && a && b !== a && !b.gk) {
+      for (const k of ['role', 'x', 'y', 'slotI', 'run']) [a[k], b[k]] = [b[k], a[k]]; // the run belongs to the position
+      toast(`${surnameOf(a.name)} to ${a.role}, ${surnameOf(b.name)} to ${b.role}`);
+      m.shSel = null; m.shSwap = false; return;
+    }
+    m.shSwap = false; m.shSel = m.shSel === d.id || b.gk ? null : d.id;
+  },
+  mShSwap: () => { const m = window.__S.match; if (m?.shSel) m.shSwap = !m.shSwap; },
+  mShRun: d => { const m = window.__S.match, a = m?.shape?.find(x => x.id === m.shSel); if (a) a.run = d.v || null; },
+  mShReset: () => { const m = window.__S.match; if (m) { initShape(m); } },
   mApplyT: () => {
     const S = window.__S, m = S.match, cur = m.st.sides[m.u].tactics;
+    const newShape = m.pendingT.formation !== cur.formation;
     if (JSON.stringify(cur) !== JSON.stringify(m.pendingT)) { userTactics(m.st, m.u, m.pendingT); revealAction(m, m.st.events[m.st.events.length - 1]); m.ins = m.ins.filter(i => i.act?.type !== 'tactics'); }
+    if (!newShape && m.shape) applyShape(m);
+    m.shape = null; m.shSel = null; m.shSwap = false;
     S.sheet = null; releaseSheet(m);
   },
   resume: S => { if (S.match) releaseSheet(S.match); },
@@ -656,6 +693,7 @@ export const matchAction = {
     const m = S.match, t = m.pendingT;
     const seg = (k, opts) => `<div class="sm muted" style="margin:14px 0 6px">${{ mentality: 'Mentality', style: 'Playing style', press: 'Pressing', width: 'Width' }[k]}</div><div class="seg">${opts.map(o => `<button class="${t[k] === o ? 'on' : ''}" data-act="mSetT" data-k="${k}" data-v="${o}">${o}</button>`).join('')}</div>`;
     return `<h3>Tactics</h3><div class="chips">${[...FORMATION_NAMES, ...(FORMATIONS[CUSTOM] ? [CUSTOM] : [])].map(f => `<button class="chip ${t.formation === f ? 'on' : ''}" data-act="mSetT" data-k="formation" data-v="${f}">${formationLabel(f)}</button>`).join('')}</div>
+    ${shapeEditor(m)}
     ${seg('mentality', OPTIONS.mentality)}${seg('style', OPTIONS.style)}${seg('press', OPTIONS.press)}${seg('width', OPTIONS.width)}
     ${m.suggestT ? '<p class="note red">Your assistant\'s suggestion is selected. Nothing changes until you tap Apply.</p>' : ''}<button class="btn" style="margin-top:18px" data-act="mApplyT">Apply</button><p class="note">Changes affect the match from the next five-minute phase; nothing already played is altered.</p>`;
   },
@@ -674,6 +712,7 @@ function pitchSlots(m) {
   const engRole = new Map(side.onPitch.map(x => [x.p.id, x.role]));
   const on = lp(m)[m.u].filter(p => p.onPitch).map(p => ({ ...p, role: engRole.get(p.id) || p.role }));
   const used = new Set(), out = slots.map(([role, x, y]) => ({ role, x, y, p: null }));
+  for (const pl of side.onPitch) if (pl.slotI != null && out[pl.slotI] && pl.slot) out[pl.slotI] = { role: pl.role, x: pl.slot[0], y: pl.slot[1], p: null };
   for (const sl of out) { const p = on.find(q => !used.has(q.id) && q.role === sl.role); if (p) { sl.p = p; used.add(p.id); } }
   for (const sl of out) if (!sl.p) { const p = on.find(q => !used.has(q.id)); if (p) { sl.p = p; used.add(p.id); } }
   return out;
@@ -716,6 +755,110 @@ function subPitchSheet(m) {
   }
   return `<div class="hrow"><h3 style="margin:0">Substitutions</h3><span class="sm muted">${left} of 5 left</span></div>${pitch}${legend}${lower}
   <button class="btn ghost" style="margin-top:14px" data-act="mSubDone">Done</button>`;
+}
+
+// ---------- in-match player roles: positions, swaps and runs (this match only) ----------
+const SPX = x => 22 + x * 256, SPY = y => 386 - y * 380; // same pitch space as the pre-match tactics screen
+const RUN_DIR = { overlap: [0.1, 0.16], stay: [0, -0.07], beyond: [0, 0.17], hold: [0, -0.06], inside: [0.13, 0.08], outside: [0.09, 0.12], behind: [0, 0.15], drop: [0, -0.12] };
+
+/** A working copy of your players' spots and runs, edited in the tactics sheet and applied with Apply. */
+function initShape(m) {
+  const side = m.st.sides[m.u], eng = new Map(side.onPitch.map(pl => [pl.p.id, pl]));
+  m.shape = pitchSlots(m).map((sl, i) => sl.p && { id: sl.p.id, name: sl.p.name, role: sl.role, x: sl.x, y: sl.y, slotI: i, run: eng.get(sl.p.id)?.run || null, gk: sl.role === 'GK' }).filter(Boolean);
+  m.shSel = null; m.shSwap = false;
+}
+
+function applyShape(m) {
+  const side = m.st.sides[m.u], eng = new Map(side.onPitch.map(pl => [pl.p.id, pl]));
+  const plan = [], said = [];
+  for (const a of m.shape) {
+    const pl = eng.get(a.id); if (!pl || a.gk) continue;
+    const run = a.run && runOf(a.role, a.run) ? a.run : null;
+    const moved = pl.role !== a.role, spot = !pl.slot || Math.abs(pl.slot[0] - a.x) > 1e-6 || Math.abs(pl.slot[1] - a.y) > 1e-6, ran = run !== (pl.run || null);
+    if (!moved && !spot && !ran) continue;
+    plan.push({ id: a.id, role: a.role, slot: [a.x, a.y], slotI: a.slotI, run });
+    const n = surnameOf(a.name);
+    if (moved) said.push(`${n} moves to ${POS_LABEL[a.role] || a.role}${run ? ` (${RUNS[run].label.toLowerCase()})` : ''}`);
+    else if (ran) said.push(run ? `${n} told to ${RUNS[run].label.toLowerCase()}` : `${n} back to his normal role`);
+    else said.push(`${n} takes up a new position`);
+  }
+  if (!plan.length) return;
+  const text = said.length > 2 ? `${said.slice(0, 2).join(', ')} and ${said.length - 2} more change${said.length > 3 ? 's' : ''}` : said.join(', ');
+  if (userShape(m.st, m.u, plan, text)) { revealAction(m, m.st.events[m.st.events.length - 1]); toast('Player changes apply from the next phase'); }
+}
+
+function shapeArrow(a) {
+  if (!runOf(a.role, a.run)) return '';
+  let [dx, dy] = RUN_DIR[a.run];
+  const sd = a.x < 0.5 ? -1 : 1;
+  if (a.run === 'inside') dx *= -sd; else if (a.run === 'overlap' || a.run === 'outside') dx *= sd;
+  const x1 = SPX(a.x), y1 = SPY(a.y) - (dy > 0 ? 17 : -17), x2 = SPX(Math.max(0.03, Math.min(0.97, a.x + dx))), y2 = SPY(a.y + dy) - (dy > 0 ? 17 : -17);
+  return `<path class="runa" d="M${x1.toFixed(1)} ${y1.toFixed(1)}L${x2.toFixed(1)} ${y2.toFixed(1)}" marker-end="url(#mRunHead)"/>`;
+}
+
+function shapeEditor(m) {
+  const cur = m.st.sides[m.u].tactics;
+  if (m.pendingT.formation !== cur.formation) return '<div class="sm muted" style="margin:14px 0 6px">Players</div><p class="note">Apply the new formation first, then open Tactics again to move players and set their runs.</p>';
+  if (!m.shape) initShape(m);
+  const sel = m.shape.find(a => a.id === m.shSel);
+  const marks = m.shape.map(a => {
+    const X = SPX(a.x), Y = SPY(a.y), on = a.id === m.shSel, cand = m.shSwap && !on && !a.gk;
+    return `<g class="sp tp ${a.gk ? 'gk' : ''} ${on ? 'sel' : ''} ${cand ? 'cand' : ''}" data-act="mShSel" data-id="${a.id}" role="button" aria-label="${esc(a.name)}, ${a.role}${a.run ? ', ' + RUNS[a.run].label : ''}">
+      <circle cx="${X}" cy="${Y}" r="22" class="hit"/><circle cx="${X}" cy="${Y}" r="14" class="dot"/>
+      <text x="${X}" y="${Y + 4.5}" class="ovr" style="font-size:11px">${a.role}</text>
+      <text x="${X}" y="${Y + 28}" class="nm">${esc(surnameOf(a.name))}</text></g>`;
+  }).join('');
+  const pitch = `<svg class="subpitch tacpitch" viewBox="0 0 300 410" role="img" aria-label="Your players' positions and runs">
+    <defs><marker id="mRunHead" viewBox="0 0 10 10" refX="6" refY="5" markerWidth="5" markerHeight="5" orient="auto-start-reverse"><path d="M0 0L10 5L0 10z" fill="var(--red)"/></marker></defs>
+    <rect x="6" y="6" width="288" height="398" rx="10" class="pf"/><path d="M6 205h288" class="pl"/><circle cx="150" cy="205" r="34" class="pl"/>
+    <rect x="80" y="6" width="140" height="56" class="pl"/><rect x="80" y="348" width="140" height="56" class="pl"/>
+    ${m.shape.map(shapeArrow).join('')}${marks}</svg>`;
+  let panel;
+  if (!sel) panel = '<p class="note center" style="margin-top:4px"><b>Tap</b> a player to set his run or swap him with a team-mate. <b>Drag</b> a player to move him within his area: his role changes with where he stands.</p>';
+  else {
+    const opts = RUN_FOR[sel.role] || [], run = runOf(sel.role, sel.run) ? sel.run : null;
+    panel = `<div class="subhead"><div><b>${esc(sel.name)}</b><div class="sm muted">${POS_LABEL[sel.role] || sel.role}${run ? ' · ' + RUNS[run].label : ''}</div></div><button class="linkbtn sm" data-act="mShSel" data-id="${sel.id}">Done</button></div>
+    ${opts.length ? `<div class="seg runseg" style="margin-top:8px">${[null, ...opts].map(k => `<button class="${run === k ? 'on' : ''}" data-act="mShRun" data-v="${k || ''}">${k ? RUNS[k].label : 'Default'}</button>`).join('')}</div><p class="note">${run ? RUNS[run].desc : 'No special run: he plays the role as normal.'}</p>` : '<p class="note">No runs for this role.</p>'}
+    <button class="btn ghost" style="margin-top:8px" data-act="mShSwap">${m.shSwap ? 'Tap a team-mate to swap with… (cancel)' : 'Swap position with a team-mate'}</button>`;
+  }
+  const changed = (() => { const eng = new Map(m.st.sides[m.u].onPitch.map(pl => [pl.p.id, pl])); return m.shape.some(a => { const pl = eng.get(a.id); return pl && !a.gk && (pl.role !== a.role || (pl.run || null) !== (runOf(a.role, a.run) ? a.run : null) || !pl.slot || pl.slot[0] !== a.x || pl.slot[1] !== a.y); }); })();
+  return `<div class="hrow" style="margin:16px 0 0"><div class="sm muted">Players</div>${changed ? '<button class="linkbtn sm" data-act="mShReset">Undo player changes</button>' : ''}</div>${pitch}${panel}`;
+}
+
+// Drag a player within his area (defence, midfield or attack), like the pre-match custom shape editor.
+let shDrag = null, shDragEnd = 0;
+if (typeof document !== 'undefined') {
+  document.addEventListener('pointerdown', e => {
+    const g = e.target.closest?.('.tacpitch g.tp'); if (!g || g.classList.contains('gk')) return;
+    const m = window.__S?.match, a = m?.shape?.find(x => x.id === g.dataset.id); if (!a) return;
+    shDrag = { g, svg: g.ownerSVGElement, a, zone: ZONE_OF[a.role], x0: e.clientX, y0: e.clientY, moved: false, to: [a.role, a.x, a.y] };
+    g.setPointerCapture?.(e.pointerId);
+  });
+  document.addEventListener('pointermove', e => {
+    if (!shDrag) return;
+    if (!shDrag.moved && Math.hypot(e.clientX - shDrag.x0, e.clientY - shDrag.y0) < 6) return;
+    shDrag.moved = true; e.preventDefault();
+    const pt = shDrag.svg.createSVGPoint(); pt.x = e.clientX; pt.y = e.clientY;
+    const q = pt.matrixTransform(shDrag.svg.getScreenCTM().inverse());
+    const to = placeIn(shDrag.zone, (q.x - 22) / 256, (386 - q.y) / 380);
+    const clash = window.__S.match.shape.some(b => b !== shDrag.a && Math.hypot((b.x - to[1]) * 0.75, b.y - to[2]) < 0.085);
+    if (!clash) shDrag.to = to;
+    const [r, x, y] = shDrag.to;
+    shDrag.g.setAttribute('transform', `translate(${(SPX(x) - SPX(shDrag.a.x)).toFixed(1)} ${(SPY(y) - SPY(shDrag.a.y)).toFixed(1)})`);
+    shDrag.g.classList.add('dragging'); const t = shDrag.g.querySelector('text.ovr'); if (t) t.textContent = r;
+  }, { passive: false });
+  document.addEventListener('pointerup', () => {
+    if (!shDrag) return;
+    const d = shDrag; shDrag = null; if (!d.moved) return;
+    shDragEnd = Date.now();
+    const [r, x, y] = d.to, before = d.a.role;
+    d.a.role = r; d.a.x = x; d.a.y = y;
+    if (d.a.run && !runOf(r, d.a.run)) d.a.run = null;
+    if (before !== r) toast(`${surnameOf(d.a.name)} would play as ${POS_LABEL[r] || r}`);
+    render();
+  });
+  // The click that ends a drag is not a tap.
+  document.addEventListener('click', e => { if (Date.now() - shDragEnd < 400 && e.target.closest?.('.tacpitch')) { e.stopPropagation(); e.preventDefault(); } }, true);
 }
 
 /** Player panel: one player's match so far. */

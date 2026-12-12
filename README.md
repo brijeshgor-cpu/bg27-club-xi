@@ -65,6 +65,7 @@ test/season.mjs      season review agrees with table, ledger, cup bracket and bo
 test/manager.mjs     long auto-managed careers: sacking rate, ultimatums, job moves, requests
 test/live.mjs        live match: events agree with results, momentum built from events, changes only affect the future
 test/highlights.mjs  highlights: every goal gets one, counts per mode, well-formed scenes, results unchanged
+test/shape.mjs       in-match swaps, moved positions and runs: only the future changes, keeper stays, roles matter
 test/shotbook.mjs    season shot book, heatmap mass and chance network agree with the engine
 test/analysis.mjs    phases and zones add up to the match; the model's expectation predicts what a change does
 test/assistant.mjs   live player stats match the engine, advice never changes the match and helps when followed
@@ -121,6 +122,8 @@ Every check in the suite passes. Known weaknesses:
 - **Wealth concentrates in the Premier Division.** About 10 of 80 clubs carry some debt at any time.
 
 ## Changelog
+
+- **Whose player is whose, and in-match player roles.** Commentary and highlight captions now colour names by team: yours in red with a red bar, the opposition's in bold dark with a dark bar. A goal's outcome box is red only for your goals. The in-match Tactics sheet adds your players on a pitch: tap a player to set his run (the same runs as before the match), swap two players' positions, or drag a player within his area to change his role. These changes last for this match only and, like everything else, apply from the next five-minute phase. New test: `node test/shape.mjs`.
 
 - **Live match centre and key highlights.** The 22-player 2D view is gone. The live tab now opens on a commentary feed (newest first, quiet spells summarised at most once a phase), with momentum, compact stats and the assistant below. For big moments (clear chances, through balls, counters, big saves, woodwork, dangerous set pieces, penalties and goals) the feed gives way to an animated highlight of the 3–6 players involved: build-up, chance, shot, then the outcome (GOAL, SAVED, BLOCKED, WIDE, OVER, OFF THE POST, OFF THE CROSSBAR). The outcome is not revealed before the shot, the match clock stops while it plays, and Skip highlight jumps to the outcome. Settings (before or during a match): Highlights Extended / Key (default) / Goals only / Off (commentary only), and Highlight speed Normal / Fast. Key shows about 8–9 highlights a match, of which about a third are goals. Match speed now changes only the clock: about 1½ minutes a match at 1× plus highlights. The engine now tells a shot off the crossbar from one off the post (results unchanged), and the assistant adds observations: a tiring full-back, a tired midfield, possession without chances, space behind your defence and a working counter-attack. New test: `node test/highlights.mjs`.
 

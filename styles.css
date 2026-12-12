@@ -596,3 +596,16 @@ table.halves { width: 100%; border-collapse: collapse; font-size: 15px; }
 @keyframes scorepulse { 0% { color: var(--red); transform: scale(1.12); } 100% { color: inherit; transform: scale(1); } }
 @media (prefers-reduced-motion: reduce) { .mfeedl, .mhl { transition: none; } .score2.pulse { animation: none; } }
 #mskip[hidden] { display: none; }
+/* in-match player editor */
+.tacpitch { max-width: 360px; }
+.tacpitch .tp:not(.gk) { cursor: grab; touch-action: none; }
+.tacpitch .tp.dragging { cursor: grabbing; }
+.tacpitch .runa { stroke: var(--red); stroke-width: 2.2; fill: none; stroke-linecap: round; stroke-dasharray: 5 3; }
+.tacpitch .sp.cand .dot { stroke: var(--red); stroke-width: 2; stroke-dasharray: 3 2; }
+/* commentary: whose player is whose */
+.feed .ev { border-left: 3px solid transparent; padding-left: 8px; }
+.feed .ev.me { border-left-color: var(--red); }
+.feed .ev.op { border-left-color: var(--ink); }
+.pn { font-weight: 700; }
+.pn.me { color: var(--red); }
+.pn.op { color: var(--ink); }

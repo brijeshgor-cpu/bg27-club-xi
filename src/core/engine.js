@@ -292,6 +292,27 @@ export function userSub(st, sideIdx, outId, inId) {
   return out ? doSub(st, s, outId, inId, st.minute, out.role, 'manager', true) : false;
 }
 export function userTactics(st, sideIdx, t) { setTactics(st, st.sides[sideIdx], t, true); }
+/**
+ * Your changes to individual players during a match: where each plays (role and spot in the shape) and his run.
+ * plan: [{ id, role, slot: [x, y], slotI, run }]. The keeper stays in goal. Affects only what is still to be played.
+ */
+export function userShape(st, sideIdx, plan, text) {
+  const s = st.sides[sideIdx], p0 = projNow(st, s);
+  let n = 0;
+  for (const c of plan) {
+    const pl = s.onPitch.find(x => x.p.id === c.id); if (!pl || pl.role === 'GK') continue;
+    if (c.role && c.role !== 'GK' && c.role !== pl.role) { pl.role = c.role; s.ps.get(pl.p.id).role = c.role; n++; }
+    if (c.slot && (c.slot[0] !== pl.slot?.[0] || c.slot[1] !== pl.slot?.[1])) { pl.slot = [c.slot[0], c.slot[1]]; n++; }
+    if (c.slotI != null) pl.slotI = c.slotI;
+    const run = c.run && runOf(pl.role, c.run) ? c.run : null;
+    if (run !== (pl.run || null)) { pl.run = run; n++; }
+  }
+  if (!n) return false;
+  const ev = { t: st.t, min: st.minute, type: 'tactic', side: s.idx, from: { ...s.tactics }, to: { ...s.tactics }, shape: text || 'player roles', user: true, seg: st.seg, proj: [p0, projNow(st, s)] };
+  push(st, ev);
+  st.userActions.push(ev);
+  return true;
+}
 
 /**
  * Match rating from what the player did: every pass, dribble, tackle, interception, header, shot, goal and
@@ -360,6 +381,7 @@ export function commentary(e, names) {
     case 'injury': return `${e.name} (${team}) is injured.`;
     case 'sub': return `Substitution ${team}: ${e.name} replaces ${e.name2}${e.reason === 'injury' ? ' (injury)' : ''}.`;
     case 'tactic': {
+      if (e.shape) return `${team}: ${e.shape}.`;
       const ch = Object.keys(e.to).filter(k => e.to[k] !== e.from[k]).map(k => `${e.to[k]}`).join(', ');
       return `${team} switch to ${ch}.`;
     }
