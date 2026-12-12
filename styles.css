@@ -106,6 +106,7 @@ main.full { padding-bottom: calc(24px + var(--safe-b)); }
 .link { color: var(--red); font-weight: 600; font-size: 15px; min-height: 44px; padding: 0 4px; }
 .chips { display: flex; gap: 8px; overflow-x: auto; scrollbar-width: none; padding: 2px 0 6px; }
 .chips::-webkit-scrollbar { display: none; }
+.chips.wrap { flex-wrap: wrap; overflow-x: visible; }
 .chip { flex: none; min-height: 40px; padding: 0 16px; border-radius: 999px; background: var(--bg2); font-weight: 600; font-size: 15px; white-space: nowrap; }
 .chip.on { background: var(--red); color: #fff; }
 .seg { display: grid; grid-auto-flow: column; grid-auto-columns: 1fr; background: var(--bg2); border-radius: 999px; padding: 4px; gap: 4px; }

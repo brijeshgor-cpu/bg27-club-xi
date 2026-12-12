@@ -46,7 +46,7 @@ export function boardRound(c, x) {
     else out.ultimatum = { ...u };
   } else if (x.round >= 5 && x.round <= 37 - 3 && b.confidence < line + ULT_MARGIN && !(u && u.season === c.season)) {
     const matches = Math.min(ULT_MATCHES, 37 - x.round);
-    const need = Math.round(matches * expectedPpg(x.rank, x.div) * 0.7);
+    const need = Math.round(matches * expectedPpg(x.rank, x.div) * 0.85); // a real improvement, not just avoiding collapse
     b.ultimatum = { season: c.season, from: x.round + 1, matches, need, pts: 0, played: 0, done: null };
     out.ultimatum = { ...b.ultimatum, issued: true };
     news(c, `Board ultimatum: take ${need} points from the next ${matches} league matches or you will be sacked.`, 'bad');

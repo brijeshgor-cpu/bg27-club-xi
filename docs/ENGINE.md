@@ -1,7 +1,8 @@
 # BG27 Club XI match engine: audit, baseline and realism work
 
-Engine version **2.0** (`ENGINE_VERSION` in `src/core/engine.js`). Bump it with any change meant to move results.
-Phase 2 (engine 2.0) is at the end of this file; sections 1–6 are the Phase 1 audit of engine 1.0, kept as the baseline.
+Engine version **3.0** (`ENGINE_VERSION` in `src/core/engine.js`). Bump it with any change meant to move results.
+Phase 3 (engine 3.0, tactical realism) is at the end of this file, after Phase 2 (engine 2.0); sections 1–6 are the
+Phase 1 audit of engine 1.0, kept as the baseline.
 
 ## How to reproduce every number here
 
@@ -218,3 +219,105 @@ spread 0.6 ppg, and the best combination still has an unfavourable matchup.
 8. **The board sacks too rarely early on** (`test/manager.mjs` fails): 0 of 32 first-four-season spells end in a
    sacking (8% over all 64 seasons; real EFL turnover is far higher). With less predictable tables, results-based
    confidence rarely falls to the line. Board tuning goes with AI manager profiles in Phase 3.
+
+# Phase 3: tactical realism (engine 3.0)
+
+Working rule for this phase (see `CLAUDE.md`): one tuning pass per mechanism, judged on whether the behaviour is
+believable and the trade-off is real, not on hitting a statistic.
+
+## 12. Eight playing styles
+
+`STYLES` in `sim.js`. A style only changes behaviour: which options players prefer, how quickly the ball moves, where
+players stand and what happens when the ball is lost. None makes any player better at anything.
+
+| Style | What it changes in the engine | What it should cost |
+|---|---|---|
+| Balanced | nothing (the reference) | nothing |
+| Possession | values the ball more, prefers short passes, avoids lofted balls, waits longer before passing | slow: a set defence has time to reset; few counters |
+| Tiki-taka | as Possession but quick (less time on the ball), team-mates move off markers (lower chance a defender reaches the receiver) | one-touch play under pressure is harder (press term ×1.3), so it leans on passing and composure |
+| Gegenpressing | for 5 s after losing the ball: the nearest three swarm it, extra challenges, the side squeezes up behind | +22% running; space behind a beaten press |
+| Counter-attacking | deeper, narrower, more compact near goal; many players break forward on a turnover; fewer forward in settled play | gives up possession and territory |
+| Direct | long balls forward preferred; players get up for the knock-down; quicker clearances | less accurate, less of the ball. Long balls are now an aerial/strength contest (all styles) |
+| Wing play | full-backs push on, wingers hold the touchline, the ball goes wide, crosses valued more | full-backs caught upfield when the ball is lost; wide players run more |
+| Low block | deepest line, narrowest shape, most compact near goal, presses only in its own half | invites pressure, creates little; saves energy |
+
+Also new for every style: a packed box blocks more shots (up to 4 bodies in the shot lane, 14% each). This is the
+mechanism by which deep defending protects the goal; before it, sitting deep only invited pressure.
+
+**Style experiments** (600 paired seeds each, each style vs Balanced, same match otherwise; * = outside the 95% CI):
+
+| Style vs Balanced | Points | Possession | xG for | xG against | Pass acc. | Signature | Fitness at end |
+|---|---|---|---|---|---|---|---|
+| Possession | +0.03 | **+3.6** | **−0.15** | **−0.09** | **+3.2%** | fewer tackles (−4.3) | 0 |
+| Tiki-taka | +0.02 | +0.1 | **−0.12** | −0.01 | **+3.1%** | less long-ball and wide xG | **−0.6** |
+| Gegenpressing | +0.09 | −0.2 | **+0.22** | **+0.12** | −0.6% | press-win xG **+0.07** | **−2.5** |
+| Counter-attacking | −0.09 | **−0.3** | −0.02 | **+0.14** | 0 | fewer tackles (−3.2) | **+0.5** |
+| Direct | +0.05 | **−2.2** | **+0.15** | **+0.08** | **−2.1%** | long-ball xG **+0.08** | 0 |
+| Wing play | −0.07 | **−0.8** | −0.07 | +0.02 | −0.9% | wide xG **+0.05** | **−0.5** |
+| Low block | **−0.21** | −0.2 | **−0.20** | +0.03 | +0.9% | tackles **−8.2** | **+1.2** |
+
+Bold: outside the 95% interval. With a squad 6 points weaker on every attribute, Low block is still −0.13 ppg
+(xG against unchanged) and Counter-attacking −0.10: deep defending does not yet protect the goal (see 15).
+
+Reading: every style has a recognisable signature and a cost, and none is a significant free gain in points
+(Gegenpressing, the best, is +0.09 and n.s., paid for in fitness). Low block is a measurable loss.
+
+**Suitability** (800 pairs; same squad with passing ±8, or forwards' pace ±10):
+
+| Same squad, passing +8 vs −8 | Points | xG for |
+|---|---|---|
+| Balanced | +0.69 | +0.78 |
+| Tiki-taka | +0.58 | +0.64 |
+| Possession | +0.53 | +0.71 |
+| **Forwards' pace +10 vs −10** | | |
+| Balanced | +0.08 | +0.22 |
+| Counter-attacking | +0.16 | +0.16 |
+
+An earlier run of the same experiments put Tiki-taka and Possession ahead of Balanced on passing: the differences
+between styles are within noise. Passing matters a great deal under every style; no style yet leans on it measurably more.
+
+
+## 13. Familiarity and chemistry
+
+`tacticFam`, `chemOf`, `learnTactics`, `addChem` in `tactics.js`; applied in `sim.js` (`sty`).
+- A club learns a formation and a style by playing them: 45% when new, about 85% after ten matches, 100% eventually;
+  unused ones drift back towards 45%. The user's club starts settled in the previous manager's formation and style
+  (and Balanced). AI clubs are settled in what they play.
+- A player's chemistry is matches played for his club (full at 10); a new signing starts at 0.
+- Effect: organisation (interceptions, finding a team-mate) up to about 5% worse for a side new to everything, and a
+  style's benefits (movement, compactness, counter-press) arrive in proportion to how well it is learned while its
+  costs apply in full. No player attribute changes, so nothing is counted twice.
+- Shown only as a line in the Tactics assessment ("still learning tiki-taka, 63% familiar"). No new screens.
+
+Experiment (1,000 pairs): settled (100%, chemistry full) vs new to formation, style and players: xG for +0.14
+(significant), xG against −0.02, points +0.05 (n.s.). Deliberately modest.
+
+## 14. AI managers and the board
+
+- Every AI club has a manager profile (`managerProfile` in `ai.js`): a preferred style drawn from the club's old
+  personality (attacking, defensive, pressing, balanced) and a pragmatism level. He plays his style if the XI suits it
+  (`styleSuits`: passing for Possession/Tiki-taka, stamina for Gegenpressing, pace for Counter-attacking, wide players
+  for Wing play), otherwise falls back. A pragmatist sits in a low block or counters against a much stronger side.
+  In matches: chasing a game, deep styles are dropped, and late on a pragmatist goes direct; protecting a late
+  one-goal lead, a pragmatist drops into a low block. Profiles come from their own seeded stream: the world is unchanged.
+- Board: an ultimatum now asks for 85% of the expected points rate (was 70%), and each result moves confidence a
+  little more against expectation (×2.2, was ×1.8). BOARD_LINE
+
+## 15. Still wrong, in priority order
+
+1. **Deep defending does not protect the goal.** Low block and Counter-attacking concede as much xG as Balanced,
+   even for a clearly weaker side, so Low block is a points loss (−0.21; −0.13 as underdog). Same root as Phase 2's
+   neutral Defensive mentality: a deeper line lets the opponent into high-value areas, and compactness (interceptions,
+   blocked shots) does not offset it. Needs box defending: marking runners in the box, cut-back lanes, shot quality
+   under numbers. First item for Phase 4. The UI no longer claims a low block concedes few chances.
+2. **Fast breaks are rare in every style** (counter xG about 0.04 a match, 3% of xG). Raising how hard a side breaks
+   barely changes it: attacks fizzle in midfield because a ball into space in your own half is valued little unless
+   few defenders are goal-side. Needs a transition value model (Phase 4). Until then Counter-attacking is mostly a
+   compact defensive style, and forwards' pace does not matter more under it.
+3. **Tiki-taka is slightly sterile for average squads** (fewer chances, no possession gain); its edge with good
+   passers is within noise; no style yet leans measurably more on its key attribute.
+4. Substitutions still add nothing measurable (Phase 2 item 1).
+5. Possession spread improved by style (Possession +3 points, Direct −2.5) but is still narrower than real.
+6. Familiarity effects are deliberately small: a fully new side vs a settled one is +0.14 xG for the settled side,
+   not significant in points over 1,000 pairs.
+7. Leadership, adaptability and teamwork from the spec do not exist as player attributes; chemistry is time at the club only.

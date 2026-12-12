@@ -2,7 +2,7 @@
 import * as C from '../core/career.js';
 import * as Save from '../core/save.js';
 import { FORMATIONS, FORMATION_NAMES, POS_LABEL, familiarity, roleRating, formIndex, CUSTOM, ZONE_OF, ZONES, placeIn, setCustomFormation, formationLabel } from '../core/player.js';
-import { OPTIONS, assess, projectXg, RUNS, RUN_FOR, runOf } from '../core/tactics.js';
+import { OPTIONS, assess, projectXg, RUNS, RUN_FOR, runOf, tacticFam } from '../core/tactics.js';
 import { lineupRatings, available } from '../core/ai.js';
 import { outcomeProbs } from '../core/review.js';
 import { TRAINING, INTENSITY } from '../core/development.js';
@@ -101,7 +101,7 @@ function viewStart() {
 // ---------- opposition scouting report ----------
 const STYLE_TXT = {
   mentality: { Defensive: 'sit deep and keep men behind the ball', Balanced: 'keep a balance between attack and defence', Attacking: 'commit players forward' },
-  style: { Possession: 'build patiently and keep the ball', Direct: 'go long early to bypass midfield', Counter: 'let you have the ball and break quickly' },
+  style: { Balanced: 'mix their game', Possession: 'build patiently and keep the ball', 'Tiki-taka': 'move the ball quickly in short triangles', Gegenpressing: 'swarm the ball the moment they lose it', 'Counter-attacking': 'sit compact and break quickly', Direct: 'go long early and fight for second balls', 'Wing play': 'get the ball wide and cross', 'Low block': 'defend deep and narrow and wait for you' },
   press: { Low: 'drop off rather than press', Medium: 'press in spells', High: 'press high up the pitch' },
   width: { Narrow: 'stay narrow and crowd the middle', Balanced: 'use the whole pitch', Wide: 'stretch the play wide' },
 };
@@ -554,7 +554,7 @@ function viewTactics() {
   let scout = '', proj = '', A;
   if (fx) {
     const os = C.opponentSetup(c, fx), oppId = os.club.id, oR = lineupRatings(C.squad(c, oppId), os.xi, os.tactics.formation, !home && !fx.neutral);
-    A = assess(R, c.tactics, oR, os.tactics);
+    A = assess(R, c.tactics, oR, os.tactics, tacticFam(cl, c.tactics));
     const px = projectXg(R, c.tactics, oR, os.tactics), ox = projectXg(oR, os.tactics, R, c.tactics);
     const ot = C.divTable(c, os.club.division), opos = ot.findIndex(r => r.id === oppId) + 1;
     const key = os.xi.map(P).filter(Boolean).sort((a, b) => b.ovr - a.ovr)[0];
@@ -566,7 +566,7 @@ function viewTactics() {
       <div class="sm">Likely setup: <b>${formationLabel(os.tactics.formation)}</b>, ${os.tactics.mentality.toLowerCase()}, ${os.tactics.style.toLowerCase()} football, ${os.tactics.press.toLowerCase()} press.</div>
       <div class="sm">Strongest area: <b>${strongest}</b>. Weakest area: <b>${weakest}</b>.${oR.defPace < 60 ? ' Their defenders lack pace: direct balls and counters can hurt them.' : ''}${oR.passing < 58 ? ' Weak on the ball: high pressing should force errors.' : ''}${oR.stamina < 60 ? ' Low stamina: they may tire late on.' : ''}</div>
       ${key ? `<div class="sm">Key player: <b>${esc(key.name)}</b> (${key.pos}, ${key.ovr})</div>` : ''}<button class="linkbtn sm" style="align-self:flex-start" data-act="sheet" data-s="opp">Full scouting report ›</button></div>`;
-  } else A = assess(R, c.tactics, null, null);
+  } else A = assess(R, c.tactics, null, null, tacticFam(cl, c.tactics));
   return `${header({ title: 'Tactics' })}<main><div class="wide2"><div>
   <div class="chips" role="tablist">${FORMATION_NAMES.map(f => `<button class="chip ${c.tactics.formation === f ? 'on' : ''}" data-act="formation" data-f="${f}">${f}</button>`).join('')}<button class="chip ${c.tactics.formation === CUSTOM ? 'on' : ''}" data-act="customForm">${c.customFormation ? formationLabel(CUSTOM, c.customFormation) : '+ Custom'}</button></div>
   ${pitchSVG(c)}
@@ -741,7 +741,16 @@ function sheetHtml() {
     case 'opt': {
       const desc = {
         mentality: { Defensive: 'Fewer players commit forward. Concede less, create less.', Balanced: 'A measured approach.', Attacking: 'More players join attacks. More chances, more exposure to counters.' },
-        style: { Possession: 'Patient build-up. Needs good passers; vulnerable to a strong press.', Direct: 'Long balls bypass midfield and pressing. Less control and accuracy.', Counter: 'Sit off and break quickly. Needs pace; best against teams that commit forward.' },
+        style: {
+          Balanced: 'No set pattern: players pick the best option in front of them.',
+          Possession: 'Patient build-up and short passing. Needs good passers; gives a deep defence time to reset.',
+          'Tiki-taka': 'Quick one- and two-touch passing with constant movement. Very demanding on technique; a press punishes poor passers.',
+          Gegenpressing: 'Swarm the ball the moment it is lost. Wins it back high, but tiring and leaves space behind if the press is beaten.',
+          'Counter-attacking': 'Compact and narrow without the ball, quick and vertical with it. Gives up possession.',
+          Direct: 'Long balls forward and players up for the knock-down. Strong, good-in-the-air forwards help; less accurate.',
+          'Wing play': 'Full-backs push on, wingers stay wide, lots of crosses. Needs wide players; space behind the full-backs.',
+          'Low block': 'Defend deep and narrow, press only in your own half. Saves energy, but invites pressure and creates little.',
+        },
         press: { Low: 'Protects the space behind and saves energy. Gives away territory.', Medium: 'Presses in midfield.', High: 'Wins the ball high but drains fitness and leaves space behind.' },
         width: { Narrow: 'Crowds the centre for control.', Balanced: 'Uses the whole pitch.', Wide: 'Stretches the defence. Needs good wide players.' },
       }[s.k];

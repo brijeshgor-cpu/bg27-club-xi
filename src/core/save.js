@@ -97,6 +97,7 @@ export function migrate(data) {
     data.offers ??= data.sacked ? { season: data.season, round: data.round, sacked: true, list: jobOffers(data, true, stream(data.seed, data.season, data.round, 'jobs')) } : null;
     data.version = 6;
   }
+  if (data.tactics?.style === 'Counter') data.tactics.style = 'Counter-attacking'; // engine 3.0 named the eight playing styles
   return data;
 }
 

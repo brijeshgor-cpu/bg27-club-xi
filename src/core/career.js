@@ -5,9 +5,9 @@ import { generateWorld, setPidCounter, DIVISIONS, makePlayer } from './gen.js';
 const DIV_LEVEL = [72, 64.5, 59, 54], MIX = { GK: 3, CB: 4, FB: 4, DM: 2, CM: 4, AM: 2, WG: 3, ST: 3 };
 import { roundRobin, table, zone, LEAGUE_ROUNDS, PLAYOFF_SEMI, PLAYOFF_FINAL, SEASON_END } from './league.js';
 import { simulate, createMatch, step, finish } from './engine.js';
-import { chooseSetup, setupPair, bestXI, available, lineupRatings } from './ai.js';
+import { chooseSetup, setupPair, bestXI, available, lineupRatings, managerProfile } from './ai.js';
 import { FORMATIONS, setCustomFormation, CUSTOM } from './player.js';
-import { DEFAULT_TACTICS, projectXg } from './tactics.js';
+import { DEFAULT_TACTICS, projectXg, learnTactics, addChem } from './tactics.js';
 import { outcomeProbs } from './review.js';
 import { trainRound, seasonAgeing, academyIntake, refresh } from './development.js';
 import { roundFinance, prizeMoney, weeklyWages, TICKET } from './finance.js';
@@ -255,12 +255,18 @@ function applyResult(c, fx, res, rng) {
     p.fitness = Math.round(r.endFit ?? p.fitness);
     if (r.rating != null) { p.apps++; p.ratingSum += r.rating; p.ratingN++; p.form = +(p.form * 0.65 + r.rating * 0.35).toFixed(2); }
     p.goals += r.goals; p.assists += r.assists;
+    if (r.rating != null) addChem(p, r.side === 0 ? fx.h : fx.a);
     const sideGoals = res.score[r.side], oppGoals = res.score[1 - r.side];
     p.morale = Math.max(10, Math.min(98, p.morale + (sideGoals > oppGoals ? 4 : sideGoals < oppGoals ? -4 : 0) + (r.rating >= 7.5 ? 2 : 0)));
     if (r.red) { p.suspended = Math.max(p.suspended, rng.int(1, 3) + 1); p.susWhy = 'red'; }
     else if (r.yellow) { p.yellows += r.yellow; if (p.yellows >= 5) { p.suspended = 2; p.yellows = 0; p.susWhy = 'yellows'; } }
   }
   for (const inj of res.injuries) { const p = c.world.players[inj.id]; if (p) p.injury = Math.max(p.injury, inj.matches + 1); }
+  if (res.startTactics) [fx.h, fx.a].forEach((id, k) => {
+    const cl = clubById(c, id), t = res.startTactics[k]; if (!cl || !t) return;
+    // An AI club has been playing its own setup all along; the user's club starts from the previous manager's.
+    learnTactics(cl, t, id === c.userClubId ? { formation: cl.ai?.formation, style: managerProfile(cl).style } : t);
+  });
   return played;
 }
 
@@ -328,7 +334,7 @@ export function processRound(c, userRes) {
     const st = c.stats; st.played++; st[r.toLowerCase()]++; st.gf += gf; st.ga += ga;
     const px = [projectXg(res.pre[u], res.startTactics[u], res.pre[1 - u], res.startTactics[1 - u]).xg, projectXg(res.pre[1 - u], res.startTactics[1 - u], res.pre[u], res.startTactics[u]).xg];
     const pr = outcomeProbs(px[0], px[1]), exp = pr.w * 3 + pr.d, pts = r === 'W' ? 3 : r === 'D' ? 1 : 0;
-    adjust(c, 'results', (pts - exp) * 1.8); leaguePts = pts;
+    adjust(c, 'results', (pts - exp) * 2.2); leaguePts = pts;
     const opp = clubById(c, u === 0 ? fx.a : fx.h);
     addNews(c, `${r === 'W' ? 'Win' : r === 'D' ? 'Draw' : 'Defeat'} ${u === 0 ? 'vs' : 'at'} ${opp.name}: ${gf}–${ga}${res.shootout ? ` (pens ${res.shootout[u]}–${res.shootout[1 - u]})` : ''}.`, r === 'W' ? 'good' : r === 'L' ? 'bad' : 'info');
     for (const inj of res.injuries.filter(i => i.side === u)) addNews(c, `${inj.name} injured: out for ${inj.matches} match${inj.matches > 1 ? 'es' : ''}.`, 'bad');

@@ -1,10 +1,10 @@
 // Tactical engine: team-line ratings from the XI, and the interaction model between two sides.
 import { roleRating, familiarity, conditionMult, formIndex, FORMATIONS } from './player.js';
 
-export const DEFAULT_TACTICS = { formation: '4-3-3', mentality: 'Balanced', style: 'Possession', press: 'Medium', width: 'Balanced' };
+export const DEFAULT_TACTICS = { formation: '4-3-3', mentality: 'Balanced', style: 'Balanced', press: 'Medium', width: 'Balanced' };
 export const OPTIONS = {
   mentality: ['Defensive', 'Balanced', 'Attacking'],
-  style: ['Possession', 'Direct', 'Counter'],
+  style: ['Balanced', 'Possession', 'Tiki-taka', 'Gegenpressing', 'Counter-attacking', 'Direct', 'Wing play', 'Low block'],
   press: ['Low', 'Medium', 'High'],
   width: ['Narrow', 'Balanced', 'Wide'],
 };
@@ -78,24 +78,32 @@ const P = { Low: 0, Medium: 1, High: 2 };
  * interactions. It predicts averages only; single matches vary a lot. Refit it whenever the engine changes
  * (node tools/fit-projection.mjs).
  * Coefficient order: intercept, ln(att/def), ln(mid/mid), ln(pace/defPace), ln(passing/passing),
- * own tactics (Defensive, Attacking, Direct, Counter, Low press, High press, Narrow, Wide),
- * their tactics (same eight), Counter×their Attacking, Counter×their Defensive, Direct×their High press,
- * Wide×their Narrow, Narrow×their Wide, Possession×their High press, High press×ln(their passing/62).
+ * own tactics (Defensive, Attacking; the seven styles other than Balanced in OPTIONS order; Low press, High press;
+ * Narrow, Wide), their tactics (same thirteen), then interactions: Counter-attacking × their Attacking, × their
+ * Defensive, × their Low block; Direct × their High press; Wide × their Narrow; Narrow × their Wide; Possession and
+ * Tiki-taka × their High press; Tiki-taka and Possession × ln(own passing/62); High press and Gegenpressing ×
+ * ln(their passing/62); Wing play × wide quality; Counter-attacking × ln(atkPace/66).
  */
-const PX = {buildup: [-0.650, 1.523, 0.697, 0.242, 0.882, -0.228, 0.070, 0.036, -0.006, -0.031, 0.092, 0.011, -0.003, -0.284, 0.362, 0.071, 0.073, 0.018, 0.098, 0.001, -0.001, -0.006, -0.019, 0.057, -0.008, 0.014, 0.057, 0.227], direct: [-2.000, 1.754, 1.028, 0.179, 1.403, -0.309, 0.414, 0.407, 0.175, -0.010, 0.274, 0.006, -0.028, 0.142, -0.334, 0.088, 0.022, 0.108, -0.146, -0.044, 0.002, 0.037, -0.030, -0.046, 0.069, -0.018, 0.023, 0.337], counter: [-3.637, 0.987, 0.738, -0.228, 1.131, -0.042, 0.421, 0.419, 0.229, -0.036, -0.284, 0.005, -0.057, -0.217, 0.204, 0.232, 0.232, -0.167, 0.672, 0.040, -0.001, -0.031, -0.061, -0.152, -0.017, -0.048, 0.024, 0.451], press: [-2.695, 1.376, 0.809, 0.539, 0.851, -0.165, 0.332, 0.188, 0.120, -0.215, 0.555, -0.029, 0.009, -0.042, 0.302, 0.529, 0.520, 0.066, 0.098, -0.009, 0.072, -0.011, -0.028, -0.058, -0.058, 0.065, 0.041, -0.583], setpiece: [-1.563, 0.944, 0.408, 0.146, 0.322, -0.135, 0.089, 0.179, 0.240, -0.028, 0.098, -0.038, -0.062, -0.111, 0.132, 0.088, 0.060, -0.140, 0.231, -0.006, 0.015, -0.073, -0.100, 0.016, 0.064, 0.004, 0.045, -0.328]};
-const PP = [0.000, -0.024, 0.336, 0.029, -0.082, -0.087, -0.036, -0.035, 0.024, 0.023, -0.024, 0.123];
+const PX = {buildup: [-0.651, 1.504, 0.612, 0.167, 0.933, -0.219, 0.100, -0.059, -0.066, 0.078, -0.104, 0.086, -0.023, -0.095, -0.033, 0.096, 0.005, -0.029, -0.232, 0.363, -0.049, 0.021, 0.085, 0.029, 0.079, 0.011, 0.038, 0.041, 0.120, -0.034, -0.014, 0.049, -0.024, -0.024, -0.004, 0.013, 0.010, 0.069, 0.033, 0.190, 0.254, 0.242, 0.339, 0.256, 0.187], direct: [-1.755, 1.874, 0.675, 0.112, 1.502, -0.365, 0.450, -0.361, -0.360, 0.225, -0.004, 0.238, -0.111, -0.176, -0.014, 0.230, -0.003, -0.027, 0.168, -0.314, -0.028, 0.033, 0.006, 0.238, 0.108, -0.004, 0.365, 0.109, -0.193, 0.011, 0.001, 0.177, -0.012, -0.127, -0.063, -0.031, 0.017, 0.023, 0.006, 0.344, -0.124, 0.264, 0.353, 0.030, 0.450], counter: [-3.440, 0.616, 0.937, 0.176, 1.161, -0.107, 0.380, -0.339, -0.032, -0.108, 0.066, 0.326, -0.040, 0.049, -0.020, -0.072, 0.084, -0.105, -0.253, 0.282, -0.090, -0.059, 0.333, -0.098, 0.096, -0.017, -0.212, 0.007, 0.635, -0.054, 0.024, 0.030, -0.176, 0.066, -0.097, 0.088, -0.154, 0.226, -0.150, -0.105, 0.380, 0.206, 0.010, -0.267, 0.213], press: [-2.132, 1.172, 1.074, 0.360, 0.748, -0.180, 0.345, -0.208, -0.070, 0.391, -0.042, 0.178, -0.037, -0.506, -0.192, 0.408, 0.041, -0.033, -0.031, 0.291, -0.423, -0.342, 0.061, 0.233, 0.129, -0.035, -0.018, 0.095, 0.041, -0.022, 0.033, 0.132, 0.001, 0.004, -0.179, 0.008, 0.006, 0.112, -0.048, -0.469, -0.279, -0.393, -0.044, -0.476, -0.206], setpiece: [-1.483, 0.995, 0.297, 0.034, 0.516, -0.157, 0.087, -0.138, 0.083, 0.177, 0.014, 0.171, -0.042, -0.081, -0.024, 0.127, 0.033, -0.039, -0.113, 0.214, -0.064, -0.001, 0.042, -0.024, 0.025, -0.041, -0.131, -0.140, 0.297, -0.040, 0.021, -0.065, 0.060, 0.132, -0.013, 0.057, -0.017, -0.047, -0.050, 0.362, -0.220, -0.111, -0.007, -0.067, -0.159]};
+const PP = [0.000, 0.070, 0.321, 0.031, -0.067, 0.152, 0.014, 0.007, -0.006, -0.086, -0.021, -0.001, -0.035, 0.018, 0.026, -0.022, -0.023];
 
-const dummies = t => [t.mentality === 'Defensive', t.mentality === 'Attacking', t.style === 'Direct', t.style === 'Counter', t.press === 'Low', t.press === 'High', t.width === 'Narrow', t.width === 'Wide'].map(Number);
+const STY = OPTIONS.style.slice(1), ND = 13;
+const dummies = t => [t.mentality === 'Defensive', t.mentality === 'Attacking', ...STY.map(k => t.style === k), t.press === 'Low', t.press === 'High', t.width === 'Narrow', t.width === 'Wide'].map(Number);
+const is = (t, k) => (t.style === k ? 1 : 0);
 export function features(A, ta, B, tb) {
-  const o = dummies(ta), q = dummies(tb);
+  const o = dummies(ta), q = dummies(tb), lp = Math.log(Math.max(1, A.passing) / 62), lq = Math.log(Math.max(1, B.passing) / 62);
+  const ctr = is(ta, 'Counter-attacking');
   return [1, Math.log(A.att / Math.max(1, B.def)), Math.log(A.mid / Math.max(1, B.mid)), Math.log(A.atkPace / Math.max(35, B.defPace)), Math.log(A.passing / Math.max(1, B.passing)),
-    ...o, ...q, o[3] * q[1], o[3] * q[0], o[2] * q[5], o[7] * q[6], o[6] * q[7], (ta.style === 'Possession' ? 1 : 0) * q[5], o[5] * Math.log(Math.max(1, B.passing) / 62)];
+    ...o, ...q,
+    ctr * q[1], ctr * q[0], ctr * is(tb, 'Low block'), is(ta, 'Direct') * q[10], o[12] * q[11], o[11] * q[12],
+    is(ta, 'Possession') * q[10], is(ta, 'Tiki-taka') * q[10], is(ta, 'Tiki-taka') * lp, is(ta, 'Possession') * lp,
+    o[10] * lq, is(ta, 'Gegenpressing') * lq, is(ta, 'Wing play') * Math.log(Math.max(30, A.wide) / 60), ctr * Math.log(Math.max(35, A.atkPace) / 66)];
 }
-const dot = (w, x) => { let v = 0; for (let i = 0; i < w.length; i++) v += w[i] * x[i]; return v; };
+const dot = (w = [], x) => { let v = 0; for (let i = 0; i < w.length; i++) v += w[i] * x[i]; return v; };
 /** Share of possession side A can expect against B. */
 export function possFeatures(A, ta, B, tb) {
   const o = dummies(ta), q = dummies(tb);
-  return [1, Math.log(A.mid / Math.max(1, B.mid)), Math.log(A.passing / Math.max(1, B.passing)), ...o.map((v, i) => v - q[i]), (ta.style === 'Possession' ? 1 : 0) - (tb.style === 'Possession' ? 1 : 0)];
+  return [1, Math.log(A.mid / Math.max(1, B.mid)), Math.log(A.passing / Math.max(1, B.passing)), ...o.map((v, i) => v - q[i]), is(ta, 'Tiki-taka') * Math.log(Math.max(1, A.passing) / 62) - is(tb, 'Tiki-taka') * Math.log(Math.max(1, B.passing) / 62)];
 }
 function possShare(A, ta, B, tb) {
   const x = possFeatures(A, ta, B, tb);
@@ -120,30 +128,67 @@ export function projectXg(A, ta, B, tb) {
   return { xg: x, poss: possShare(A, ta, B, tb), byType };
 }
 
+/*
+ * Tactical familiarity and chemistry. A club learns a formation and a style by playing them (about ten matches
+ * from new to settled) and slowly forgets ones it stops using; a player builds chemistry by playing for his
+ * club. Both are automatic. In a match they only change how well the side is organised (see sim.js), never
+ * how good any player is.
+ */
+export const FAM_NEW = 0.45, FAM_SETTLED = 0.85;
+/** [formation, style] familiarity of a club, 0..1. A club with no record is treated as settled in what it plays. */
+export function tacticFam(club, t) {
+  const f = club?.fam; if (!f) return [FAM_SETTLED, FAM_SETTLED];
+  return [f.f[t.formation] ?? FAM_NEW, f.s[t.style] ?? FAM_NEW];
+}
+/** A player's chemistry with his club, 0..1 (a new signing starts at 0; no record means settled). */
+export const chemOf = (p, clubId) => (!p.chem ? 1 : p.chem.club === clubId ? Math.min(1, p.chem.n / 10) : 0);
+/** After a match: the club gets more used to what it played and drifts away from what it did not. */
+// `prev`: what the club played before records began (the previous manager's formation and style), settled from the start.
+export function learnTactics(club, t, prev) {
+  if (!club.fam) { club.fam = { f: {}, s: { Balanced: FAM_SETTLED } }; if (prev?.formation) club.fam.f[prev.formation] = FAM_SETTLED; if (prev?.style) club.fam.s[prev.style] = FAM_SETTLED; }
+  const f = club.fam;
+  for (const [m, k] of [[f.f, t.formation], [f.s, t.style]]) {
+    for (const key of Object.keys(m)) if (key !== k) m[key] = +(FAM_NEW + (m[key] - FAM_NEW) * 0.97).toFixed(3);
+    const v = m[k] ?? FAM_NEW;
+    m[k] = +(v + (1 - v) * 0.12).toFixed(3);
+  }
+}
+/** After a match: a player who played builds chemistry with his club (a move resets it). */
+export function addChem(p, clubId) { p.chem = { club: clubId, n: !p.chem ? 10 : p.chem.club === clubId ? Math.min(20, p.chem.n + 1) : 1 }; }
+
 /** Fatigue drained per 5-minute segment for a player. */
 export function fatigueDrain(p, role, t) {
   const work = { GK: 0.15, CB: 0.8, FB: 1.12, WB: 1.22, WM: 1.15, DM: 1.05, CM: 1.12, AM: 1.0, WG: 1.1, ST: 0.95 }[role];
   const press = [0.85, 1, 2.1][P[t.press]]; // a high press runs players into the ground
   const ment = [0.95, 1, 1.18][M[t.mentality]];
+  // Gegenpressing means sprinting at the ball every time it is lost; a low block mostly shuffles across.
+  const sty = { Gegenpressing: 1.22, 'Tiki-taka': 1.06, 'Low block': 0.9, 'Counter-attacking': 0.96 }[t.style] ?? (t.style === 'Wing play' && (role === 'FB' || role === 'WB' || role === 'WG' || role === 'WM') ? 1.1 : 1);
   const sta = p.pos === 'GK' ? 70 : p.attr.sta;
-  return 0.92 * work * press * ment * (1.45 - sta / 100);
+  return 0.92 * work * press * ment * sty * (1.45 - sta / 100);
 }
 
 /** Short tactical assessment for the Tactics screen, grounded in squad attributes. */
-export function assess(R, t, opp, to) {
+export function assess(R, t, opp, to, fam) {
   const pros = [], cons = [];
+  if (fam && fam[1] < 0.7 && t.style !== 'Balanced') cons.push(`The squad is still learning ${t.style.toLowerCase()} (${Math.round(fam[1] * 100)}% familiar); it will click with matches.`);
+  else if (fam && fam[0] < 0.7) cons.push(`The squad is still learning this formation (${Math.round(fam[0] * 100)}% familiar).`);
   if (t.mentality === 'Attacking') { pros.push('More players join attacks, raising chance volume.'); cons.push('Leaves space behind for counter-attacks.'); }
   if (t.mentality === 'Defensive') { pros.push('Compact shape limits the chances you concede.'); cons.push('Fewer bodies forward, so fewer chances created.'); }
-  if (t.style === 'Possession') {
-    (R.passing >= 63 ? pros : cons).push(R.passing >= 63 ? `Good passing (${R.passing.toFixed(0)}) suits keeping the ball.` : `Passing (${R.passing.toFixed(0)}) is weak for possession play; turnovers likely.`);
-    if (to?.press === 'High') cons.push('Opponent presses high, which disrupts patient build-up.');
+  if (t.style === 'Possession' || t.style === 'Tiki-taka') {
+    const need = t.style === 'Tiki-taka' ? 65 : 61;
+    (R.passing >= need ? pros : cons).push(R.passing >= need ? `Good passing (${R.passing.toFixed(0)}) suits keeping the ball.` : `Passing (${R.passing.toFixed(0)}) is weak for ${t.style.toLowerCase()}; turnovers likely.`);
+    if (to?.press === 'High') cons.push('Opponent presses high, which disrupts short build-up.');
+    if (to?.style === 'Low block') cons.push('They will sit deep; patient passing can turn sterile.');
   }
-  if (t.style === 'Direct') { pros.push('Bypasses midfield pressure.'); cons.push('Lower passing accuracy and less control.'); if (to?.press === 'High') pros.push('Long balls exploit the space behind their high press.'); }
-  if (t.style === 'Counter') {
-    (R.atkPace >= 66 ? pros : cons).push(R.atkPace >= 66 ? `Quick forwards (pace ${R.atkPace.toFixed(0)}) make counters dangerous.` : `Forwards lack pace (${R.atkPace.toFixed(0)}) for counter-attacking.`);
+  if (t.style === 'Direct') { pros.push('Bypasses midfield pressure; players up for the second ball.'); cons.push('Lower passing accuracy and less control.'); if (to?.press === 'High') pros.push('Long balls exploit the space behind their high press.'); }
+  if (t.style === 'Counter-attacking') {
+    (R.atkPace >= 64 ? pros : cons).push(R.atkPace >= 64 ? `Quick forwards (pace ${R.atkPace.toFixed(0)}) make breaks dangerous.` : `Forwards lack pace (${R.atkPace.toFixed(0)}) for counter-attacking.`);
     if (to?.mentality === 'Attacking') pros.push('Opponent attacks in numbers, leaving space to break into.');
-    if (to?.mentality === 'Defensive') cons.push('Opponent sits deep, so there is little space to counter into.');
+    if (to?.mentality === 'Defensive' || to?.style === 'Low block') cons.push('Opponent sits deep, so there is little space to counter into.');
   }
+  if (t.style === 'Gegenpressing') { pros.push('Wins the ball back quickly, close to their goal.'); cons.push(R.stamina < 63 ? `Stamina (${R.stamina.toFixed(0)}) is low for constant pressing.` : 'Very tiring; space behind if the press is beaten.'); }
+  if (t.style === 'Wing play') (R.wideCount >= 3 && R.wide >= 60 ? pros : cons).push(R.wideCount >= 3 && R.wide >= 60 ? 'Good wide players to deliver crosses.' : 'Shape or wide players do not suit wing play.');
+  if (t.style === 'Low block') { pros.push('Compact and deep; saves energy.'); cons.push('Invites pressure and creates little.'); }
   if (t.press === 'High') { pros.push('Forces turnovers high up the pitch.'); cons.push(R.stamina < 64 ? `Squad stamina (${R.stamina.toFixed(0)}) is low; expect heavy late fatigue.` : 'Drains fitness faster; rotation will matter.'); }
   if (t.press === 'Low') { pros.push('Saves energy and protects the space behind.'); cons.push('Concedes territory and possession.'); }
   if (t.width === 'Wide') (R.wideCount >= 3 && R.wide >= 62 ? pros : cons).push(R.wideCount >= 3 && R.wide >= 62 ? 'Strong wide players stretch the defence.' : 'Formation or wide players are not suited to playing wide.');

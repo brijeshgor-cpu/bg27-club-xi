@@ -2,6 +2,7 @@
 import { FORMATIONS, FORMATION_NAMES, roleRating, familiarity, conditionMult, formIndex } from './player.js';
 
 import { teamRatings, projectXg } from './tactics.js';
+import { stream } from './rng.js';
 
 const SLOT_ORDER = ['GK', 'CB', 'FB', 'WB', 'DM', 'WM', 'ST', 'AM', 'WG', 'CM'];
 export const available = p => !p.injury && !p.suspended;
@@ -50,12 +51,41 @@ export function lineupRatings(players, xi, formation, home = false, runs = null)
   return teamRatings(FORMATIONS[formation].map((s, i) => ({ p: byId.get(xi[i]), role: s[0], fit: byId.get(xi[i])?.fitness ?? 0, run: runs?.[i] || undefined })).filter(s => s.p), home);
 }
 
+/**
+ * The AI manager's football philosophy: a preferred style, and how pragmatic he is (how readily he drops it
+ * against a much stronger or weaker side). Drawn from its own seeded stream per club, so the world is unchanged.
+ */
+const PHIL = {
+  balanced: ['Balanced', 'Balanced', 'Possession', 'Direct', 'Wing play', 'Counter-attacking'],
+  attack: ['Possession', 'Tiki-taka', 'Wing play', 'Gegenpressing', 'Direct'],
+  defend: ['Counter-attacking', 'Low block', 'Direct', 'Balanced'],
+  press: ['Gegenpressing', 'Gegenpressing', 'Direct', 'Possession'],
+};
+export function managerProfile(club) {
+  if (club._mp) return club._mp;
+  const r = stream('mgr', club.id), bias = club.ai?.bias || 'balanced';
+  const mp = { style: r.pick(PHIL[bias] || PHIL.balanced), prag: r.range(0.1, 0.9) };
+  Object.defineProperty(club, '_mp', { value: mp, enumerable: false }); // not saved: always re-derived
+  return mp;
+}
+/** Can this XI play the style? Each style leans on something different. */
+export function styleSuits(R, style) {
+  switch (style) {
+    case 'Possession': return R.passing >= 61;
+    case 'Tiki-taka': return R.passing >= 65;
+    case 'Gegenpressing': return R.stamina >= 63;
+    case 'Counter-attacking': return R.atkPace >= 64;
+    case 'Wing play': return R.wideCount >= 3 && R.wide >= 60;
+    default: return true;
+  }
+}
+
 /** Pick formation + tactics for an AI club against a given opponent rating. */
 export function chooseSetup(club, players, oppRatings, home, rng) {
   const style0 = club.ai || { bias: 'balanced' };
   // Pick the shape with the best projected xG balance against this opponent (or a typical one).
   let best = null;
-  const t0 = { mentality: 'Balanced', style: 'Possession', press: 'Medium', width: 'Balanced' };
+  const t0 = { mentality: 'Balanced', style: 'Balanced', press: 'Medium', width: 'Balanced' };
   const cands = FORMATION_NAMES.map(f => { const sel = bestXI(players, f); return { f, sel, R: lineupRatings(players, sel.xi, f, false) }; });
   const typical = oppRatings || (() => { const m = cands.reduce((t, c) => t + (c.R.att + c.R.mid + c.R.def) / 3, 0) / cands.length; return { ...cands[0].R, att: m, mid: m, def: m }; })();
   for (const c of cands) {
@@ -63,14 +93,18 @@ export function chooseSetup(club, players, oppRatings, home, rng) {
     if (!best || v > best.v) best = { v, ...c };
   }
   const R = best.R, gap = oppRatings ? (R.att + R.mid + R.def) / 3 - (oppRatings.att + oppRatings.mid + oppRatings.def) / 3 : 0;
-  const t = { formation: best.f, mentality: 'Balanced', style: 'Possession', press: 'Medium', width: 'Balanced' };
+  const t = { formation: best.f, mentality: 'Balanced', style: 'Balanced', press: 'Medium', width: 'Balanced' };
   if (gap > 5 || (home && gap > 3)) t.mentality = 'Attacking';
   else if (gap < -5 || (!home && gap < -3.5)) t.mentality = 'Defensive';
-  if (R.atkPace >= 70 && gap < 1) t.style = 'Counter';
-  else if (R.passing >= 64 && gap > -3) t.style = 'Possession';
-  else if (R.atkPace >= 66) t.style = 'Direct';
-  else t.style = gap < 0 ? 'Counter' : 'Possession';
-  if (R.stamina >= 68 && gap > -2) t.press = 'High';
+  // His own way of playing if the players can do it; a pragmatist adapts to a mismatch.
+  const mp = managerProfile(club);
+  t.style = styleSuits(R, mp.style) ? mp.style : R.atkPace >= 68 ? 'Counter-attacking' : R.passing >= 63 ? 'Possession' : 'Balanced';
+  if (oppRatings && rng ? rng.chance(mp.prag) : mp.prag > 0.5) {
+    if (gap < -5) t.style = R.atkPace >= 64 ? 'Counter-attacking' : 'Low block';
+    else if (gap > 6 && (t.style === 'Low block' || t.style === 'Counter-attacking')) t.style = styleSuits(R, 'Possession') ? 'Possession' : 'Wing play';
+  }
+  if (t.style === 'Gegenpressing' && t.press === 'Medium' && gap > -3) t.press = 'High';
+  if (R.stamina >= 68 && gap > -2 && t.style !== 'Low block') t.press = 'High';
   else if (gap < -4) t.press = 'Low';
   if (R.wideCount >= 3 && R.wide >= 64) t.width = 'Wide';
   else if (R.wideCount <= 2) t.width = 'Narrow';
@@ -78,8 +112,7 @@ export function chooseSetup(club, players, oppRatings, home, rng) {
   if (style0.bias === 'attack' && t.mentality === 'Balanced') t.mentality = 'Attacking';
   if (style0.bias === 'defend' && t.mentality === 'Balanced') t.mentality = 'Defensive';
   if (style0.bias === 'press') t.press = 'High';
-  if (rng && rng.chance(0.15)) t.style = rng.pick(['Possession', 'Direct', 'Counter']);
-  // Exploit: if the opponent leaves space, prefer counters when we are quick.
+  if (t.style === 'Low block') t.press = 'Low';
   return { tactics: t, xi: best.sel.xi, subs: best.sel.subs, ratings: R };
 }
 
@@ -89,8 +122,14 @@ export function inMatchPolicy(side, opp, minute, rng, { tactics = true } = {}) {
   const diff = side.goals - opp.goals;
   if (tactics) {
     const t = { ...side.tactics };
-    if (minute >= 60 && diff < 0) { t.mentality = 'Attacking'; if (minute >= 75) t.press = 'High'; if (side.tactics.style === 'Possession' && minute >= 80) t.style = 'Direct'; }
-    else if (minute >= 70 && diff === 1) { t.mentality = 'Defensive'; t.press = minute >= 80 ? 'Low' : t.press; }
+    const prag = side.club ? managerProfile(side.club).prag : 0.5;
+    if (minute >= 60 && diff < 0) {
+      t.mentality = 'Attacking'; if (minute >= 75) t.press = 'High';
+      // Chasing it: sitting deep no longer makes sense, and late on a pragmatist goes long.
+      if (t.style === 'Low block' || t.style === 'Counter-attacking') t.style = 'Balanced';
+      if (minute >= 80 && prag > 0.4 && (t.style === 'Possession' || t.style === 'Tiki-taka' || t.style === 'Balanced')) t.style = 'Direct';
+    }
+    else if (minute >= 70 && diff === 1) { t.mentality = 'Defensive'; t.press = minute >= 80 ? 'Low' : t.press; if (minute >= 80 && prag > 0.6) { t.style = 'Low block'; t.press = 'Low'; } }
     else if (minute >= 55 && diff >= 2) { t.mentality = 'Balanced'; t.press = 'Low'; }
     if (JSON.stringify(t) !== JSON.stringify(side.tactics)) acts.push({ type: 'tactics', tactics: t });
   }

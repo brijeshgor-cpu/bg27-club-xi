@@ -17,6 +17,7 @@ import { simulate, createMatch, finish, ENGINE_VERSION } from '../src/core/engin
 import { setupPair, bestXI } from '../src/core/ai.js';
 import { stream } from '../src/core/rng.js';
 import { FORMATIONS } from '../src/core/player.js';
+import { OPTIONS } from '../src/core/tactics.js';
 import { previewWorld, newCareer, quickRound } from '../src/core/career.js';
 import { LEAGUE_ROUNDS } from '../src/core/league.js';
 import { expectedPpg } from '../src/core/board.js';
@@ -109,6 +110,7 @@ function runPair(b, mine, theirs, opts = {}) {
     wideXf: sh.filter(e => e.side === s && e.lane !== 'centre').reduce((t, e) => t + e.xg, 0),
     aerial: mineP.reduce((t, p) => t + p.aer, 0), headXf: sh.filter(e => e.side === s && e.header).reduce((t, e) => t + e.xg, 0),
     lateXf: sh.filter(e => e.side === s && e.min > 70).reduce((t, e) => t + e.xg, 0), lateXa: sh.filter(e => e.side === o && e.min > 70).reduce((t, e) => t + e.xg, 0),
+    poss: res.stats[s].poss, ctrXf: res.stats[s].byType.counter.xg, ctrXa: res.stats[o].byType.counter.xg, prsXf: res.stats[s].byType.press.xg, prsXa: res.stats[o].byType.press.xg, dirXf: res.stats[s].byType.direct.xg,
   };
 }
 const side = (b, sel, tactics, extra = {}) => ({ players: extra.players || sel.players, xi: sel.xi, subs: sel.subs, tactics, ...extra });
@@ -143,10 +145,26 @@ const EXPS = {
   'Stronger squad (+5 all attributes) vs weaker (-5)': i => { const b = expBase(i, 'str'), opp = side(b, { players: b.opp, ...b.os }, b.os.tactics), all = new Set(b.mp.map(p => p.id));
     const g = dv => withAttr(b.mp, all, p => { for (const k of Object.keys(p.attr)) p.attr[k] = Math.max(15, Math.min(97, p.attr[k] + dv)); p.gk = Math.max(15, Math.min(97, p.gk + dv)); return p; });
     return [runPair(b, side(b, b.ms, b.ms.tactics, { players: g(-5) }), opp), runPair(b, side(b, b.ms, b.ms.tactics, { players: g(5) }), opp)]; },
+  ...Object.fromEntries(OPTIONS.style.slice(1).map(sty => [`Style: ${sty} vs Balanced`, i => { const b = expBase(i, 'style'), opp = side(b, { players: b.opp, ...b.os }, b.os.tactics);
+    return [runPair(b, side(b, b.ms, { ...b.ms.tactics, style: 'Balanced' }, { players: b.mp }), opp), runPair(b, side(b, b.ms, { ...b.ms.tactics, style: sty }, { players: b.mp }), opp)]; }])),
+  // Suitability: does the same squad change matter more under one style than another?
+  ...Object.fromEntries(['Balanced', 'Tiki-taka', 'Possession'].map(sty => [`Fit: ${sty}, passers +8 vs -8`, i => { const b = expBase(i, 'suit'), opp = side(b, { players: b.opp, ...b.os }, b.os.tactics), all = new Set(b.mp.map(p => p.id));
+    const g = dv => withAttr(b.mp, all, p => { p.attr.pas = Math.max(15, Math.min(97, p.attr.pas + dv)); return p; });
+    return [runPair(b, side(b, b.ms, { ...b.ms.tactics, style: sty }, { players: g(-8) }), opp), runPair(b, side(b, b.ms, { ...b.ms.tactics, style: sty }, { players: g(8) }), opp)]; }])),
+  ...Object.fromEntries(['Balanced', 'Counter-attacking'].map(sty => [`Fit: ${sty}, forwards' pace +10 vs -10`, i => { const b = expBase(i, 'suit2'), opp = side(b, { players: b.opp, ...b.os }, b.os.tactics), ids = roleIds(b.ms, ['ST', 'WG', 'AM', 'WM']);
+    const g = dv => withAttr(b.mp, ids, p => { p.attr.pac = Math.max(15, Math.min(97, p.attr.pac + dv)); return p; });
+    return [runPair(b, side(b, b.ms, { ...b.ms.tactics, style: sty }, { players: g(-10) }), opp), runPair(b, side(b, b.ms, { ...b.ms.tactics, style: sty }, { players: g(10) }), opp)]; }])),
+  ...Object.fromEntries(['Low block', 'Counter-attacking'].map(sty => [`Underdog (own squad -6): ${sty} vs Balanced`, i => { const b = expBase(i, 'dog'), opp = side(b, { players: b.opp, ...b.os }, b.os.tactics), all = new Set(b.mp.map(p => p.id));
+    const weak = withAttr(b.mp, all, p => { for (const k of Object.keys(p.attr)) p.attr[k] = Math.max(15, p.attr[k] - 6); p.gk = Math.max(15, p.gk - 6); return p; });
+    return [runPair(b, side(b, b.ms, { ...b.ms.tactics, style: 'Balanced' }, { players: weak }), opp), runPair(b, side(b, b.ms, { ...b.ms.tactics, style: sty }, { players: weak }), opp)]; }])),
+  'Familiarity: settled vs new (formation, style and players all new)': i => { const b = expBase(i, 'fam'), opp = side(b, { players: b.opp, ...b.os }, b.os.tactics), t = b.ms.tactics;
+    const mk = (fam, n) => ({ club: { ...b.me, fam: { f: { [t.formation]: fam }, s: { [t.style]: fam } } }, players: b.mp.map(p => ({ ...p, chem: { club: b.me.id, n } })) });
+    const A = mk(0.45, 0), B = mk(1, 20);
+    return [runPair(b, { ...side(b, b.ms, t, { players: A.players }), club: A.club }, opp), runPair(b, { ...side(b, b.ms, t, { players: B.players }), club: B.club }, opp)]; },
   'Home vs away (same match, venue swapped)': i => { const b = expBase(i, 'home'), opp = side(b, { players: b.opp, ...b.os }, b.os.tactics), me = side(b, b.ms, b.ms.tactics, { players: b.mp });
     return [runPair({ ...b, home: false }, me, opp), runPair({ ...b, home: true }, me, opp)]; },
 };
-const EXP_METRICS = { pts: 'points', xf: 'xG for', xa: 'xG against', convF: 'goals − xG (for)', convA: 'goals − xG (against)', passAcc: 'pass accuracy', oppPassAcc: 'their pass accuracy', wins: 'tackles+interceptions', endFit: 'fitness at the end', wideXf: 'xG from wide', lateXf: 'xG after 70\'', lateXa: 'xG against after 70\'' };
+const EXP_METRICS = { pts: 'points', poss: 'possession %', ctrXf: 'counter xG for', ctrXa: 'counter xG against', prsXf: 'press-win xG for', prsXa: 'press-win xG against', dirXf: 'long-ball xG for', xf: 'xG for', xa: 'xG against', convF: 'goals − xG (for)', convA: 'goals − xG (against)', passAcc: 'pass accuracy', oppPassAcc: 'their pass accuracy', wins: 'tackles+interceptions', endFit: 'fitness at the end', wideXf: 'xG from wide', lateXf: 'xG after 70\'', lateXa: 'xG against after 70\'' };
 
 // ---------- worker plumbing ----------
 if (!isMainThread) {

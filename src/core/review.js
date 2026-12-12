@@ -7,25 +7,25 @@ export function managerReview(res, u) {
   const tU = res.startTactics[u], tO = res.startTactics[o];
   const [RU, RO] = [res.pre[u], res.pre[o]];
   // 1. Tactical setup vs a neutral baseline (projection, not outcome).
-  const neutral = { ...tU, mentality: 'Balanced', style: 'Possession', press: 'Medium', width: 'Balanced' };
+  const neutral = { ...tU, mentality: 'Balanced', style: 'Balanced', press: 'Medium', width: 'Balanced' };
   const mine = projectXg(RU, tU, RO, tO), base = projectXg(RU, neutral, RO, tO);
   const theirsMine = projectXg(RO, tO, RU, tU), theirsBase = projectXg(RO, tO, RU, neutral);
   const dFor = mine.xg - base.xg, dAg = theirsMine.xg - theirsBase.xg, net = dFor - dAg;
   if (JSON.stringify(neutral) !== JSON.stringify(tU)) {
     const parts = [];
     if (tU.mentality !== 'Balanced') parts.push(`${tU.mentality.toLowerCase()} mentality`);
-    if (tU.style !== 'Possession') parts.push(tU.style === 'Counter' ? 'counter-attacking style' : 'direct style');
+    if (tU.style !== 'Balanced') parts.push(`${tU.style.toLowerCase()} style`);
     if (tU.press !== 'Medium') parts.push(`${tU.press.toLowerCase()} press`);
     if (tU.width !== 'Balanced') parts.push(`${tU.width.toLowerCase()} shape`);
     const label = parts.length > 1 ? parts.slice(0, -1).join(', ') + ' and ' + parts[parts.length - 1] : parts[0];
     out.push({ tone: net > 0.08 ? 'good' : net < -0.08 ? 'bad' : 'neutral', title: 'Tactical setup',
-      text: `Before kick-off, your ${label || 'setup'} was projected to ${dFor >= 0 ? 'add' : 'cost'} ${f2(Math.abs(dFor))} xG in attack and ${dAg <= 0 ? 'save' : 'concede'} ${f2(Math.abs(dAg))} xG at the back, compared with a balanced possession approach. ${net > 0.08 ? 'A sound plan for this opponent.' : net < -0.08 ? 'This opponent was a poor match for it.' : 'Roughly neutral overall.'}` });
+      text: `Before kick-off, your ${label || 'setup'} was projected to ${dFor >= 0 ? 'add' : 'cost'} ${f2(Math.abs(dFor))} xG in attack and ${dAg <= 0 ? 'save' : 'concede'} ${f2(Math.abs(dAg))} xG at the back, compared with a balanced approach. ${net > 0.08 ? 'A sound plan for this opponent.' : net < -0.08 ? 'This opponent was a poor match for it.' : 'Roughly neutral overall.'}` });
   }
   // 2. Signature attacking route.
   const bt = me.byType, tot = Math.max(0.01, me.xg);
   if (bt.counter.xg / tot > 0.32 && bt.counter.shots >= 3) out.push({ tone: 'good', title: 'Counter-attacks', text: `Counters produced ${bt.counter.shots} shots worth ${f2(bt.counter.xg)} xG (${Math.round(bt.counter.xg / tot * 100)}% of your total)${tO.mentality === 'Attacking' || tO.press === 'High' ? ', exploiting the space the opponent left behind' : ''}.` });
   else if (bt.press.shots >= 3) out.push({ tone: 'good', title: 'Pressing', text: `Winning the ball high led to ${bt.press.shots} shots (${f2(bt.press.xg)} xG).` });
-  else if (tU.style === 'Counter' && bt.counter.shots <= 1) out.push({ tone: 'bad', title: 'Counter-attacks', text: `Your counter-attacking plan produced only ${bt.counter.shots} shot${bt.counter.shots === 1 ? '' : 's'} on the break${tO.mentality === 'Defensive' ? ': the opponent sat deep and gave you no space' : ''}.` });
+  else if (tU.style === 'Counter-attacking' && bt.counter.shots <= 1) out.push({ tone: 'bad', title: 'Counter-attacks', text: `Your counter-attacking plan produced only ${bt.counter.shots} shot${bt.counter.shots === 1 ? '' : 's'} on the break${tO.mentality === 'Defensive' ? ': the opponent sat deep and gave you no space' : ''}.` });
   // 3. Fatigue.
   const last = res.log[res.log.length - 1];
   const pressCost = me.pressFatigue / 11;

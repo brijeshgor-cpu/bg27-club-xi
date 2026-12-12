@@ -126,6 +126,12 @@ Every check in the suite passes. Known weaknesses:
 
 ## Changelog
 
+- **Match engine, Phase 3: tactical realism (engine 3.0; results change).** Details in `docs/ENGINE.md` sections 12–15.
+  - Eight playing styles: Balanced, Possession, Tiki-taka, Gegenpressing, Counter-attacking, Direct, Wing play, Low block. Each changes only how players behave (passing choices, tempo, positions, what happens when the ball is lost), never how good they are, so whether a style works depends on your players and the opponent. Each has a cost.
+  - Tactical familiarity and chemistry: a squad learns a formation and style over about ten matches, and new signings take time to settle. Small effects on organisation; shown in the Tactics assessment, no new screens.
+  - AI managers have a philosophy (a preferred style) and a pragmatism level, and adapt it to their squad and to mismatches; in matches they chase games and protect leads in character.
+  - Packed boxes block more shots; long balls are contested in the air.
+  - The board sets tougher ultimatums and reacts a little more to results against expectation.
 - **Match engine realism, Phase 2 (engine 2.0; results change).** Calibrated against 12,240 real English league matches; details and every number in `docs/ENGINE.md`.
   - Competition level replaces the per-match normalisation, so improving your keeper no longer weakens the other keeper, and goals and tempo now follow the division.
   - Seven hidden attributes (finishing, dribbling, heading, strength, composure, anticipation, work rate) drive finishing, headers, dribbles, tackles, pressing and passing under pressure. Penalty takers are chosen on finishing and composure.

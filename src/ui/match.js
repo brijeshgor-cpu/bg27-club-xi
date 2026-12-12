@@ -785,7 +785,7 @@ export const matchAction = {
     const seg = (k, opts) => `<div class="sm muted" style="margin:14px 0 6px">${{ mentality: 'Mentality', style: 'Playing style', press: 'Pressing', width: 'Width' }[k]}</div><div class="seg">${opts.map(o => `<button class="${t[k] === o ? 'on' : ''}" data-act="mSetT" data-k="${k}" data-v="${o}">${o}</button>`).join('')}</div>`;
     return `<h3>Tactics</h3><div class="chips">${[...FORMATION_NAMES, ...(FORMATIONS[CUSTOM] ? [CUSTOM] : [])].map(f => `<button class="chip ${t.formation === f ? 'on' : ''}" data-act="mSetT" data-k="formation" data-v="${f}">${formationLabel(f)}</button>`).join('')}</div>
     ${shapeEditor(m)}
-    ${seg('mentality', OPTIONS.mentality)}${seg('style', OPTIONS.style)}${seg('press', OPTIONS.press)}${seg('width', OPTIONS.width)}
+    ${seg('mentality', OPTIONS.mentality)}<div class="sm muted" style="margin:14px 0 6px">Playing style</div><div class="chips wrap">${OPTIONS.style.map(o => `<button class="chip ${t.style === o ? 'on' : ''}" data-act="mSetT" data-k="style" data-v="${o}">${o}</button>`).join('')}</div>${seg('press', OPTIONS.press)}${seg('width', OPTIONS.width)}
     ${m.suggestT ? '<p class="note red">Your assistant\'s suggestion is selected. Nothing changes until you tap Apply.</p>' : ''}<button class="btn" style="margin-top:18px" data-act="mApplyT">Apply</button><p class="note">Changes affect the match from the next five-minute phase; nothing already played is altered.</p>`;
   },
 };
