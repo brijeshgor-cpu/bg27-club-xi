@@ -9,3 +9,7 @@
   3. No dominant tactic and no free lunch: every option has a trade-off.
 - Each mechanism gets one tuning pass and one verification run. If it still isn't right, record it in `docs/ENGINE.md` and move on.
 - Run the full test suite once per phase, not after every tweak.
+
+## "Make it live" means GitHub
+- Live = committed and pushed to `main` on GitHub (brijeshgor-cpu/bg27-club-xi), which deploys GitHub Pages: https://brijeshgor-cpu.github.io/bg27-club-xi/
+- Always do that first. Publishing to the Claude artifact is secondary and never a substitute.
