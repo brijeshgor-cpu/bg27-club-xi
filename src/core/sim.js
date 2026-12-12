@@ -325,7 +325,7 @@ export function play(st) {
   const fresh = st.pos.how === 'restart' && st.t - st.pos.t < 1 || st.pos.how === 'kickoff';
   // How often he is closed down depends on the defender's quality against the man on the ball.
   const edge = nq ? Math.pow((eff(st, nq, 'def') * 0.5 + eff(st, nq, 'ant') * 0.25 + eff(st, nq, 'wor') * 0.25) / Math.max(30, eff(st, c, 'dri') * 0.5 + eff(st, c, 'pas') * 0.5), 1.5) : 1;
-  const swarm = sty(o).cp && st.t - st.pos.t < 5 && st.pos.how !== 'restart' ? 0.12 * sty(o).cp * Math.min(2, C0near(st, o)) : 0; // counter-press: closed down from more than one side
+  const swarm = sty(o).cp && st.t - st.pos.t < 5 && st.pos.how !== 'restart' ? 0.08 * sty(o).cp * Math.min(2, C0near(st, o)) : 0; // counter-press: closed down from more than one side
   if (nq && nd < 1.9 && c.role !== 'GK' && !fresh && rng.chance((0.15 + 0.1 * PRESS[o.tactics.press] + swarm + (d > 0.83 ? 0.2 : 0)) * edge)) {
     if (challenge(st, s, o, c, nq, d, u)) return;
   }

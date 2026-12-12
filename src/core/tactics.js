@@ -162,7 +162,7 @@ export function fatigueDrain(p, role, t) {
   const press = [0.85, 1, 2.1][P[t.press]]; // a high press runs players into the ground
   const ment = [0.95, 1, 1.18][M[t.mentality]];
   // Gegenpressing means sprinting at the ball every time it is lost; a low block mostly shuffles across.
-  const sty = { Gegenpressing: 1.22, 'Tiki-taka': 1.06, 'Low block': 0.9, 'Counter-attacking': 0.96 }[t.style] ?? (t.style === 'Wing play' && (role === 'FB' || role === 'WB' || role === 'WG' || role === 'WM') ? 1.1 : 1);
+  const sty = { Gegenpressing: 1.35, 'Tiki-taka': 1.06, 'Low block': 0.9, 'Counter-attacking': 0.96 }[t.style] ?? (t.style === 'Wing play' && (role === 'FB' || role === 'WB' || role === 'WG' || role === 'WM') ? 1.1 : 1);
   const sta = p.pos === 'GK' ? 70 : p.attr.sta;
   return 0.92 * work * press * ment * sty * (1.45 - sta / 100);
 }

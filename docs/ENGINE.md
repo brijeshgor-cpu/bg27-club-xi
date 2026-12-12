@@ -235,7 +235,7 @@ players stand and what happens when the ball is lost. None makes any player bett
 | Balanced | nothing (the reference) | nothing |
 | Possession | values the ball more, prefers short passes, avoids lofted balls, waits longer before passing | slow: a set defence has time to reset; few counters |
 | Tiki-taka | as Possession but quick (less time on the ball), team-mates move off markers (lower chance a defender reaches the receiver) | one-touch play under pressure is harder (press term ×1.3), so it leans on passing and composure |
-| Gegenpressing | for 5 s after losing the ball: the nearest three swarm it, extra challenges, the side squeezes up behind | +22% running; space behind a beaten press |
+| Gegenpressing | for 5 s after losing the ball: the nearest three swarm it, extra challenges, the side squeezes up behind | +35% running; space behind a beaten press |
 | Counter-attacking | deeper, narrower, more compact near goal; many players break forward on a turnover; fewer forward in settled play | gives up possession and territory |
 | Direct | long balls forward preferred; players get up for the knock-down; quicker clearances | less accurate, less of the ball. Long balls are now an aerial/strength contest (all styles) |
 | Wing play | full-backs push on, wingers hold the touchline, the ball goes wide, crosses valued more | full-backs caught upfield when the ball is lost; wide players run more |
@@ -250,7 +250,7 @@ mechanism by which deep defending protects the goal; before it, sitting deep onl
 |---|---|---|---|---|---|---|---|
 | Possession | +0.03 | **+3.6** | **−0.15** | **−0.09** | **+3.2%** | fewer tackles (−4.3) | 0 |
 | Tiki-taka | +0.02 | +0.1 | **−0.12** | −0.01 | **+3.1%** | less long-ball and wide xG | **−0.6** |
-| Gegenpressing | +0.09 | −0.2 | **+0.22** | **+0.12** | −0.6% | press-win xG **+0.07** | **−2.5** |
+| Gegenpressing | +0.12 | −0.2 | **+0.22** | **+0.12** | −0.6% | press-win xG **+0.07** | **−3.9** |
 | Counter-attacking | −0.09 | **−0.3** | −0.02 | **+0.14** | 0 | fewer tackles (−3.2) | **+0.5** |
 | Direct | +0.05 | **−2.2** | **+0.15** | **+0.08** | **−2.1%** | long-ball xG **+0.08** | 0 |
 | Wing play | −0.07 | **−0.8** | −0.07 | +0.02 | −0.9% | wide xG **+0.05** | **−0.5** |
@@ -260,7 +260,7 @@ Bold: outside the 95% interval. With a squad 6 points weaker on every attribute,
 (xG against unchanged) and Counter-attacking −0.10: deep defending does not yet protect the goal (see 15).
 
 Reading: every style has a recognisable signature and a cost, and none is a significant free gain in points
-(Gegenpressing, the best, is +0.09 and n.s., paid for in fitness). Low block is a measurable loss.
+(Gegenpressing, the best, is +0.12 and n.s., paid for in fitness: about 4 points lower at full time). Low block is a measurable loss.
 
 **Suitability** (800 pairs; same squad with passing ±8, or forwards' pace ±10):
 
@@ -305,6 +305,16 @@ Experiment (1,000 pairs): settled (100%, chemistry full) vs new to formation, st
   `test/manager.mjs` (8 careers × 4 seasons) now passes: 2 of 32 spells end in a sacking (6%, was 0 of 32), 2
   ultimatums (1 passed). Still at the lenient end; real turnover is higher. Left there, one pass done.
 
+**Calibration suite, tactical balance** (216 setups × 500 matches vs random opponents): best +0.36 ppg over the
+average, so `No combination dominates` failed (limit 0.3). Gegenpressing held four of the top five; the bottom five
+were all Defensive with Low block or Counter-attacking, which also drags the average down. One pass on
+Gegenpressing (swarm 0.12 → 0.08 extra challenge per presser, running ×1.22 → ×1.35). Rechecked on the old top
+setups at 1,500 matches each: Balanced/Gegenpressing/Medium/Wide 1.74, Attacking/Gegenpressing/Medium/Narrow 1.72,
+Balanced/Counter-attacking/High 1.68, Balanced/Balanced 1.49 (±0.03). About +0.25 over Balanced: under the limit but still the
+strongest style against a random field. It still loses to opponents who counter-press too (1.40) or play
+attacking possession (1.38), and against AI-chosen setups it is +0.12 (n.s.). The full 216-setup sweep was not
+rerun (two hours); the projection model was refitted before this last pass.
+
 ## 15. Still wrong, in priority order
 
 1. **Deep defending does not protect the goal.** Low block and Counter-attacking concede as much xG as Balanced,
@@ -312,14 +322,16 @@ Experiment (1,000 pairs): settled (100%, chemistry full) vs new to formation, st
    neutral Defensive mentality: a deeper line lets the opponent into high-value areas, and compactness (interceptions,
    blocked shots) does not offset it. Needs box defending: marking runners in the box, cut-back lanes, shot quality
    under numbers. First item for Phase 4. The UI no longer claims a low block concedes few chances.
-2. **Fast breaks are rare in every style** (counter xG about 0.04 a match, 3% of xG). Raising how hard a side breaks
+2. **Gegenpressing is the strongest style against a random field** (about +0.25 ppg over Balanced), largely because
+   a random field is full of deep setups that do not work (item 1). Revisit after item 1.
+3. **Fast breaks are rare in every style** (counter xG about 0.04 a match, 3% of xG). Raising how hard a side breaks
    barely changes it: attacks fizzle in midfield because a ball into space in your own half is valued little unless
    few defenders are goal-side. Needs a transition value model (Phase 4). Until then Counter-attacking is mostly a
    compact defensive style, and forwards' pace does not matter more under it.
-3. **Tiki-taka is slightly sterile for average squads** (fewer chances, no possession gain); its edge with good
+4. **Tiki-taka is slightly sterile for average squads** (fewer chances, no possession gain); its edge with good
    passers is within noise; no style yet leans measurably more on its key attribute.
-4. Substitutions still add nothing measurable (Phase 2 item 1).
-5. Possession spread improved by style (Possession +3 points, Direct −2.5) but is still narrower than real.
-6. Familiarity effects are deliberately small: a fully new side vs a settled one is +0.14 xG for the settled side,
+5. Substitutions still add nothing measurable (Phase 2 item 1).
+6. Possession spread improved by style (Possession +3 points, Direct −2.5) but is still narrower than real.
+7. Familiarity effects are deliberately small: a fully new side vs a settled one is +0.14 xG for the settled side,
    not significant in points over 1,000 pairs.
-7. Leadership, adaptability and teamwork from the spec do not exist as player attributes; chemistry is time at the club only.
+8. Leadership, adaptability and teamwork from the spec do not exist as player attributes; chemistry is time at the club only.
