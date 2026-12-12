@@ -12,7 +12,7 @@ const cfgs = [];
 while (cfgs.length < N) { const cfg = matchConfig(c, 'interactive'); if (cfg) cfgs.push(cfg); quickRound(c); if (c.round >= SEASON_END || c.sacked) { c.round = 0; c.sacked = false; } }
 const SHOT = new Set(['goal', 'save', 'miss', 'block']);
 const near = (a, b, tol = 0.02) => Math.abs(a - b) <= tol;
-const TACS = [{ mentality: 'Attacking' }, { mentality: 'Defensive' }, { style: 'Counter' }, { press: 'High' }, { width: 'Wide' }, { style: 'Direct', mentality: 'Attacking' }];
+const TACS = [{ mentality: 'Attacking' }, { mentality: 'Defensive' }, { style: 'Counter-attacking' }, { press: 'High' }, { width: 'Wide' }, { style: 'Direct', mentality: 'Attacking' }];
 
 // Play each match with a few manager changes at varied minutes, so there are phases to analyse.
 const runs = cfgs.map((cfg, k) => {
