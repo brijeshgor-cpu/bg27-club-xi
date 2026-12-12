@@ -216,7 +216,7 @@ spread 0.6 ppg, and the best combination still has an unfavourable matchup.
 5. **Headers 25% of shots** (real about 15–20%) and **0–0s high in the Championship and League Two**.
 6. **League Two table slightly too spread** (0.36 vs 0.29), a floor from squad-level variance.
 7. Top shooter still takes 41% of a side's shots (real 25–30%).
-8. **The board sacks too rarely early on** (`test/manager.mjs` fails): 0 of 32 first-four-season spells end in a
+8. **The board sacks too rarely early on** (fixed in Phase 3: see 14): 0 of 32 first-four-season spells end in a
    sacking (8% over all 64 seasons; real EFL turnover is far higher). With less predictable tables, results-based
    confidence rarely falls to the line. Board tuning goes with AI manager profiles in Phase 3.
 
@@ -301,7 +301,9 @@ Experiment (1,000 pairs): settled (100%, chemistry full) vs new to formation, st
   In matches: chasing a game, deep styles are dropped, and late on a pragmatist goes direct; protecting a late
   one-goal lead, a pragmatist drops into a low block. Profiles come from their own seeded stream: the world is unchanged.
 - Board: an ultimatum now asks for 85% of the expected points rate (was 70%), and each result moves confidence a
-  little more against expectation (×2.2, was ×1.8). BOARD_LINE
+  little more against expectation (×2.2, was ×1.8).
+  `test/manager.mjs` (8 careers × 4 seasons) now passes: 2 of 32 spells end in a sacking (6%, was 0 of 32), 2
+  ultimatums (1 passed). Still at the lenient end; real turnover is higher. Left there, one pass done.
 
 ## 15. Still wrong, in priority order
 
