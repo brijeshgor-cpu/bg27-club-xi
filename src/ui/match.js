@@ -3,13 +3,14 @@
 // the engine (a five-minute phase is simulated when it starts), the match clock (one match minute a second at 1×)
 // and the highlight clock (its own fixed pace, whatever the match speed). Highlights never change a result.
 import * as C from '../core/career.js';
-import { createMatch, step, finish, userSub, userTactics, userShape, commentary } from '../core/engine.js';
+import { createMatch, step, finish, userSub, userTactics, userShape, userFill, commentary } from '../core/engine.js';
 import { FORMATIONS, FORMATION_NAMES, roleRating, familiarity, CUSTOM, formationLabel, ZONE_OF, placeIn, POS_LABEL } from '../core/player.js';
 import { OPTIONS, RUNS, RUN_FOR, runOf } from '../core/tactics.js';
 import { managerReview } from '../core/review.js';
 import { indexEvents, momentumBars, momentumSummary, markers, laneShares } from '../core/momentum.js';
 import { livePlayers, insights, pauseReason, pauseWorthy } from '../core/assistant.js';
 import { setPref } from '../core/save.js';
+import { bestBench } from '../core/ai.js';
 import { shotMapBlock, zonesHtml, phasesHtml, networkBlock } from './analysis.js';
 import { candidates, shows, timings, HL_MODES, HL_SPEEDS } from '../core/highlights.js';
 import { icon } from './icons.js';
@@ -324,6 +325,7 @@ function loop(S, now) {
   const m = S.match; if (!m || m.applied) return;
   const dt = Math.min(100, now - m.last); m.last = now;
   // Smart Pause waits for a highlight to finish, so the moment is seen before the match stops.
+  if (m.injAsk && !m.hl) { const id = m.injAsk; m.injAsk = null; askReplacement(m, id); }
   if (m.hold && !m.hl && now >= m.hold.at) { m.paused = true; m.pauseWhy = m.hold.why; m.hold = null; m.dirty = true; render(); }
   if (!m.paused && !m.done) { if (m.hl) hlTick(m, dt); else if (!m.hold) play(S, m, dt * m.speed); }
   if (!m.applied && !m.aiDone) m.aiDone = !C.precomputeAi(S.career, 3); // the rest of the round, a phase per frame
@@ -408,6 +410,7 @@ function revealUpTo(m, t) {
     if (e.quiet) continue;
     const txt = commentary(e, m.names);
     if (txt) m.feed.unshift({ e, txt });
+    if (e.type === 'injury' && e.side === m.u && m.st.sides[m.u].pendingInj.some(q => q.id === e.pid)) { m.injAsk = e.pid; m.hold = { why: 'Injury', at: Infinity }; break; }
     const why = pauseReason(e, m.u, m.names, m.smart);
     if (why) { m.hold = { why, at: performance.now() + 900 }; break; }
   }
@@ -646,6 +649,12 @@ export const matchAction = {
   mSubOut: d => { const m = window.__S.match; m.subOut = m.subOut === d.id ? null : d.id; m.suggestIn = null; },
   mSubIn: d => {
     const S = window.__S, m = S.match; if (!m.subOut || m.done) return;
+    if (m.subOut.startsWith('inj:')) {
+      const injId = m.subOut.slice(4), injName = m.st.sides[m.u].pendingInj.find(q => q.id === injId)?.name || '';
+      if (userFill(m.st, m.u, injId, d.id)) { revealAction(m, m.st.events[m.st.events.length - 1]); toast(`${m.pinfo.get(d.id)?.name || 'Substitute'} on for ${injName}`); }
+      else toast('That change cannot be made right now');
+      m.subOut = null; m.suggestIn = null; m._lpKey = null; m.dirty = true; return;
+    }
     const outName = lp(m)[m.u].find(p => p.id === m.subOut)?.name || '';
     const ok = userSub(m.st, m.u, m.subOut, d.id);
     if (ok) {
@@ -713,9 +722,20 @@ function pitchSlots(m) {
   const on = lp(m)[m.u].filter(p => p.onPitch).map(p => ({ ...p, role: engRole.get(p.id) || p.role }));
   const used = new Set(), out = slots.map(([role, x, y]) => ({ role, x, y, p: null }));
   for (const pl of side.onPitch) if (pl.slotI != null && out[pl.slotI] && pl.slot) out[pl.slotI] = { role: pl.role, x: pl.slot[0], y: pl.slot[1], p: null };
-  for (const sl of out) { const p = on.find(q => !used.has(q.id) && q.role === sl.role); if (p) { sl.p = p; used.add(p.id); } }
-  for (const sl of out) if (!sl.p) { const p = on.find(q => !used.has(q.id)); if (p) { sl.p = p; used.add(p.id); } }
+  for (const q of side.pendingInj || []) if (q.slotI != null && out[q.slotI] && injShown(m, q.id)) out[q.slotI] = { role: q.role, x: q.slot?.[0] ?? out[q.slotI].x, y: q.slot?.[1] ?? out[q.slotI].y, p: null, inj: q };
+  for (const sl of out) { if (sl.inj) continue; const p = on.find(q => !used.has(q.id) && q.role === sl.role); if (p) { sl.p = p; used.add(p.id); } }
+  for (const sl of out) if (!sl.p && !sl.inj) { const p = on.find(q => !used.has(q.id)); if (p) { sl.p = p; used.add(p.id); } }
   return out;
+}
+
+/** An injury to one of your players has been shown (so his open spot can be offered). */
+function injShown(m, id) { return m.revealed.some(e => e.type === 'injury' && e.pid === id); }
+/** Your player is injured: stop and open the substitutions on his spot. */
+function askReplacement(m, id) {
+  const S = window.__S; if (!S || m.done) return;
+  if (S.sheet) { m.hold = { why: 'Injury: choose a replacement in Substitutions', at: performance.now() + 900 }; return; }
+  m.hold = null; holdForSheet(m); m.subOut = 'inj:' + id; m.suggestIn = null; S.sheet = { type: 'subs' };
+  setTimeout(render, 0);
 }
 
 function subPitchSheet(m) {
@@ -725,6 +745,7 @@ function subPitchSheet(m) {
   const W = 300, H = 390, px = x => 28 + x * (W - 56), py = y => H - 118 - ((y - lo) / Math.max(0.05, hi - lo)) * (H - 118 - 46);
   const marks = slots.map(sl => {
     const X = sl.role === 'GK' ? W / 2 : px(sl.x), Y = sl.role === 'GK' ? H - 56 : py(sl.y);
+    if (!sl.p && sl.inj) return `<g class="sp empty inj ${m.subOut === 'inj:' + sl.inj.id ? 'sel' : ''}" data-act="mSubOut" data-id="inj:${sl.inj.id}" role="button" aria-label="Open spot: ${sl.role}, ${esc(sl.inj.name)} injured"><circle cx="${X}" cy="${Y}" r="25" class="hit"/><circle cx="${X}" cy="${Y}" r="17"/><text x="${X}" y="${Y + 5}" class="so">+</text><text x="${X}" y="${Y + 31}" class="nm">${sl.role}</text></g>`;
     if (!sl.p) return `<g class="sp empty"><circle cx="${X}" cy="${Y}" r="17"/><text x="${X}" y="${Y + 4}" class="so">–</text><text x="${X}" y="${Y + 31}" class="nm">${sl.role}</text></g>`;
     const p = sl.p, pi = m.pinfo.get(p.id), fit = Math.round(liveFit(m, p.id)), sel = m.subOut === p.id;
     const arc = 2 * Math.PI * 20, rc = ratingCls(p.rating);
@@ -743,7 +764,15 @@ function subPitchSheet(m) {
   const legend = '<div class="sublegend"><span><b class="k ovr">64</b> overall</span><span><b class="k rt">6.8</b> match rating</span><span><i class="k ring"></i> fitness</span></div>';
   let lower;
   const sel = m.subOut && slots.find(sl => sl.p?.id === m.subOut);
+  const open = m.subOut?.startsWith('inj:') && slots.find(sl => sl.inj && 'inj:' + sl.inj.id === m.subOut);
   if (!left) lower = '<p class="note">You have used all five substitutions.</p>';
+  else if (open) {
+    const role = open.role, q = open.inj, best = bestBench(side, role)?.id;
+    const bench = side.bench.filter(p => !side.usedBench.has(p.id)).map(p => ({ p, v: Math.round(roleRating(p, role) * familiarity(p.pos, role)), fit: Math.round(liveFit(m, p.id)) })).sort((a, b) => b.v - a.v);
+    lower = `<div class="subhead"><div><b>Replace ${esc(q.name)} (injured)</b><div class="sm muted">${role} · you are down to ten until someone comes on</div></div></div>
+    <div class="list subsl">${bench.map(({ p, v, fit }) => `<button class="li ${p.id === best ? 'sugg' : ''}" data-act="mSubIn" data-id="${p.id}"><span class="pos ${p.pos}">${p.pos}</span><div class="grow"><div class="t">${esc(p.name)}${p.id === best ? ' <span class="tag sg">Suggested</span>' : ''}</div><div class="s">${fitLabel(p, role)} · OVR ${p.ovr} · Fit ${fit} · Form ${Number(p.form || 0).toFixed(1)}</div></div><div class="rolev"><b class="num">${v}</b><span>as ${role}</span></div></button>`).join('') || '<div class="empty">No substitutes left on the bench</div>'}</div>
+    <p class="note">If you close this without choosing, your assistant brings on the suggested player when the next phase starts.</p>`;
+  }
   else if (!sel) lower = `<p class="note center" style="margin-top:4px">Tap a player to replace them.</p>`;
   else {
     const role = sel.role, outP = sel.p, outPi = m.pinfo.get(outP.id);

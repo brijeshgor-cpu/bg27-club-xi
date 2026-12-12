@@ -65,6 +65,7 @@ test/season.mjs      season review agrees with table, ledger, cup bracket and bo
 test/manager.mjs     long auto-managed careers: sacking rate, ultimatums, job moves, requests
 test/live.mjs        live match: events agree with results, momentum built from events, changes only affect the future
 test/highlights.mjs  highlights: every goal gets one, counts per mode, well-formed scenes, results unchanged
+test/injury.mjs      injuries: open spot until you choose, assistant fills it at the next phase
 test/shape.mjs       in-match swaps, moved positions and runs: only the future changes, keeper stays, roles matter
 test/shotbook.mjs    season shot book, heatmap mass and chance network agree with the engine
 test/analysis.mjs    phases and zones add up to the match; the model's expectation predicts what a change does
@@ -122,6 +123,8 @@ Every check in the suite passes. Known weaknesses:
 - **Wealth concentrates in the Premier Division.** About 10 of 80 clubs carry some debt at any time.
 
 ## Changelog
+
+- **You choose who replaces an injured player.** When one of your players is injured in an Interactive match, the match stops and Substitutions opens on his empty spot, with your assistant's pick marked Suggested. You play with ten until someone comes on; if you close the sheet without choosing, the assistant brings on the suggested player at the start of the next phase. Keepers, and players hurt in the last five minutes (when no change could still take effect), are replaced straight away, as before. Quick and Instant matches, and the computer's side, are unchanged. New test: `node test/injury.mjs`.
 
 - **Whose player is whose, and in-match player roles.** Commentary and highlight captions now colour names by team: yours in red with a red bar, the opposition's in bold dark with a dark bar. A goal's outcome box is red only for your goals. The in-match Tactics sheet adds your players on a pitch: tap a player to set his run (the same runs as before the match), swap two players' positions, or drag a player within his area to change his role. These changes last for this match only and, like everything else, apply from the next five-minute phase. New test: `node test/shape.mjs`.
 

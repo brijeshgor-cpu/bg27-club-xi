@@ -609,3 +609,8 @@ table.halves { width: 100%; border-collapse: collapse; font-size: 15px; }
 .pn { font-weight: 700; }
 .pn.me { color: var(--red); }
 .pn.op { color: var(--ink); }
+.subpitch .sp.empty.inj .hit { fill: transparent; stroke: none; }
+.subpitch .sp.empty.inj circle:not(.hit) { stroke: var(--red); stroke-width: 2; }
+.subpitch .sp.empty.inj .so { fill: var(--red); font-size: 20px; font-weight: 700; }
+.subpitch .sp.empty.inj .nm { fill: var(--red); }
+.subpitch .sp.empty.inj.sel circle:not(.hit) { fill: color-mix(in srgb, var(--red) 10%, transparent); }

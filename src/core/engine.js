@@ -29,7 +29,7 @@ function mkSide(cfg, idx) {
     onPitch, bench: (cfg.subs || []).map(id => byId.get(id)).filter(Boolean), usedBench: new Set(), subsUsed: 0,
     goals: 0, shots: 0, onTarget: 0, xg: 0, possSum: 0, corners: 0, fouls: 0, yellows: 0, reds: 0, saves: 0,
     byType: Object.fromEntries(ATTACK_TYPES.map(t => [t, { shots: 0, xg: 0, goals: 0 }])),
-    ps, fatigueSpent: 0, pressFatigue: 0, _form: cfg.tactics.formation,
+    ps, fatigueSpent: 0, pressFatigue: 0, _form: cfg.tactics.formation, pendingInj: [],
   };
 }
 const newPS = (p, role, minIn) => ({ id: p.id, name: p.name, pos: p.pos, role, goals: 0, assists: 0, shots: 0, onT: 0, saves: 0, in: minIn, out: null, yellow: 0, red: false, injured: false, conceded: 0, startFit: p.fitness, endFit: p.fitness, keyPasses: 0, tackles: 0,
@@ -164,7 +164,11 @@ export function advance(st, until) {
       push(st, { t: st.t, min, type: 'injury', side: s.idx, pid: pl.p.id, name: pl.p.name });
       const inP = s.subsUsed < 5 ? bestBench(s, pl.role) : null;
       if (st.car === pl) st.car = null;
-      if (inP) doSub(st, s, pl.p.id, inP.id, min, pl.role, 'injury', false);
+      // A manager who makes his own changes picks the replacement: the spot stays open (ten men) until he does,
+      // or until the next phase starts, when the assistant fills it. Keepers, and anyone hurt in the last phase
+      // (nothing you choose could still take effect), are replaced straight away.
+      if (inP && !s.auto.subs && pl.role !== 'GK' && st.seg < SEGMENTS - 1) { ps.out = min; ps.endFit = pl.fit; s.onPitch = s.onPitch.filter(x => x !== pl); st.roster++; s.pendingInj.push({ id: pl.p.id, name: pl.p.name, role: pl.role, slotI: pl.slotI, slot: pl.slot, run: pl.run, x: pl.x, y: pl.y }); }
+      else if (inP) doSub(st, s, pl.p.id, inP.id, min, pl.role, 'injury', false);
       else { ps.out = min; s.onPitch = s.onPitch.filter(x => x !== pl); st.roster++; if (pl.role === 'GK') replaceKeeper(st, s, min); }
       if (!st.car && !st.restart) st.restart = { type: 'fk', side: st.poss, x: st.bx, y: st.by, dead: 40 };
     }
@@ -176,6 +180,7 @@ export function advance(st, until) {
 export function step(st) {
   if (st.done) return [];
   const base = st.seg * 5;
+  for (const s of st.sides) while (s.pendingInj.length) { const q = s.pendingInj.shift(), inP = s.subsUsed < 5 ? bestBench(s, q.role) : null; if (inP) fillInjured(st, s, q, inP, false); }
   advance(st, (st.seg + 1) * SEG_S);
   return st.events.filter(e => e.min > base && e.min <= st.minute || (st.done && e.type === 'ft'));
 }
@@ -292,6 +297,24 @@ export function userSub(st, sideIdx, outId, inId) {
   return out ? doSub(st, s, outId, inId, st.minute, out.role, 'manager', true) : false;
 }
 export function userTactics(st, sideIdx, t) { setTactics(st, st.sides[sideIdx], t, true); }
+/** Bring a substitute on in an injured player's open spot (see the injury handling in advance). */
+export function userFill(st, sideIdx, injId, inId) {
+  const s = st.sides[sideIdx], k = s.pendingInj.findIndex(q => q.id === injId), inP = s.bench.find(p => p.id === inId);
+  if (k < 0 || !inP || s.usedBench.has(inId) || s.subsUsed >= 5) return false;
+  fillInjured(st, s, s.pendingInj.splice(k, 1)[0], inP, true);
+  return true;
+}
+function fillInjured(st, s, q, inP, user) {
+  const p0 = projNow(st, s), min = minOf(st, st.t);
+  const pl = mkPl(inP, q.role, q.slotI, q.slot, q.run);
+  initPl(st, s, pl, q);
+  s.onPitch.push(pl); st.roster++;
+  s.usedBench.add(inP.id); s.subsUsed++;
+  s.ps.set(inP.id, newPS(inP, q.role, min));
+  const ev = { t: st.t, min, type: 'sub', side: s.idx, pid: inP.id, name: inP.name, pid2: q.id, name2: q.name, role: q.role, reason: 'injury', user, seg: st.seg, proj: [p0, projNow(st, s)] };
+  push(st, ev);
+  if (user) st.userActions.push(ev);
+}
 /**
  * Your changes to individual players during a match: where each plays (role and spot in the shape) and his run.
  * plan: [{ id, role, slot: [x, y], slotI, run }]. The keeper stays in goal. Affects only what is still to be played.
