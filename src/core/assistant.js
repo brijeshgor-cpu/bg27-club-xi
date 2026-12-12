@@ -41,7 +41,7 @@ export function livePlayers(starters, events, minute, bench = [[], []], acts = n
     else if (e.type === 'red') { const p = mine.get(e.pid); if (p) { p.red = true; if (e.second) p.yellow++; p.out = e.min; p.onPitch = false; } }
     else if (e.type === 'injury') { const p = mine.get(e.pid); if (p) { p.injured = true; p.out = e.min; p.onPitch = false; } }
     else if (e.type === 'sub') {
-      const o = mine.get(e.pid2); if (o) { o.out = e.min; o.onPitch = false; }
+      const o = mine.get(e.pid2); if (o && o.onPitch) { o.out = e.min; o.onPitch = false; } // an injured player already left
       const b = benchInfo[S].get(e.pid) || { id: e.pid, name: e.name, pos: e.role };
       mine.set(e.pid, blank({ ...b, role: e.role || o?.role }, S, e.min));
     }
