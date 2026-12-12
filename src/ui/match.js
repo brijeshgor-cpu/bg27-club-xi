@@ -76,7 +76,15 @@ async function conclude(S) {
 
 // ---------- derived match state (from revealed events only) ----------
 /** The minute on the clock, from the match time of what is on screen. */
-const curMin = m => (m.done ? 90 : !m.seg ? 0 : m.hl ? m.hl.h.min : Math.min(m.ct < 2700 ? 45 : 90, Math.floor(m.ct / 60) + 1));
+const minuteAt = t => Math.min(t < 2700 ? 45 : 90, Math.floor(t / 60) + 1);
+/** During a highlight the clock follows the moment on screen: the build-up's minute, then the shot's. */
+function hlMinute(hl) {
+  const h = hl.h, st = hlStage(hl);
+  if (st.name !== 'BUILD_UP' && st.name !== 'CHANCE_CREATION') return h.min;
+  const s = st.name === 'BUILD_UP' ? h.steps[0] : h.steps[hlScene(hl).step] || h.steps[0];
+  return Math.min(h.min, minuteAt(s.t));
+}
+const curMin = m => (m.done ? 90 : !m.seg ? 0 : m.hl ? hlMinute(m.hl) : Math.min(m.ct < 2700 ? 45 : 90, Math.floor(m.ct / 60) + 1));
 function liveStats(m) {
   const s = [0, 1].map(() => ({ shots: 0, onT: 0, xg: 0, big: 0, corners: 0, yellows: 0, reds: 0, attacks: 0, passes: 0, passOk: 0, tackles: 0 }));
   for (const e of m.revealed) {
@@ -331,7 +339,7 @@ function loop(S, now) {
   if (!m.applied && !m.aiDone) m.aiDone = !C.precomputeAi(S.career, 3); // the rest of the round, a phase per frame
   if (m.done && !m.hl && now - m.doneAt > 1800) { conclude(S); return; }
   if (m.hl) drawHl(m, now);
-  if (now - m.lastDom > 250 || m.dirty) { updateDom(m); m.lastDom = now; }
+  if (now - m.lastDom > 250 || m.dirty) { const t0 = performance.now(); updateDom(m); m.lastDom = now; const pd = m.perfDom || (m.perfDom = { n: 0, sum: 0, max: 0 }), dt = performance.now() - t0; pd.n++; pd.sum += dt; if (dt > pd.max) pd.max = dt; }
   m.raf = requestAnimationFrame(t => loop(S, t));
 }
 
@@ -468,7 +476,32 @@ function revealHl(m) {
   advanceTo(m, hl.h.t1);
   if (hl.h.ev.type === 'goal') m.flash = performance.now();
 }
-function endHl(m) { revealHl(m); m.hl = null; m.dirty = true; stageDom(m); updateDom(m); }
+function endHl(m) { revealHl(m); const h = m.hl.h; m.hl = null; afterLine(m, h); m.dirty = true; stageDom(m); updateDom(m); }
+/** After a highlight, one line of context when there is something worth saying (never a prediction). */
+function afterLine(m, h) {
+  const e = h.ev, sd = h.side, T = m.names[sd], O = m.names[1 - sd], R = m.revealed, min = e.min, sur = n => (n || '').split(' ').slice(-1)[0];
+  const mineEv = R.filter(x => x.side === sd), say = txt => { m.feed.unshift({ e: { type: 'note', min, side: sd, id: `c${e.id}` }, txt }); };
+  if (e.type === 'goal') {
+    const goals = mineEv.filter(x => x.type === 'goal'), byHim = goals.filter(x => x.pid === e.pid).length, recent = goals.filter(x => min - x.min <= 5).length;
+    const a = m.score[sd], b = m.score[1 - sd];
+    let behind = false, s0 = 0, s1 = 0; for (const g of R.filter(x => x.type === 'goal')) { if (g.side === sd) s0++; else s1++; if (s1 > s0) behind = true; }
+    if (byHim === 3) return say(`Hat-trick for ${e.name}!`);
+    if (a === b) return say(`${T} are level${min >= 80 ? ' late on' : ''}.`);
+    if (a === b + 1 && behind) return say(`${T} have turned it around.`);
+    if (recent >= 2) return say(`${T}: ${recent === 2 ? 'two' : recent} goals in ${Math.max(1, min - goals[goals.length - recent].min) || 1} minutes.`);
+    if (byHim === 2) return say(`${sur(e.name)}'s second of the game.`);
+    if (a - b >= 3) return say(`${T} are running away with it.`);
+    return;
+  }
+  if (e.type === 'save') {
+    const gkSaves = R.filter(x => x.type === 'save' && x.side === sd && x.gk === e.gk).length;
+    if (gkSaves >= 3) return say(`${sur(e.gk)} has made ${gkSaves} saves for ${O}.`);
+  }
+  if (e.how === 'post' || e.how === 'bar') { const ww = mineEv.filter(x => x.how === 'post' || x.how === 'bar').length; if (ww >= 2) return say(`${T} have hit the woodwork ${ww === 2 ? 'twice' : ww + ' times'}.`); }
+  if (e.big && e.type !== 'goal') { const big = mineEv.filter(x => x.big && x.type !== 'goal').length; if (big >= 2) return say(`Another big chance missed by ${T}.`); }
+  const onT = mineEv.filter(x => x.type === 'goal' || x.type === 'save').length;
+  if (e.type === 'save' && onT === 1 && min >= 30) return say(`${T}'s first effort on target.`);
+}
 function hlStage(hl) {
   let t = hl.t;
   for (let i = 0; i < hl.h.stages.length; i++) { const s = hl.h.stages[i]; if (t < s.ms || i === hl.h.stages.length - 1) return { name: s.name, p: Math.min(1, t / s.ms), ms: s.ms, t }; t -= s.ms; }
@@ -480,7 +513,7 @@ function stageDom(m) {
   box.classList.toggle('hl', on);
   document.getElementById('mhl').classList.toggle('on', on);
   const h = m.hl?.h, head = document.getElementById('msth');
-  head.textContent = on ? `${h.min}' · ${m.names[h.side]}` : 'Live commentary';
+  head.textContent = on ? `${curMin(m)}' · ${m.names[h.side]}` : 'Live commentary'; m._hm = on ? curMin(m) : null;
   document.getElementById('mskip').hidden = !on;
   if (!on) { const t = document.getElementById('mhlt'); if (t) t.textContent = ''; }
 }
@@ -495,24 +528,43 @@ function hlView(h) {
   const xs = h.steps.flatMap(s => [s.ball[0], ...Object.values(s.pos).map(p => p[0])]);
   return { x0: Math.max(0, Math.min(0.5, Math.min(...xs) - 0.06)) };
 }
+/** A point along the shot: free kicks bend round the wall, everything else goes straight. */
+function shotAt(h, p) {
+  const sh = h.shot; if (h.type !== 'freekick') return lerp2(sh.from, sh.to, p);
+  const c = [(sh.from[0] + sh.to[0]) / 2, (sh.from[1] + sh.to[1]) / 2 + (sh.from[1] < 0.5 ? -0.05 : 0.05)], q = 1 - p;
+  return [q * q * sh.from[0] + 2 * q * p * c[0] + p * p * sh.to[0], q * q * sh.from[1] + 2 * q * p * c[1] + p * p * sh.to[1]];
+}
+/** A point along a cross: it bends away from the goal line before dropping in. */
+function crossAt(a, b, p) {
+  const c = [Math.min(1, Math.max(a[0], b[0]) + 0.03), (a[1] + b[1]) / 2], q = 1 - p;
+  return [q * q * a[0] + 2 * q * p * c[0] + p * p * b[0], q * q * a[1] + 2 * q * p * c[1] + p * p * b[1]];
+}
 /** Where everything is at the current moment of the highlight. */
 function hlScene(hl) {
   const h = hl.h, st = hlStage(hl), S = h.steps, n = S.length - 1, last = S[n];
   let pos = last.pos, ball = last.ball, lift = 0, from = null, prog = 1, holder = last.c || last.b || last.a, step = n;
-  if (st.name === 'BUILD_UP') { pos = S[0].pos; ball = S[0].ball; holder = S[0].c || S[0].a; step = 0; }
+  if (st.name === 'BUILD_UP') {
+    pos = S[0].pos; ball = S[0].ball; holder = S[0].c || S[0].a; step = 0;
+    if (h.type === 'penalty') { // the run-up: from the edge of the D to the ball
+      const sid = h.ev.pid, spot = S[0].ball, p = ease(Math.max(0, (st.p - 0.25) / 0.75));
+      pos = { ...pos, [sid]: lerp2([spot[0] - 0.075, spot[1] - 0.05], [spot[0] - 0.012, spot[1] - 0.006], p) }; holder = sid;
+    }
+  }
   else if (st.name === 'CHANCE_CREATION') {
     const per = st.ms / n, i = Math.min(n - 1, Math.floor(st.t / per)), p = Math.min(1, (st.t - i * per) / per), a = S[i], b = S[i + 1];
     const pe = ease(p), pb = b.kind === 'carry' || b.kind === 'dribble' ? ease(p) : easeOut(p);
     pos = {}; for (const id in b.pos) pos[id] = lerp2(a.pos[id] || b.pos[id], b.pos[id], pe);
-    ball = lerp2(a.ball, b.ball, pb); lift = b.z ? Math.sin(Math.PI * pb) : 0; from = a.ball; prog = pb; step = i + 1;
+    ball = b.kind === 'cross' ? crossAt(a.ball, b.ball, pb) : lerp2(a.ball, b.ball, pb); lift = b.z ? Math.sin(Math.PI * pb) : 0; from = a.ball; prog = pb; step = i + 1;
     holder = p < 0.5 ? b.a || a.c : b.c || b.b;
   } else if (h.shot) {
     const sh = h.shot, sp = st.name === 'SHOT' ? easeOut(st.p) : 1, pp = st.name === 'SHOT' ? ease(st.p) : 1;
     pos = {}; for (const id in last.pos) pos[id] = lerp2(last.pos[id], sh.pos[id] || last.pos[id], pp * 0.6);
     const gk = h.players.find(p => p.gk);
     if (gk && sh.gkTo) pos[gk.id] = lerp2(last.pos[gk.id], [sh.gkTo[0] - 0.008, sh.gkTo[1]], pp);
-    ball = lerp2(sh.from, sh.to, sp); from = sh.from; prog = sp;
-    lift = sh.how === 'over' || sh.how === 'bar' ? sp * 0.9 : sh.header ? 0.25 * Math.sin(Math.PI * sp) : 0;
+    else if (gk && h.type === 'penalty') pos[gk.id] = lerp2(last.pos[gk.id], [0.99, 0.5 + (sh.to[1] - 0.5) * 0.55], pp); // dives the right way, but cannot reach it
+    if (h.type === 'penalty') { const sid = h.ev.pid, spot = S[0].ball; pos[sid] = lerp2([spot[0] - 0.012, spot[1] - 0.006], [spot[0] + 0.01, spot[1]], Math.min(1, pp * 2)); }
+    ball = shotAt(h, sp); from = sh.from; prog = sp;
+    lift = sh.how === 'over' || sh.how === 'bar' ? sp * 0.9 : h.type === 'freekick' ? 0.75 * Math.sin(Math.PI * Math.min(1, sp * 1.15)) : sh.header ? 0.25 * Math.sin(Math.PI * sp) : 0;
     // Off the woodwork: the ball comes back out.
     if ((sh.how === 'post' || sh.how === 'bar') && st.name !== 'SHOT') { const q = easeOut(Math.min(1, st.t / 600)); ball = lerp2(sh.to, [sh.to[0] - 0.05, sh.to[1] + (sh.to[1] < 0.5 ? -0.03 : 0.03)], q); lift = sh.how === 'bar' ? 0.9 * (1 - q) : 0; }
     holder = h.ev.pid;
@@ -522,11 +574,19 @@ function hlScene(hl) {
 function drawHl(m, now) {
   const cv = m.cv, hl = m.hl; if (!cv || !cv.isConnected || !hl) return;
   const dpr = Math.min(2, window.devicePixelRatio || 1), W = cv.clientWidth, H = cv.clientHeight; if (!W || !H) return;
+  // Redraw only when something moves: not while paused, and not once the outcome has settled.
+  const st0 = hlStage(hl), still = m.paused || (st0.name === 'OUTCOME' && st0.t > 1000);
+  const dk = `${W}x${H}:${still ? (m.paused ? 'p' + hl.t : 'o') : now}:${matchMedia('(prefers-color-scheme: dark)').matches}:${document.documentElement.dataset.theme || ''}`;
+  if (still && hl._dk === dk) return;
+  hl._dk = dk;
+  const t0 = performance.now();
   if (cv.width !== Math.round(W * dpr) || cv.height !== Math.round(H * dpr)) { cv.width = Math.round(W * dpr); cv.height = Math.round(H * dpr); }
   const g = cv.getContext('2d'); g.setTransform(dpr, 0, 0, dpr, 0, 0); g.clearRect(0, 0, W, H);
-  const css = getComputedStyle(document.documentElement), col = n => css.getPropertyValue(n).trim();
-  const red = col('--red'), char = col('--char'), ink = col('--ink'), ink2 = col('--ink2'), bg = col('--bg'), line = col('--pitch-line');
+  const ck = dk.slice(dk.indexOf(':', dk.indexOf(':') + 1) + 1); // theme part of the key
+  if (!hl.col || hl.colK !== ck) { const css = getComputedStyle(document.documentElement), col = n => css.getPropertyValue(n).trim(); hl.col = ['--red', '--char', '--ink', '--ink2', '--bg', '--pitch-line'].map(col); hl.colK = ck; }
+  const [red, char, ink, ink2, bg, line] = hl.col;
   const h = hl.h, sc = hlScene(hl), st = sc.st;
+  const hm = curMin(m); if (hm !== m._hm) { m._hm = hm; m.dirty = true; const hd = document.getElementById('msth'); if (hd) hd.textContent = `${hm}' · ${m.names[h.side]}`; }
   // Fit the shown part of the pitch (metres) into the canvas.
   const x0 = hl.view.x0, Lm = (1.04 - x0) * 105, k = Math.min((W - 16) / Lm, (H - 16) / 68), ox = (W - Lm * k) / 2, oy = (H - 68 * k) / 2;
   const X = x => ox + (x - x0) * 105 * k, Y = y => oy + y * 68 * k;
@@ -557,12 +617,23 @@ function drawHl(m, now) {
   for (let i = 1; i < h.steps.length && i <= sc.step; i++) {
     const a = h.steps[i - 1].ball, b = h.steps[i].ball, cur = i === sc.step && st.name === 'CHANCE_CREATION';
     if (h.steps[i].kind === 'carry' || h.steps[i].kind === 'dribble') continue;
-    const e = cur ? lerp2(a, b, sc.prog) : b;
-    g.strokeStyle = tc; g.globalAlpha = fade * (cur ? 0.75 : 0.4); g.beginPath(); g.moveTo(X(a[0]), Y(a[1])); g.lineTo(X(e[0]), Y(e[1])); g.stroke();
+    const cross = h.steps[i].kind === 'cross', pe = cur ? sc.prog : 1;
+    g.strokeStyle = tc; g.globalAlpha = fade * (cur ? 0.75 : 0.4); g.beginPath(); g.moveTo(X(a[0]), Y(a[1]));
+    if (cross) for (let q = 1; q <= 12; q++) { const c = crossAt(a, b, pe * q / 12); g.lineTo(X(c[0]), Y(c[1])); } else { const e = lerp2(a, b, pe); g.lineTo(X(e[0]), Y(e[1])); }
+    g.stroke();
+    if (!cur) { const t0 = cross ? crossAt(a, b, 0.9) : lerp2(a, b, 0.9); g.setLineDash([]); arrowHead(g, X(t0[0]), Y(t0[1]), X(b[0]), Y(b[1]), tc, fade * 0.5, 5); g.setLineDash([4, 4]); }
+  }
+  // Where the ball was won (a tackle, an interception, a mistake or a rebound): a pulse at the spot.
+  if (h.lead && (st.name === 'BUILD_UP' || (st.name === 'CHANCE_CREATION' && sc.step <= 1))) {
+    const b0 = h.steps[0].ball, pr = st.name === 'BUILD_UP' ? Math.min(1, st.t / 700) : 1;
+    g.globalAlpha = fade * 0.5 * (1 - pr * 0.6); g.strokeStyle = h.lead.kind === 'mistake' ? ink : tc; g.lineWidth = 2;
+    g.beginPath(); g.arc(X(b0[0]), Y(b0[1]), 6 + pr * 10, 0, Math.PI * 2); g.stroke(); g.globalAlpha = fade;
   }
   if (h.shot && (st.name === 'SHOT' || st.name === 'OUTCOME' || st.name === 'RETURN_TO_LIVE')) {
     const e = st.name === 'SHOT' ? sc.ball : h.shot.to;
-    g.strokeStyle = h.shot.type === 'goal' ? red : ink; g.globalAlpha = fade * 0.7; g.beginPath(); g.moveTo(X(h.shot.from[0]), Y(h.shot.from[1])); g.lineTo(X(e[0]), Y(e[1])); g.stroke();
+    g.strokeStyle = h.shot.type === 'goal' ? red : ink; g.globalAlpha = fade * 0.7; g.beginPath(); g.moveTo(X(h.shot.from[0]), Y(h.shot.from[1]));
+    if (h.type === 'freekick') { const pe = st.name === 'SHOT' ? sc.prog : 1; for (let q = 1; q <= 14; q++) { const c = shotAt(h, pe * q / 14); g.lineTo(X(c[0]), Y(c[1])); } } else g.lineTo(X(e[0]), Y(e[1]));
+    g.stroke();
   }
   g.setLineDash([]); g.globalAlpha = fade;
   // Players: only those involved.
@@ -610,8 +681,14 @@ function drawHl(m, now) {
   const cap = st.name === 'BUILD_UP' ? h.lines.build : st.name === 'CHANCE_CREATION' ? h.lines.create[Math.max(0, sc.step - 1)] || h.lines.build : st.name === 'SHOT' ? h.lines.shot : h.lines.out;
   if (cap !== m._cap) {
     m._cap = cap; const t = document.getElementById('mhlt');
-    if (t) t.innerHTML = cap ? namesHtml(m, cap, [...eventNames(m, h.ev), ...h.players.flatMap(p => [[p.name, p.side], [surnameOf(p.name), p.side]])]) : '';
+    if (t) t.innerHTML = cap ? `<span>${namesHtml(m, cap, [...eventNames(m, h.ev), ...h.players.flatMap(p => [[p.name, p.side], [surnameOf(p.name), p.side]])])}</span>` : ''; // one flex child keeps the spaces
   }
+  const pf = m.perf || (m.perf = { n: 0, sum: 0, max: 0 }), dt = performance.now() - t0; pf.n++; pf.sum += dt; if (dt > pf.max) pf.max = dt;
+}
+function arrowHead(g, x1, y1, x2, y2, c, a, s) {
+  const ang = Math.atan2(y2 - y1, x2 - x1); if (!isFinite(ang)) return;
+  g.save(); g.globalAlpha = a; g.fillStyle = c; g.beginPath(); g.moveTo(x2, y2);
+  g.lineTo(x2 - Math.cos(ang - 0.45) * s * 1.6, y2 - Math.sin(ang - 0.45) * s * 1.6); g.lineTo(x2 - Math.cos(ang + 0.45) * s * 1.6, y2 - Math.sin(ang + 0.45) * s * 1.6); g.closePath(); g.fill(); g.restore();
 }
 function arrow(g, x1, y1, x2, y2, c, a, w) {
   const ang = Math.atan2(y2 - y1, x2 - x1), len = Math.hypot(x2 - x1, y2 - y1); if (len < 6) return;

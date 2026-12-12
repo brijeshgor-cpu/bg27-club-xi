@@ -60,10 +60,36 @@ export function buildHighlight(e, frames, opts) {
   }
   if (!seq.length && last >= 0 && frames[last].t > minT) seq.push(frames[last]);
   if (!seq.length) return null;
+  // How the ball was won, from the touch just before the move: a rebound from an earlier shot, a tackle or
+  // interception, or an opponent's pass going astray.
+  const j0 = frames.indexOf(seq[0]) - 1, pre = j0 >= 0 ? frames[j0] : null, pre2 = j0 >= 1 ? frames[j0 - 1] : null;
+  let lead = null;
+  if (pre && pre.t > minT && !seq[0].cut) {
+    if (pre.k === 'shot' && pre.a && sideOf(pre, pre.a) === side && seq[0].t - pre.t < 6) lead = { kind: 'rebound', f: pre, who: pre.a, by: pre.b || null };
+    else if (pre.k === 'tackle' && pre.a && sideOf(pre, pre.a) === side) lead = { kind: 'won', how: 'tackle', who: pre.a, f: pre };
+    else if (pre.k === 'intercept' && pre.b && sideOf(pre, pre.b) === side) lead = { kind: 'won', how: 'int', who: pre.b, f: pre };
+    else if (pre.k === 'loose' && pre2?.k === 'misplaced' && pre2.t > minT && pre2.a && sideOf(pre2, pre2.a) === opp && pre.b && sideOf(pre, pre.b) === side) lead = { kind: 'mistake', who: pre.b, culprit: pre2.a, f: pre2 };
+  }
   // Key moments: the start, then the last few touches (runs of carries count once), then the shot.
   const touches = seq.filter((f, i) => i === seq.length - 1 || (TOUCH.has(f.k) && !(f.k === 'carry' && seq[i + 1]?.k === 'carry')));
+  // A one-two: A finds B and gets it straight back.
+  let oneTwo = null;
+  for (let i = 0; i < seq.length && !oneTwo; i++) {
+    const f1 = seq[i]; if (f1.k !== 'pass' || !f1.a || !f1.b) continue;
+    for (let j = i + 1; j < seq.length && seq[j].t - f1.t < 6; j++) { const f2 = seq[j]; if ((f2.k === 'pass' || f2.k === 'through') && f2.a === f1.b && f2.b === f1.a) { oneTwo = [f1, f2]; break; } if (f2.k === 'pass' || f2.k === 'through' || f2.k === 'cross') break; }
+  }
   let keys = touches.length > 4 ? [touches[0], ...touches.slice(-3)] : touches;
   if (keys[0] !== seq[0] && seq[0].cut) keys = [seq[0], ...keys.slice(-3)];
+  if (oneTwo) keys = [...new Set([keys[0], ...oneTwo, ...touches.filter(f => f.t > oneTwo[1].t).slice(-2)])].sort((a, b) => a.t - b.t);
+  // A cut-back: from near the byline, the ball pulled back into the box.
+  let cutF = null;
+  for (let i = 1; i < seq.length; i++) {
+    const f = seq[i], pf = seq[i - 1]; if (f.k !== 'pass') continue;
+    const a = nrm(side, pf.x, pf.y), b = nrm(side, f.x, f.y);
+    if (a[0] > 0.87 && Math.abs(a[1] - 0.5) > 0.11 && b[0] < a[0] - 0.015 && b[0] > 0.78 && Math.abs(b[1] - 0.5) < 0.22) cutF = f;
+  }
+  if (cutF && !keys.includes(cutF)) { const pi = seq.indexOf(cutF) - 1; keys = [...new Set([keys[0], ...(pi > 0 ? [seq[pi]] : []), cutF, ...touches.filter(f => f.t > cutF.t).slice(-1)])].sort((a, b) => a.t - b.t); }
+  if (lead) keys = [lead.f, ...keys.slice(-4)];
   const shotF = isShot ? frames[end] : null, endF = isShot ? shotF : frames[end + 1] || frames[end];
   const P = (f, id) => { const p = at(f, id); return p ? nrm(side, p[0], p[1]) : null; };
   const ballOf = f => nrm(side, f.x, f.y);
@@ -71,22 +97,31 @@ export function buildHighlight(e, frames, opts) {
   const att = [];
   for (const f of keys) for (const id of [f.a, f.b, f.c]) if (id && sideOf(f, id) === side && !att.includes(id)) att.push(id);
   if (isShot && e.pid) { const i = att.indexOf(e.pid); if (i >= 0) att.splice(i, 1); att.push(e.pid); }
-  const attackers = att.filter(id => !opts.gks.has(id)).slice(-3);
+  let attackers = att.filter(id => !opts.gks.has(id)).slice(-3);
+  if (lead && lead.kind !== 'rebound' && lead.who && !attackers.includes(lead.who) && !opts.gks.has(lead.who)) attackers = [lead.who, ...attackers.slice(-2)]; // whoever won the ball is shown
   const ref = isShot ? (P(frames[last] || shotF, e.pid) || ballOf(keys[keys.length - 1])) : ballOf(keys[keys.length - 1]);
   const lastKey = keys[keys.length - 1];
   const defIds = lastKey.ids.filter(([s, id]) => s === opp && !opts.gks.has(id)).map(([, id]) => id)
     .map(id => ({ id, p: P(lastKey, id) })).filter(x => x.p).sort((a, b) => d2(a.p, ref) - d2(b.p, ref)).map(x => x.id);
   const defenders = [];
   if (isShot && e.type === 'block' && e.pid2) defenders.push(e.pid2);
-  for (const id of defIds) { if (defenders.length >= (attackers.length >= 3 ? 1 : 2)) break; if (!defenders.includes(id)) defenders.push(id); }
+  if (lead?.kind === 'mistake' && !defenders.includes(lead.culprit)) defenders.push(lead.culprit);
+  if (!e.pen) for (const id of defIds) { if (defenders.length >= (attackers.length >= 3 ? 1 : 2)) break; if (!defenders.includes(id)) defenders.push(id); } // a penalty: taker and keeper only
   const keeper = lastKey.ids.find(([s, id]) => s === opp && opts.gks.has(id))?.[1] || null;
-  const ids = [...attackers, ...defenders, ...(keeper ? [keeper] : [])];
+  let wall = null;
+  if (e.type !== 'attack' && !e.pen && keys[0].cut && keys[0].kind === 'fk' && isShot && keys.length <= 2 && !keys.some(f => f.k === 'cross')) {
+    const b0 = ballOf(keys[0]);
+    wall = keys[0].ids.filter(([s, id]) => s === opp && !opts.gks.has(id)).map(([, id]) => ({ id, p: P(keys[0], id) }))
+      .filter(x => x.p && x.p[0] > b0[0] && Math.hypot((x.p[0] - b0[0]) * 105, (x.p[1] - b0[1]) * 68) < 14).sort((a, b) => d2(a.p, b0) - d2(b.p, b0)).slice(0, 3).map(x => x.id);
+    if (wall.length) defenders.splice(0, defenders.length, ...wall); else wall = null;
+  }
+  const ids = [...new Set([...attackers, ...defenders.filter(id => !attackers.includes(id)), ...(keeper ? [keeper] : [])])];
   const players = ids.map(id => ({ id, side: id === keeper ? opp : attackers.includes(id) ? side : opp, gk: id === keeper, name: opts.nameOf(id) || '' }));
   // Positions at every key moment (held from the last known one if a player is missing from a frame).
   const frameKeys = [...keys, ...(isShot ? [shotF] : [])];
   const pos = frameKeys.map(f => Object.fromEntries(ids.map(id => [id, P(f, id)])));
   for (let k = 0; k < pos.length; k++) for (const id of ids) if (!pos[k][id]) pos[k][id] = (k ? pos[k - 1][id] : null) || pos.slice(k).find(p => p[id])?.[id] || [0.9, 0.5];
-  const steps = keys.map((f, i) => ({ t: f.t, kind: f.cut ? f.kind || 'restart' : f.k, a: f.a || null, b: f.b || null, c: f.c || null, ball: ballOf(f), z: f.z || 0, pos: pos[i] }));
+  const steps = keys.map((f, i) => ({ t: f.t, kind: lead && f === lead.f ? lead.kind : f.cut ? f.kind || 'restart' : f.k, a: f.a || null, b: f.b || null, c: f.c || null, ball: ballOf(f), z: f.z || 0, pos: pos[i] }));
   // The shot: from where the shooter struck it to where it ended up.
   let shot = null;
   if (isShot) {
@@ -103,9 +138,21 @@ export function buildHighlight(e, frames, opts) {
   const zone = { x0: Math.max(0, Math.min(...bx) - 0.04), x1: 1, y0: Math.max(0, Math.min(...by) - 0.09), y1: Math.min(1, Math.max(...by) + 0.09) };
   const start = steps[0], restart = start.kind === 'corner' || start.kind === 'fk' || start.kind === 'pen' || start.kind === 'throw' ? start.kind : null;
   const kinds = new Set(steps.map(s => s.kind)), dist = shot ? Math.hypot((1 - shot.from[0]) * 105, (0.5 - shot.from[1]) * 68) : 0;
-  const type = e.pen ? 'penalty' : restart === 'corner' ? 'corner' : restart === 'fk' && steps.length <= 2 && isShot ? 'freekick'
-    : e.atype === 'counter' ? 'counter' : kinds.has('cross') ? 'wing' : kinds.has('through') ? 'through' : isShot && dist > 20 ? 'longshot' : isShot ? 'buildup' : 'attack';
-  zone.kind = type === 'penalty' || type === 'corner' || type === 'freekick' ? 'setpiece' : type === 'counter' ? 'counter'
+  // A cut-back: the ball pulled back from near the byline into the box.
+  const cutIdx = cutF ? keys.indexOf(cutF) : -1;
+  const crossI = steps.findIndex(s => s.kind === 'cross');
+  const type = e.pen ? 'penalty' : restart === 'corner' ? 'corner' : restart === 'fk' && steps.length <= 2 && isShot && crossI < 0 ? 'freekick'
+    : restart === 'fk' && crossI >= 0 ? 'fkcross'
+    : lead?.kind === 'rebound' ? 'rebound' : lead?.kind === 'mistake' ? 'mistake' : lead?.kind === 'won' && e.atype === 'press' ? 'press'
+    : e.atype === 'counter' ? 'counter' : isShot && e.header && crossI >= 0 ? 'header' : cutIdx > 0 ? 'cutback' : oneTwo ? 'onetwo'
+    : crossI >= 0 ? 'wing' : kinds.has('through') ? 'through' : isShot && dist > 20 ? 'longshot' : isShot ? 'buildup' : 'attack';
+  // A corner's delivery: near post, far post or into the middle (in the attacker's frame, from the flag's side).
+  let delivery = null;
+  if ((type === 'corner' || type === 'fkcross') && crossI >= 0) {
+    const fy = steps[0].ball[1], ty = steps[crossI].ball[1], near = fy < 0.5 ? ty < 0.47 : ty > 0.53, far = fy < 0.5 ? ty > 0.53 : ty < 0.47;
+    delivery = near ? 'near' : far ? 'far' : 'middle';
+  }
+  zone.kind = type === 'penalty' || type === 'corner' || type === 'freekick' || type === 'fkcross' ? 'setpiece' : type === 'counter' || type === 'press' ? 'counter'
     : zone.x0 > 0.78 ? 'box' : flankOf(steps);
   if (zone.kind === 'setpiece' || zone.kind === 'box') Object.assign(zone, { x0: 1 - 16.5 / 105, y0: 0.5 - 20.15 / 68, y1: 0.5 + 20.15 / 68 });
   // Outcome of a move that brought no shot.
@@ -118,7 +165,7 @@ export function buildHighlight(e, frames, opts) {
       : k === 'offside' || endF.off ? { word: 'OFFSIDE', why: 'offside', who: endF.b } : kind === 'fk' || k === 'foul' ? { word: 'FOULED', why: 'foul' }
       : kind === 'corner' ? { word: 'CORNER', why: 'corner' } : k === 'out' || kind ? { word: 'OUT OF PLAY', why: 'out' } : { word: 'CHANCE GONE', why: 'lost' };
   }
-  const h = { id: e.id, ev: e, min: e.min, side, def: opp, type, tier: tierOf(e), players, steps, shot, zone, outcome, xg: isShot ? e.xg : null, t0: steps[0].t, t1: Math.max(steps[0].t, isShot ? e.t : frames[end].t) };
+  const h = { id: e.id, ev: e, min: e.min, side, def: opp, type, tier: tierOf(e), players, steps, shot, zone, outcome, lead: lead && { kind: lead.kind, how: lead.how || null, who: lead.who, culprit: lead.culprit || null, by: lead.by || null }, wall, delivery, cutIdx, oneTwo: oneTwo ? oneTwo.map(f => keys.indexOf(f)) : null, xg: isShot ? e.xg : null, t0: steps[0].t, t1: Math.max(steps[0].t, isShot ? e.t : frames[end].t) };
   h.lines = lines(h, opts);
   h.stages = timings(h, opts.fast);
   return h;
@@ -136,23 +183,36 @@ function lines(h, opts) {
   const T = opts.names[h.side], S = h.shot ? sur(h.ev.name) : '', N = id => sur(opts.nameOf(id)), st = h.steps;
   const first = st.find(s => s.c && h.players.some(p => p.id === s.c && p.side === h.side)) || st[0];
   const A = N(first.c || first.a), flank = h.zone.kind === 'left' || h.zone.kind === 'right' ? h.zone.kind : null;
-  const build = h.type === 'penalty' ? `Penalty to ${T}. ${S} steps up.`
+  const L = h.lead, gkIds = opts.gks;
+  const build = h.type === 'penalty' ? `Penalty to ${T}. ${S} places the ball and steps back.`
     : h.type === 'corner' ? `Corner to ${T}.${N(st[0].a) ? ` ${N(st[0].a)} to deliver.` : ''}`
-    : h.type === 'freekick' ? `Free kick to ${T} within shooting range.`
+    : h.type === 'freekick' ? `Free kick to ${T} within shooting range.${h.wall ? ' The wall lines up.' : ''}`
+    : h.type === 'fkcross' ? `Free kick to ${T}.${N(st[0].a) ? ` ${N(st[0].a)} will swing it into the box.` : ' They look to swing it into the box.'}`
+    : L?.kind === 'rebound' ? `${N(L.who)}'s effort is ${L.by && gkIds.has(L.by) ? `parried by ${N(L.by) || 'the keeper'}` : 'blocked'}…`
+    : L?.kind === 'mistake' ? `${N(L.culprit)}'s pass goes astray…`
+    : L?.kind === 'won' && h.type === 'press' ? `${T} press high and ${N(L.who)} wins it back.`
+    : L?.kind === 'won' ? `${N(L.who)} ${L.how === 'int' ? 'reads it and steps in' : 'wins the ball'}${h.type === 'counter' ? `, and ${T} break.` : '.'}`
     : st[0].kind === 'fk' ? `Free kick to ${T}. They look for a quick delivery.`
     : st[0].kind === 'throw' ? `Throw-in to ${T} in the final third.`
     : h.type === 'counter' ? `${T} break forward at speed.`
     : h.type === 'longshot' ? `${S} finds room outside the box.`
     : flank && A ? `${A} finds space down the ${flank}.`
     : A ? `${A} picks it up ${first.ball[0] > 0.66 ? 'around the edge of the box' : first.ball[0] > 0.45 ? 'in the opposition half' : 'in midfield'}.` : `${T} work it forward.`;
-  const create = [];
+  const create = [], ot = h.oneTwo, post = { near: 'to the near post', far: 'to the far post', middle: 'into the middle' }[h.delivery];
   for (let i = 1; i < st.length; i++) {
     const s = st[i], a = N(s.a), b = N(s.b);
+    if (i === 1 && L?.kind === 'rebound') { create.push(`The rebound falls to ${N(s.c || s.a || s.b) || T}.`); continue; }
+    if (i === 1 && L?.kind === 'mistake') { create.push(`${N(L.who)} pounces on it.`); continue; }
+    if (ot && i === ot[0]) { create.push(`${a} plays it into ${b}…`); continue; }
+    if (ot && i === ot[1]) { create.push(ot[0] === 0 ? `${b} and ${a} play a neat one-two.` : `…and gets it straight back. A neat one-two.`); continue; }
+    if (i === h.cutIdx) { create.push(`${a} pulls it back for ${b}.`); continue; }
+    if (s.kind === 'cross' && post) { create.push(`${a} whips it ${post}${b ? ` towards ${b}` : ''}.`); continue; }
+    if (!b && ['through', 'cross', 'pass', 'dribble', 'header', 'intercept'].includes(s.kind)) { create.push(s.kind === 'cross' ? `${a || T} crosses into the box.` : s.kind === 'header' ? 'It is headed on.' : s.kind === 'intercept' ? `${opts.names[h.def]} step in.` : `${a || T} plays it forward.`); continue; }
     create.push(s.kind === 'through' ? `${a} slides a through ball towards ${b}.` : s.kind === 'cross' ? `${a} crosses towards ${b}.`
       : s.kind === 'pass' ? `${a} finds ${b}.` : s.kind === 'dribble' ? `${a} takes on ${b}.` : s.kind === 'carry' ? `${a} drives forward.`
       : s.kind === 'header' ? `${b} wins the header.` : s.kind === 'tackle' ? `${a} wins the ball.` : s.kind === 'intercept' ? `${b} steps in to win it.` : `${T} keep the ball moving.`);
   }
-  const shot = !h.shot ? null : h.shot.pen ? `${S} shoots…` : h.shot.header ? `${S} rises to head it…` : h.type === 'longshot' ? `${S} tries from distance…` : `${S} shoots…`;
+  const shot = !h.shot ? null : h.shot.pen ? `${S} runs up… and shoots.` : h.type === 'freekick' ? `${S} curls it at goal…` : h.shot.header ? `${S} rises to head it…` : h.type === 'longshot' ? `${S} tries from distance…` : h.type === 'rebound' ? `${S} goes for it again…` : `${S} shoots…`;
   let out, word;
   if (h.shot) {
     const e = h.ev, K = sur(e.gk) || 'The keeper';
