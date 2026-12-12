@@ -1,8 +1,9 @@
-// Live match screen. Drives the engine segment by segment and shows only what the engine produced:
-// the scoreline, momentum, pitch animations, statistics and commentary all read the same revealed events.
-// Animations use their own seeded random stream and never feed back into the simulation.
+// Live match centre. Drives the engine phase by phase and shows only what the engine produced: the scoreline,
+// momentum, statistics, commentary and highlights all read the same revealed events. Three clocks are kept apart:
+// the engine (a five-minute phase is simulated when it starts), the match clock (one match minute a second at 1×)
+// and the highlight clock (its own fixed pace, whatever the match speed). Highlights never change a result.
 import * as C from '../core/career.js';
-import { createMatch, step, finish, userSub, userTactics, commentary, SEGMENTS } from '../core/engine.js';
+import { createMatch, step, finish, userSub, userTactics, commentary } from '../core/engine.js';
 import { FORMATIONS, FORMATION_NAMES, roleRating, familiarity, CUSTOM, formationLabel } from '../core/player.js';
 import { OPTIONS } from '../core/tactics.js';
 import { managerReview } from '../core/review.js';
@@ -10,12 +11,13 @@ import { indexEvents, momentumBars, momentumSummary, markers, laneShares } from 
 import { livePlayers, insights, pauseReason, pauseWorthy } from '../core/assistant.js';
 import { setPref } from '../core/save.js';
 import { shotMapBlock, zonesHtml, phasesHtml, networkBlock } from './analysis.js';
+import { candidates, shows, timings, HL_MODES, HL_SPEEDS } from '../core/highlights.js';
 import { icon } from './icons.js';
 import { badge } from './badge.js';
 import { esc, ratingCls } from './util.js';
 import { render, autosave, toast } from './app.js';
 
-const SEG_WALL = 15000; // ms of viewing for a five-minute phase at 1× (about 4½ minutes a match)
+const MIN_MS = 1000; // ms of viewing per match minute at 1× (about 1½ minutes a match, plus highlights)
 export const SPEEDS = [[1, 'Interactive'], [2, 'Quick'], [4, 'Fast']];
 const SHOT = new Set(['goal', 'save', 'miss', 'block']);
 
@@ -38,9 +40,10 @@ export function startMatch(S, mode) {
   const m = {
     cfg, st, mode, u: cfg.userSide, names, before, seg: 0, segEv: [], revealed: [], feed: [], score: [0, 0],
     paused: false, speed: mode === 'quick' ? 4 : 1, tab: 'live', done: false, applied: false,
-    steps: [], si: 0, se: 0, prev: null, ct: 0, segT0: 0, possT: [0, 0], acts: [new Map(), new Map()], actsV: 0,
-    labels: [], tag: null, trail: null, flash: 0, lastDom: 0, gks: new Set([...cfg.home.players, ...cfg.away.players].filter(p => p.pos === 'GK').map(p => p.id)),
-    desc: 'The teams are out. Kick-off is moments away.', descAt: 0, markSel: null, dirty: true,
+    fq: [], fqi: 0, frames: [], prevF: null, ct: 0, segT0: 0, segEnd: 0, possT: [0, 0], acts: [new Map(), new Map()], actsV: 0,
+    hq: [], hl: null, hlMinT: -1, hlMode: S.prefs.highlights || 'key', hlFast: S.prefs.hlSpeed === 'fast',
+    acc: null, notes: {}, lastNote: null, flash: 0, lastDom: 0, gks: new Set([...cfg.home.players, ...cfg.away.players].filter(p => p.pos === 'GK').map(p => p.id)),
+    markSel: null, dirty: true,
     starters: st.sides.map(sd => sd.onPitch.map(x => ({ id: x.p.id, name: x.p.name, pos: x.p.pos, role: x.role }))),
     benchInfo: st.sides.map(sd => sd.bench.map(p => ({ id: p.id, name: p.name, pos: p.pos }))),
     pinfo: new Map([...cfg.home.players, ...cfg.away.players].map(p => [p.id, p])),
@@ -72,7 +75,7 @@ async function conclude(S) {
 
 // ---------- derived match state (from revealed events only) ----------
 /** The minute on the clock, from the match time of what is on screen. */
-const curMin = m => (m.done ? 90 : !m.seg ? 0 : Math.min(m.ct < 2700 ? 45 : 90, Math.floor(m.ct / 60) + 1));
+const curMin = m => (m.done ? 90 : !m.seg ? 0 : m.hl ? m.hl.h.min : Math.min(m.ct < 2700 ? 45 : 90, Math.floor(m.ct / 60) + 1));
 function liveStats(m) {
   const s = [0, 1].map(() => ({ shots: 0, onT: 0, xg: 0, big: 0, corners: 0, yellows: 0, reds: 0, attacks: 0, passes: 0, passOk: 0, tackles: 0 }));
   for (const e of m.revealed) {
@@ -121,8 +124,9 @@ export function renderMatch(S) {
   const tabs = [['live', 'Live'], ['stats', 'Stats'], ['players', 'Players'], ['events', 'Events']];
   let body = '';
   if (m.tab === 'live') body = `<div class="mlive">
+    <section class="mcard mstage"><div class="mrow msth"><b id="msth">Live commentary</b><button id="mskip" class="linkbtn sm" data-act="mSkip" hidden>Skip highlight ›</button></div>
+      <div class="mstb" id="mstb"><div class="feed mfeedl" id="mfeedl"></div><div class="mhl" id="mhl"><canvas class="mcanvas" id="mcv" aria-label="Highlight"></canvas><div id="mhlt" class="mhlt" aria-live="polite"></div></div></div></section>
     <section class="mcard"><div class="mmh"><b>Match momentum</b><span id="mmomsum" class="sm muted"></span></div><div id="mmom" class="mmom"></div><div id="mmark" class="mmark"></div></section>
-    <section class="mcard"><canvas class="mcanvas" id="mcv" aria-label="Live pitch"></canvas><div id="mdesc" class="mdesc"></div><div id="mlast" class="mlast"></div></section>
     <section class="mcard"><div class="mrow"><b>Match statistics</b></div><div id="mstats"></div></section>
     <section class="mcard"><div class="mrow"><b>Assistant</b><span class="sm muted">advice only: you decide</span></div><div id="masst"></div></section></div>`;
   else if (m.tab === 'stats') body = '<section class="mcard"><div class="mrow"><b>Expected goals</b><span class="sm muted">cumulative xG</span></div><div id="mxgt" class="mxgt"></div></section><section class="mcard"><div class="mrow"><b>Shot map</b><span class="sm muted">sized by xG</span></div><div id="mshots"></div></section><section class="mcard"><div id="mstats"></div></section><section class="mcard"><div class="mrow"><b>Your changes</b><span class="sm muted">what each one did</span></div><div id="mphases"></div></section><section class="mcard"><div class="mrow"><b>Attacking zones</b></div><div id="mroutes"></div></section>';
@@ -148,8 +152,8 @@ export function renderMatch(S) {
 renderMatch.mount = S => {
   const m = S.match; if (!m) return;
   m.cv = document.getElementById('mcv');
-  m.dirty = true;
-  updateDom(m);
+  m.dirty = true; m._stH = null;
+  updateDom(m); stageDom(m);
   if (!m.raf) { m.last = performance.now(); m.raf = requestAnimationFrame(t => loop(S, t)); }
 };
 
@@ -197,6 +201,7 @@ function updateDom(m) {
   clock.innerHTML = m.done ? 'FULL TIME' : m.paused ? `PAUSED ${now}'` : `<i class="dotlive"></i>${now}' LIVE`;
   clock.classList.toggle('ft', m.done);
   document.getElementById('mscore').textContent = `${m.score[0]} : ${m.score[1]}`;
+  document.getElementById('mscore').classList.toggle('pulse', performance.now() - (m.flash || -1e9) < 1600);
   for (const s of [0, 1]) {
     document.getElementById(`msc${s}`).innerHTML = scorers(m, s);
     const reds = m.revealed.filter(e => e.type === 'red' && e.side === s).length;
@@ -221,15 +226,14 @@ function updateDom(m) {
     if (ph) ph.innerHTML = phasesHtml(m.revealed, seenLog(m), m.u, m.cfg[m.u === 0 ? 'home' : 'away'].tactics, now, m.names, { live: true });
     const f = document.getElementById('mfeed');
     if (f) f.innerHTML = feedHtml(m);
+    const fl = document.getElementById('mfeedl');
+    if (fl) fl.innerHTML = feedHtml(m, 14);
     const xt = document.getElementById('mxgt');
     if (xt) xt.innerHTML = xgLegend(m.revealed, m.u, m.names) + xgTimelineSvg(m.revealed, m.u, now);
     const as = document.getElementById('masst');
     if (as) as.innerHTML = assistHtml(m);
-    const last = document.getElementById('mlast');
-    if (last) last.innerHTML = m.feed[0] ? `<span class="m">${m.feed[0].e.min}'</span> ${esc(m.feed[0].txt)}` : '';
     m.dirty = false;
   }
-  const d = document.getElementById('mdesc'); if (d) d.textContent = m.desc;
   const pl = document.getElementById('mplayers');
   if (pl) { const h = playersHtml(m); if (h !== m._plH) { pl.innerHTML = h; m._plH = h; } }
   const pb = document.getElementById('mpause');
@@ -241,11 +245,11 @@ function updateDom(m) {
 
 // ---------- Phase 2 panels ----------
 const FILTERS = { key: new Set(['goal', 'yellow', 'red']), chances: SHOT, changes: new Set(['sub', 'tactic', 'injury']) };
-function feedHtml(m) {
-  const fl = FILTERS[m.evf];
-  const rows = m.feed.filter(({ e }) => e.type === 'ht' || !fl || fl.has(e.type)).map(({ e, txt }) => e.type === 'ht'
+function feedHtml(m, limit) {
+  const fl = limit ? null : FILTERS[m.evf];
+  const rows = m.feed.filter(({ e }) => e.type === 'ht' || !fl || fl.has(e.type)).slice(0, limit || Infinity).map(({ e, txt }) => e.type === 'ht'
     ? `<div class="evsep"><span>Half-time</span><b>${e.score[0]} – ${e.score[1]}</b></div>`
-    : `<div class="ev ${e.type === 'goal' ? 'goal' : ''}"><span class="m">${e.min}'</span><span class="evi ${e.type}${e.side === m.u ? ' me' : ''}"></span><span class="grow">${esc(txt)}${SHOT.has(e.type) && !txt.includes('xG') ? ` <span class="xgv">${e.xg.toFixed(2)} xG</span>` : ''}</span></div>`);
+    : `<div class="ev ${e.type === 'goal' ? 'goal' : e.type === 'note' ? 'note' : ''}"><span class="m">${e.min}'</span><span class="evi ${e.type}${e.side === m.u ? ' me' : ''}"></span><span class="grow">${esc(txt)}${SHOT.has(e.type) && !txt.includes('xG') ? ` <span class="xgv">${e.xg.toFixed(2)} xG</span>` : ''}</span></div>`);
   return rows.join('') || `<div class="ev"><span class="m">${curMin(m)}'</span><span class="muted">${m.feed.length ? 'Nothing of this kind yet.' : 'The teams are out. Kick-off is moments away.'}</span></div>`;
 }
 
@@ -301,12 +305,12 @@ export function xgLegend(events, u, names) {
 function loop(S, now) {
   const m = S.match; if (!m || m.applied) return;
   const dt = Math.min(100, now - m.last); m.last = now;
-  if (m.hold && now >= m.hold.at) { m.paused = true; m.pauseWhy = m.hold.why; m.hold = null; m.dirty = true; render(); }
-  if (!m.paused && !m.done && !m.hold) play(S, m, dt * m.speed);
+  // Smart Pause waits for a highlight to finish, so the moment is seen before the match stops.
+  if (m.hold && !m.hl && now >= m.hold.at) { m.paused = true; m.pauseWhy = m.hold.why; m.hold = null; m.dirty = true; render(); }
+  if (!m.paused && !m.done) { if (m.hl) hlTick(m, dt); else if (!m.hold) play(S, m, dt * m.speed); }
   if (!m.applied && !m.aiDone) m.aiDone = !C.precomputeAi(S.career, 3); // the rest of the round, a phase per frame
-  if (m.done && now - m.doneAt > 1800) { conclude(S); return; }
-  if (m.flash > 0) m.flash = Math.max(0, m.flash - dt / 1400);
-  draw(m, now);
+  if (m.done && !m.hl && now - m.doneAt > 1800) { conclude(S); return; }
+  if (m.hl) drawHl(m, now);
   if (now - m.lastDom > 250 || m.dirty) { updateDom(m); m.lastDom = now; }
   m.raf = requestAnimationFrame(t => loop(S, t));
 }
@@ -322,242 +326,283 @@ function think(m) {
   }
 }
 
-// ---------- playback ----------
-// The engine plays each five-minute phase touch by touch and records where every player and the ball were.
-// The pitch replays those frames: quickly through midfield, slower as an attack builds, slowest for chances.
-// Runs of harmless passes deep in a half are merged into one movement so the view stays readable.
-const MIN_STEP = 420; // ms (before scaling) a merged step of low-danger play lasts at least
-const KEY = new Set(['shot', 'cross', 'through', 'dribble', 'tackle', 'foul', 'offside', 'header', 'claim', 'intercept', 'kickoff', 'restart']);
-const ddOf = f => (f.poss === 0 ? f.x : 1 - f.x); // how far up the pitch the side in possession has the ball
-function rawWall(a, b) {
-  if (b.cut) return b.kind === 'ht' ? 2400 : b.k === 'kickoff' ? 1700 : b.kind === 'corner' || b.kind === 'pen' || b.kind === 'fk' ? 1300 : 750;
-  const dtm = Math.max(0.3, b.t - a.t), d = Math.max(ddOf(a), b.poss === a.poss ? ddOf(b) : 0);
-  const f = b.k === 'shot' ? 2.2 : d > 0.78 ? 5.5 : d > 0.62 ? 8 : d > 0.4 ? 14 : 18;
-  return Math.min(3500, (dtm * 1000) / f) + (b.k === 'shot' ? 900 : 0);
-}
-/** Group a phase's frames into playback steps and time them so the phase lasts about SEG_WALL at 1×. */
-function buildSteps(prev, F) {
-  const out = []; let a = prev, cur = null;
-  for (const f of F) {
-    if (!a) { out.push({ a: f, b: f, fr: [f], w: 0 }); a = f; continue; }
-    const w = rawWall(a, f), key = KEY.has(f.k) || f.cut || ddOf(f) > 0.6 || ddOf(a) > 0.6 || f.poss !== a.poss;
-    if (key) {
-      if (cur) { out.push(cur); a = cur.b; cur = null; }
-      out.push({ a, b: f, fr: [f], w: rawWall(a, f) }); a = f; continue;
-    }
-    if (!cur) cur = { a, b: f, fr: [f], w };
-    else { cur.b = f; cur.fr.push(f); cur.w += w; }
-    if (cur.w >= MIN_STEP) { out.push(cur); a = cur.b; cur = null; }
-  }
-  if (cur) out.push(cur);
-  const tot = out.reduce((t, s) => t + s.w, 0), k = tot > 0 ? Math.pow(SEG_WALL / tot, 0.8) : 1;
-  for (const s of out) s.w *= k;
-  return out;
-}
+// ---------- match clock ----------
+// The match clock runs through the phase the engine has just simulated: recorded touches update possession and
+// passing figures, events are revealed when the clock reaches them, and a chosen moment stops the clock for its
+// highlight. Nothing new is simulated while a highlight plays.
 function play(S, m, ms) {
   let guard = 0;
-  while (ms > 0 && !m.hold && !m.done && guard++ < 500) {
-    if (m.si >= m.steps.length) { if (!nextSeg(S, m)) return; continue; }
-    const s = m.steps[m.si], need = s.w - m.se;
-    if (ms < need) { m.se += ms; ms = 0; break; }
-    ms -= need; m.se = 0; m.si++;
-    for (const f of s.fr) arrive(m, f);
+  while (ms > 0 && !m.hold && !m.done && !m.hl && guard++ < 60) {
+    if (!m.seg || m.ct >= m.segEnd) { if (!nextSeg(S, m)) return; continue; }
+    const tgt = Math.min(m.segEnd, m.ct + (ms * 60) / MIN_MS), h = nextHl(m);
+    if (h && h.t0 <= tgt) { advanceTo(m, Math.max(m.ct, h.t0)); if (!m.hold) startHl(m, h); return; }
+    ms -= ((tgt - m.ct) * MIN_MS) / 60; advanceTo(m, tgt);
   }
+}
+/** Move the match clock to match time t (seconds): count the touches and reveal the events up to it. */
+function advanceTo(m, t) {
+  while (m.fqi < m.fq.length && m.fq[m.fqi].t <= t) processFrame(m, m.fq[m.fqi++]);
+  if (t > m.ct) m.ct = t;
+  revealUpTo(m, t);
 }
 /** Start the next phase: the engine simulates it now, using the tactics and players as they stand. */
 function nextSeg(S, m) {
-  if (m.seg > 0) revealUpTo(m, Infinity);
+  if (m.seg > 0) { advanceTo(m, Infinity); ambient(m); }
   if (m.hold) return false;
   if (m.st.done) { m.done = true; m.doneAt = performance.now(); m.ct = 5400; m.dirty = true; updateDom(m); render(); return false; }
   // Between phases everything simulated so far has been shown, so the assistant can read the engine state.
   if (m.insAt !== m.seg) think(m);
   if (m.hold) return false;
   m.fit0 = snapFit(m.st);
-  m.segEv = step(m.st); m.seg = m.st.seg; m.segT0 = (m.seg - 1) * 300;
-  m.steps = buildSteps(m.prev, m.st.rec.splice(0)); m.si = 0; m.se = 0; m.dirty = true;
+  m.segEv = step(m.st); m.seg = m.st.seg; m.segT0 = (m.seg - 1) * 300; m.ct = m.segT0;
+  const fr = m.st.rec.splice(0);
+  m.frames = m.fq.slice(-80).concat(fr); m.fq = fr; m.fqi = 0;
+  m.segEnd = Math.max(m.seg * 300, fr.length ? fr[fr.length - 1].t : 0, ...m.segEv.map(e => e.t ?? 0));
+  // Every notable moment of the phase gets its highlight built now; the Highlights setting picks which play.
+  m.hq = candidates(m.segEv, m.frames, { names: m.names, nameOf: id => m.pinfo.get(id)?.name, gks: m.gks, minT: m.hlMinT, fast: m.hlFast });
+  if (m.hq.length) m.hlMinT = m.hq[m.hq.length - 1].t1;
+  m.acc = { poss: [0, 0], depth: [0, 0], pass: [0, 0], ok: [0, 0] };
+  m.dirty = true;
   m.fit1 = snapFit(m.st);
   for (const [id, f] of m.fit0) if (!m.fit1.has(id)) { const sd = m.st.sides.find(x => x.ps.has(id)), ps = sd?.ps.get(id); m.fit1.set(id, ps && ps.endFit !== ps.startFit ? ps.endFit : f); }
   m.fitKnown = new Map([...(m.fitKnown || []), ...m.fit1]);
   return true;
 }
-const sur = (m, id) => (m.pinfo.get(id)?.name || '').split(' ').slice(-1)[0];
-const RESTART = { throw: 'Throw-in', corner: 'Corner', gk: 'Goal kick', fk: 'Free kick', pen: 'Penalty' };
-/** A recorded moment is reached: count its actions, reveal what happened, describe it. */
-function arrive(m, f) {
-  if (m.prev && !f.cut && f.t > m.prev.t) m.possT[m.prev.poss] += f.t - m.prev.t;
-  if (f.s.length) { for (const [sd, id, k, n] of f.s) { const a = m.acts[sd].get(id) || {}; a[k] = (a[k] || 0) + n; m.acts[sd].set(id, a); } m.actsV++; }
-  const prev = m.prev; m.prev = f; m.ct = Math.max(m.ct, f.t);
-  revealUpTo(m, f.t, f.ev);
-  const T = m.names[f.poss], A = f.a && sur(m, f.a), B = f.b && sur(m, f.b), now = performance.now(), sp = m.speed;
-  if (f.k === 'shot') {
-    const e = m.revealed.findLast(x => x.id === f.ev);
-    if (e) {
-      const word = e.type === 'goal' ? 'GOAL' : e.type === 'save' ? 'SAVED' : e.type === 'block' ? 'BLOCKED' : e.how === 'post' ? 'OFF THE POST' : e.how === 'over' ? 'OVER' : 'WIDE';
-      m.trail = { x0: prev ? prev.x : f.x, y0: prev ? prev.y : f.y, x1: f.x, y1: f.y, side: e.side, type: e.type, word, until: now + 2600 / Math.sqrt(sp) };
-    }
-    return;
+/** A recorded touch is reached: count its actions and the time each side had the ball. */
+function processFrame(m, f) {
+  const p = m.prevF;
+  if (p && !f.cut && f.t > p.t) { const dt = f.t - p.t; m.possT[p.poss] += dt; if (m.acc) { m.acc.poss[p.poss] += dt; m.acc.depth[p.poss] += dt * (p.poss === 0 ? p.x : 1 - p.x); } }
+  if (f.s.length) {
+    for (const [sd, id, k, n] of f.s) { const a = m.acts[sd].get(id) || {}; a[k] = (a[k] || 0) + n; m.acts[sd].set(id, a); if (m.acc && k === 'passes') m.acc.pass[sd] += n; if (m.acc && k === 'passOk') m.acc.ok[sd] += n; }
+    m.actsV++;
   }
-  if (f.cut) {
-    if (f.kind === 'ht') { m.tag = { text: 'Second half', until: now + 1600 / sp }; return; }
-    if (f.k === 'kickoff') { m.tag = { text: 'Kick-off', until: now + 1200 / sp }; return; }
-    m.tag = { text: f.off ? 'Offside' : RESTART[f.kind] || 'Restart', until: now + 1400 / sp };
-    if (f.kind && f.kind !== 'throw' && f.kind !== 'gk') say(m, f.off ? `${f.off} is offside. Free kick to ${T}.` : `${RESTART[f.kind]} to ${T}.`);
-    return;
-  }
-  const into = prev && prev.poss === f.poss && ddOf(prev) <= 0.66 && ddOf(f) > 0.66;
-  const text = f.k === 'through' ? `${A} slides ${B} through!`
-    : f.k === 'cross' ? (f.bad ? `${A}'s cross is overhit.` : f.def ? `${B} heads ${A}'s cross clear.` : `${A} crosses for ${B}.`)
-    : f.k === 'dribble' ? `${A} takes on ${B}.`
-    : f.k === 'tackle' ? `${A} wins it from ${B}.`
-    : f.k === 'intercept' ? `${B} cuts out ${A}'s pass.`
-    : f.k === 'foul' ? `Foul by ${A} on ${B}.`
-    : f.k === 'offside' ? `${B} is caught offside.`
-    : f.k === 'claim' ? `${B} claims the cross.`
-    : f.k === 'header' ? `${B} wins the header.`
-    : f.k === 'clear' ? `${A} clears.`
-    : f.k === 'misplaced' ? `${A}'s pass goes astray.`
-    : into ? `${T} into the final third.`
-    : prev && prev.poss !== f.poss && !prev.cut ? `${T} have the ball.` : null;
-  if (text) say(m, text);
+  m.prevF = f;
 }
-/** Reveal events up to match time t (seconds). A shot shows when the ball reaches the goal. */
-function revealUpTo(m, t, shotId) {
+/** Reveal events up to match time t (seconds). */
+function revealUpTo(m, t) {
   while (m.segEv.length) {
     const e = m.segEv[0];
-    const due = SHOT.has(e.type) ? e.id === shotId || (e.t ?? 0) + 1.3 <= t : (e.t ?? 0) <= t;
-    if (!due) break;
+    if ((e.t ?? 0) > t) break;
     m.segEv.shift();
     if (e.type === 'ft' || e.type === 'kickoff') continue;
     m.revealed.push(e); m.dirty = true;
-    if (e.type === 'goal') { m.score = e.score.slice(); m.flash = 1; }
-    announce(m, e);
+    if (e.type === 'goal') m.score = e.score.slice();
     if (e.quiet) continue;
     const txt = commentary(e, m.names);
     if (txt) m.feed.unshift({ e, txt });
     const why = pauseReason(e, m.u, m.names, m.smart);
-    if (why) { m.hold = { why, at: performance.now() + 1500 / Math.sqrt(m.speed) }; break; }
+    if (why) { m.hold = { why, at: performance.now() + 900 }; break; }
   }
-}
-/** Describe a revealed engine event on the pitch. */
-function announce(m, e) {
-  const T = m.names[e.side], who = e.name ? e.name.split(' ').slice(-1)[0] : '', sp = m.speed;
-  if (SHOT.has(e.type)) {
-    const k = e.gk ? e.gk.split(' ').slice(-1)[0] : 'the keeper';
-    say(m, e.type === 'goal' ? `Goal! ${e.name} scores for ${T}${e.name2 ? `, set up by ${e.name2.split(' ').slice(-1)[0]}` : ''}.`
-      : e.pen && e.type === 'save' ? `${k} saves ${who}'s penalty!`
-      : e.type === 'save' ? `${who} ${e.header ? 'heads' : 'shoots'} on target. ${k} saves.`
-      : e.type === 'block' ? `${who}'s shot is blocked${e.blocker ? ` by ${e.blocker.split(' ').slice(-1)[0]}` : ''}.`
-      : e.how === 'post' ? `${who} hits the post!` : e.how === 'over' ? `${who} ${e.header ? 'heads' : 'fires'} over.` : `${who} ${e.header ? 'heads' : 'shoots'} wide.`);
-    return;
-  }
-  if (['yellow', 'red', 'injury', 'sub'].includes(e.type)) {
-    label(m, e.pid, 2600 / sp);
-    say(m, e.type === 'yellow' ? `Yellow card for ${e.name}.` : e.type === 'red' ? `${e.name} is sent off!` : e.type === 'injury' ? `${e.name} is down injured.` : `${T} substitution: ${e.name} on for ${e.name2}.`);
-    return;
-  }
-  if (e.type === 'ht') say(m, 'Half-time.');
-  if (e.type === 'tactic') say(m, `${T} change their approach.`);
-}
-function label(m, pid, ms) { if (pid) m.labels = [...m.labels.filter(l => l.pid !== pid), { pid, until: performance.now() + ms }]; }
-function say(m, text) { m.desc = text; m.descAt = performance.now(); }
-
-// ---------- pitch drawing ----------
-// Pitch coords: x 0..1 left→right (home attacks right), y 0..1 top→bottom.
-/** Where everyone and the ball are right now: interpolated between the two frames of the current step. */
-function scene(m) {
-  const s = m.steps[m.si];
-  if (!s) { const f = m.prev; return f ? { ids: f.ids, P: f.P, bx: f.x, by: f.y, bh: 0, car: f.c, poss: f.poss } : null; }
-  const a = s.a, b = s.b, p = s.w ? Math.min(1, m.se / s.w) : 1;
-  if (a === b) return { ids: b.ids, P: b.P, bx: b.x, by: b.y, bh: 0, car: b.c, poss: b.poss };
-  let P;
-  if (a.ids === b.ids) { P = m._P && m._P.length === b.P.length ? m._P : (m._P = new Float32Array(b.P.length)); for (let i = 0; i < P.length; i++) P[i] = a.P[i] + (b.P[i] - a.P[i]) * p; }
-  else {
-    if (!s.map) { const ix = new Map(a.ids.map(([, id], i) => [id, i])); s.map = b.ids.map(([, id]) => ix.get(id) ?? -1); }
-    P = new Float32Array(b.P.length);
-    for (let i = 0; i < b.ids.length; i++) { const j = s.map[i]; for (const o of [0, 1]) P[i * 2 + o] = j < 0 ? b.P[i * 2 + o] : a.P[j * 2 + o] + (b.P[i * 2 + o] - a.P[j * 2 + o]) * p; }
-  }
-  // The ball: straight to a restart spot, a decelerating pass, a quick shot; lofted balls rise and fall.
-  const q = b.cut ? 1 : b.k === 'shot' ? 1 - (1 - p) ** 2.5 : b.k === 'carry' || b.k === 'dribble' ? p : 1 - (1 - p) ** 1.7;
-  const bh = !b.cut && b.z && s.fr.length === 1 ? Math.sin(Math.PI * Math.min(1, q)) * (b.k === 'shot' ? 0.6 : 1) : 0;
-  return { ids: b.ids, P, bx: a.x + (b.x - a.x) * q, by: a.y + (b.y - a.y) * q, bh, car: p < 0.55 ? a.c : b.c, poss: p < 0.55 ? a.poss : b.poss };
 }
 
-function draw(m, now) {
-  const cv = m.cv; if (!cv || !cv.isConnected) return;
-  const dpr = Math.min(2, window.devicePixelRatio || 1), W = cv.clientWidth, H = cv.clientHeight;
-  if (cv.width !== Math.round(W * dpr)) { cv.width = Math.round(W * dpr); cv.height = Math.round(H * dpr); }
-  const g = cv.getContext('2d'); g.setTransform(dpr, 0, 0, dpr, 0, 0);
-  const css = getComputedStyle(document.documentElement), col = n => css.getPropertyValue(n).trim();
-  const pad = 12, fw = W - pad * 2, fh = H - pad * 2, X = x => pad + x * fw, Y = y => pad + y * fh;
-  const red = col('--red'), char = col('--char'), ink = col('--ink'), bg = col('--bg'), line = col('--pitch-line');
-  g.clearRect(0, 0, W, H);
-  // Markings (penalty box 16.5 m × 40.3 m, six-yard box 5.5 m × 18.3 m, goals 7.32 m)
-  g.strokeStyle = line; g.lineWidth = 1.4;
-  g.strokeRect(pad, pad, fw, fh);
-  g.beginPath(); g.moveTo(X(0.5), pad); g.lineTo(X(0.5), pad + fh); g.stroke();
-  g.beginPath(); g.arc(X(0.5), Y(0.5), fh * 0.135, 0, Math.PI * 2); g.stroke();
-  const bx16 = 16.5 / 105, by16 = 40.3 / 68 / 2, bx6 = 5.5 / 105, by6 = 18.3 / 68 / 2, gw = 7.32 / 68 / 2;
+// ---------- commentary between the big moments ----------
+const flankWord = l => (l === 'left' ? 'left' : 'right');
+/** At most one line per phase on how the game is flowing, from the phase's touches and events; never the same twice running. */
+function ambient(m) {
+  const A = m.acc, min = Math.min(90, m.seg * 5); if (!A || min === 45 || min >= 90) return;
+  const ev = m.revealed.filter(e => e.min > min - 5 && e.min <= min && e.side != null), opts = [];
+  const shots10 = m.revealed.filter(e => SHOT.has(e.type) && e.min > min - 10).length, tot = A.poss[0] + A.poss[1];
   for (const s of [0, 1]) {
-    g.strokeRect(s ? X(1 - bx16) : X(0), Y(0.5 - by16), fw * bx16, fh * by16 * 2);
-    g.strokeRect(s ? X(1 - bx6) : X(0), Y(0.5 - by6), fw * bx6, fh * by6 * 2);
-    g.lineWidth = 2.4; g.strokeStyle = ink; g.globalAlpha = 0.55;
-    g.strokeRect(s ? X(1) : X(0) - 7, Y(0.5 - gw), 7, fh * gw * 2);
-    g.globalAlpha = 1; g.lineWidth = 1.4; g.strokeStyle = line;
+    const T = m.names[s], o = m.names[1 - s];
+    const lanes = { left: 0, right: 0, centre: 0 }; for (const e of ev) if (e.side === s && e.lane && (e.type === 'attack' || SHOT.has(e.type))) lanes[e.lane]++;
+    const n = lanes.left + lanes.right + lanes.centre, fl = lanes.left >= lanes.right ? 'left' : 'right';
+    if (n >= 3 && lanes[fl] / n >= 0.6) opts.push({ k: `flank${s}${fl}`, s, w: n, txt: `${T} building pressure down the ${flankWord(fl)}.` });
+    else if (n >= 4) opts.push({ k: `press${s}`, s, w: n - 1, txt: `${T} keep coming forward.` });
+    if (tot > 60 && A.poss[s] / tot >= 0.62) opts.push({ k: `poss${s}`, s, w: 2.5, txt: A.depth[s] / A.poss[s] > 0.58 ? `${T} camped in the ${o} half.` : `${T} controlling possession in midfield.` });
+    if (A.pass[s] >= 18 && A.ok[s] / A.pass[s] < 0.68) opts.push({ k: `lose${s}`, s, w: 2, txt: `${T} struggling to keep the ball.` });
   }
-  const sc = scene(m);
-  const r = Math.max(5, Math.min(8.5, W / 50));
-  // The last shot: its path, and where it ended up.
-  const tr = m.trail && m.trail.until > now ? m.trail : null;
-  if (tr) {
-    const alpha = Math.min(1, (tr.until - now) / 900);
-    g.globalAlpha = 0.7 * alpha; g.strokeStyle = tr.type === 'goal' ? red : ink; g.setLineDash([4, 4]); g.lineWidth = 1.6;
-    g.beginPath(); g.moveTo(X(tr.x0), Y(tr.y0)); g.lineTo(X(tr.x1), Y(tr.y1)); g.stroke(); g.setLineDash([]);
-    g.globalAlpha = alpha; g.font = `800 ${Math.max(11, Math.min(15, W / 28))}px -apple-system, Inter, sans-serif`; g.textBaseline = 'middle';
-    const right = tr.x1 > 0.5; g.textAlign = right ? 'right' : 'left';
-    const tx = right ? X(1) - 16 : X(0) + 16, ty = Math.max(pad + 10, Math.min(H - pad - 10, Y(tr.y1) + (tr.y1 < 0.5 ? 22 : -22)));
-    const tw = g.measureText(tr.word).width + 10; g.fillStyle = bg; g.globalAlpha = 0.85 * alpha; g.fillRect(right ? tx - tw + 5 : tx - 5, ty - 10, tw, 20);
-    g.globalAlpha = alpha; g.fillStyle = tr.type === 'goal' ? red : ink; g.fillText(tr.word, tx, ty); g.globalAlpha = 1;
-  }
-  if (sc) {
-    const { ids, P } = sc;
-    for (let i = 0; i < ids.length; i++) {
-      const side = ids[i][0], id = ids[i][1], x = X(P[i * 2]), y = Y(P[i * 2 + 1]);
-      const gk = m.gks?.has(id);
-      g.beginPath(); g.arc(x, y, r, 0, Math.PI * 2);
-      g.fillStyle = side === m.u ? red : char; g.globalAlpha = gk ? 0.6 : 1; g.fill(); g.globalAlpha = 1;
-      if (id === sc.car) { g.lineWidth = 2; g.strokeStyle = ink; g.beginPath(); g.arc(x, y, r + 2.5, 0, Math.PI * 2); g.stroke(); }
-    }
-    // Ball, with a shadow when it is in the air
-    const bxp = X(sc.bx), byp = Y(sc.by), lift = sc.bh * Math.min(22, H / 10);
-    if (lift > 0.5) { g.globalAlpha = 0.25; g.fillStyle = ink; g.beginPath(); g.ellipse(bxp, byp, r * 0.55, r * 0.3, 0, 0, Math.PI * 2); g.fill(); g.globalAlpha = 1; }
-    g.beginPath(); g.arc(bxp, byp - lift, r * (0.5 + sc.bh * 0.15), 0, Math.PI * 2); g.fillStyle = bg; g.fill();
-    g.strokeStyle = ink; g.lineWidth = 1.6; g.stroke();
-    // Names: the man on the ball, and anyone in the latest card, substitution or injury
-    g.font = `600 ${Math.max(10, Math.min(12.5, W / 36))}px -apple-system, Inter, sans-serif`; g.textAlign = 'center'; g.textBaseline = 'bottom';
-    const named = new Set(m.labels.filter(l => l.until > now).map(l => l.pid)); if (sc.car) named.add(sc.car);
-    for (let i = 0; i < ids.length; i++) {
-      const id = ids[i][1]; if (!named.has(id)) continue;
-      const nm = sur(m, id); if (!nm) continue;
-      const tx = Math.max(30, Math.min(W - 30, X(P[i * 2]))), ty = Y(P[i * 2 + 1]) - r - 4;
-      const tw = g.measureText(nm).width + 8; g.fillStyle = bg; g.globalAlpha = 0.85; g.fillRect(tx - tw / 2, ty - 14, tw, 14); g.globalAlpha = 1;
-      g.fillStyle = ids[i][0] === m.u ? red : ink; g.fillText(nm, tx, ty - 1);
-    }
-  }
-  m.labels = m.labels.filter(l => l.until > now);
-  // Restart / phase tag, bottom centre
-  if (m.tag && m.tag.until > now) {
-    g.font = `700 ${Math.max(10, Math.min(12, W / 36))}px -apple-system, Inter, sans-serif`; g.textAlign = 'center'; g.textBaseline = 'middle';
-    const tw = g.measureText(m.tag.text.toUpperCase()).width + 16, ty = H - pad - 26; g.fillStyle = ink; g.globalAlpha = 0.85; g.fillRect(W / 2 - tw / 2, ty, tw, 20); g.globalAlpha = 1;
-    g.fillStyle = bg; g.fillText(m.tag.text.toUpperCase(), W / 2, ty + 10.5);
-  }
-  if (m.flash > 0) {
-    g.globalAlpha = Math.min(1, m.flash * 1.4); g.fillStyle = red; g.font = `800 ${Math.round(H * 0.2)}px -apple-system, Inter, sans-serif`; g.textAlign = 'center'; g.textBaseline = 'middle';
-    g.fillText('GOAL', W / 2, H / 2); g.globalAlpha = 1;
-  }
+  if (!shots10 && min >= 15) opts.push({ k: 'quiet', s: null, w: 1, txt: 'A quiet spell. Neither side is creating much.' });
+  const pick = opts.sort((a, b) => b.w - a.w).find(o => o.k !== m.lastNote && !(min - (m.notes[o.k] ?? -99) < 15));
+  if (!pick) return;
+  m.notes[pick.k] = min; m.lastNote = pick.k;
+  m.feed.unshift({ e: { type: 'note', min, side: pick.s, id: `n${min}` }, txt: pick.txt }); m.dirty = true;
 }
+
+// ---------- highlights ----------
+// IDLE → BUILD_UP → CHANCE_CREATION → SHOT → OUTCOME → RETURN_TO_LIVE. One at a time; the highlight clock runs
+// at its own pace (Normal or Fast), pauses with the match and is never sped up by the match speed.
+function nextHl(m) {
+  for (const h of m.hq) {
+    if (h.done) continue;
+    if (h.t1 < m.ct - 0.01 || !m.segEv.includes(h.ev)) { h.done = true; continue; } // already past
+    if (shows(h.tier, m.hlMode)) return h;
+  }
+  return null;
+}
+function startHl(m, h) {
+  h.done = true;
+  const total = h.stages.reduce((t, s) => t + s.ms, 0);
+  m.hl = { h, t: 0, total, shown: false, view: hlView(h) };
+  stageDom(m);
+}
+function hlTick(m, dt) {
+  const hl = m.hl; hl.t += dt;
+  const st = hlStage(hl);
+  // The outcome is revealed (score, statistics, commentary) only when the ball has arrived.
+  if (!hl.shown && (st.name === 'OUTCOME' || st.name === 'RETURN_TO_LIVE')) revealHl(m);
+  if (hl.t >= hl.total) endHl(m);
+}
+function revealHl(m) {
+  const hl = m.hl; if (hl.shown) return; hl.shown = true;
+  advanceTo(m, hl.h.t1);
+  if (hl.h.ev.type === 'goal') m.flash = performance.now();
+}
+function endHl(m) { revealHl(m); m.hl = null; m.dirty = true; stageDom(m); updateDom(m); }
+function hlStage(hl) {
+  let t = hl.t;
+  for (let i = 0; i < hl.h.stages.length; i++) { const s = hl.h.stages[i]; if (t < s.ms || i === hl.h.stages.length - 1) return { name: s.name, p: Math.min(1, t / s.ms), ms: s.ms, t }; t -= s.ms; }
+}
+/** Show the highlight in place of the commentary (same box, so nothing else on screen moves), or bring the commentary back. */
+function stageDom(m) {
+  const box = document.getElementById('mstb'); if (!box) return;
+  const on = !!m.hl, key = on ? m.hl.h.id : null; if (m._stH === key) return; m._stH = key;
+  box.classList.toggle('hl', on);
+  document.getElementById('mhl').classList.toggle('on', on);
+  const h = m.hl?.h, head = document.getElementById('msth');
+  head.textContent = on ? `${h.min}' · ${m.names[h.side]}` : 'Live commentary';
+  document.getElementById('mskip').hidden = !on;
+  if (!on) { const t = document.getElementById('mhlt'); if (t) t.textContent = ''; }
+}
+
+// ---------- highlight drawing ----------
+const ease = p => (p < 0.5 ? 4 * p * p * p : 1 - (-2 * p + 2) ** 3 / 2); // ease in-out cubic
+const easeOut = p => 1 - (1 - p) ** 3;
+const lerp = (a, b, p) => a + (b - a) * p;
+const lerp2 = (a, b, p) => [lerp(a[0], b[0], p), lerp(a[1], b[1], p)];
+/** The part of the pitch to show: from just behind where the move started to the goal it attacks. */
+function hlView(h) {
+  const xs = h.steps.flatMap(s => [s.ball[0], ...Object.values(s.pos).map(p => p[0])]);
+  return { x0: Math.max(0, Math.min(0.5, Math.min(...xs) - 0.06)) };
+}
+/** Where everything is at the current moment of the highlight. */
+function hlScene(hl) {
+  const h = hl.h, st = hlStage(hl), S = h.steps, n = S.length - 1, last = S[n];
+  let pos = last.pos, ball = last.ball, lift = 0, from = null, prog = 1, holder = last.c || last.b || last.a, step = n;
+  if (st.name === 'BUILD_UP') { pos = S[0].pos; ball = S[0].ball; holder = S[0].c || S[0].a; step = 0; }
+  else if (st.name === 'CHANCE_CREATION') {
+    const per = st.ms / n, i = Math.min(n - 1, Math.floor(st.t / per)), p = Math.min(1, (st.t - i * per) / per), a = S[i], b = S[i + 1];
+    const pe = ease(p), pb = b.kind === 'carry' || b.kind === 'dribble' ? ease(p) : easeOut(p);
+    pos = {}; for (const id in b.pos) pos[id] = lerp2(a.pos[id] || b.pos[id], b.pos[id], pe);
+    ball = lerp2(a.ball, b.ball, pb); lift = b.z ? Math.sin(Math.PI * pb) : 0; from = a.ball; prog = pb; step = i + 1;
+    holder = p < 0.5 ? b.a || a.c : b.c || b.b;
+  } else if (h.shot) {
+    const sh = h.shot, sp = st.name === 'SHOT' ? easeOut(st.p) : 1, pp = st.name === 'SHOT' ? ease(st.p) : 1;
+    pos = {}; for (const id in last.pos) pos[id] = lerp2(last.pos[id], sh.pos[id] || last.pos[id], pp * 0.6);
+    const gk = h.players.find(p => p.gk);
+    if (gk && sh.gkTo) pos[gk.id] = lerp2(last.pos[gk.id], [sh.gkTo[0] - 0.008, sh.gkTo[1]], pp);
+    ball = lerp2(sh.from, sh.to, sp); from = sh.from; prog = sp;
+    lift = sh.how === 'over' || sh.how === 'bar' ? sp * 0.9 : sh.header ? 0.25 * Math.sin(Math.PI * sp) : 0;
+    // Off the woodwork: the ball comes back out.
+    if ((sh.how === 'post' || sh.how === 'bar') && st.name !== 'SHOT') { const q = easeOut(Math.min(1, st.t / 600)); ball = lerp2(sh.to, [sh.to[0] - 0.05, sh.to[1] + (sh.to[1] < 0.5 ? -0.03 : 0.03)], q); lift = sh.how === 'bar' ? 0.9 * (1 - q) : 0; }
+    holder = h.ev.pid;
+  }
+  return { st, pos, ball, lift, from, prog, holder, step };
+}
+function drawHl(m, now) {
+  const cv = m.cv, hl = m.hl; if (!cv || !cv.isConnected || !hl) return;
+  const dpr = Math.min(2, window.devicePixelRatio || 1), W = cv.clientWidth, H = cv.clientHeight; if (!W || !H) return;
+  if (cv.width !== Math.round(W * dpr) || cv.height !== Math.round(H * dpr)) { cv.width = Math.round(W * dpr); cv.height = Math.round(H * dpr); }
+  const g = cv.getContext('2d'); g.setTransform(dpr, 0, 0, dpr, 0, 0); g.clearRect(0, 0, W, H);
+  const css = getComputedStyle(document.documentElement), col = n => css.getPropertyValue(n).trim();
+  const red = col('--red'), char = col('--char'), ink = col('--ink'), ink2 = col('--ink2'), bg = col('--bg'), line = col('--pitch-line');
+  const h = hl.h, sc = hlScene(hl), st = sc.st;
+  // Fit the shown part of the pitch (metres) into the canvas.
+  const x0 = hl.view.x0, Lm = (1.04 - x0) * 105, k = Math.min((W - 16) / Lm, (H - 16) / 68), ox = (W - Lm * k) / 2, oy = (H - 68 * k) / 2;
+  const X = x => ox + (x - x0) * 105 * k, Y = y => oy + y * 68 * k;
+  const fade = st.name === 'RETURN_TO_LIVE' ? 1 - st.p : st.name === 'BUILD_UP' ? Math.min(1, st.t / 260) : 1;
+  g.globalAlpha = fade;
+  // Pitch markings.
+  g.strokeStyle = line; g.lineWidth = 1.3;
+  g.beginPath(); g.moveTo(X(Math.max(0, x0)), Y(0)); g.lineTo(X(1), Y(0)); g.lineTo(X(1), Y(1)); g.lineTo(X(Math.max(0, x0)), Y(1)); if (x0 <= 0.001) g.closePath(); g.stroke();
+  if (x0 < 0.5) { g.beginPath(); g.moveTo(X(0.5), Y(0)); g.lineTo(X(0.5), Y(1)); g.stroke(); g.beginPath(); g.arc(X(0.5), Y(0.5), 9.15 * k, 0, Math.PI * 2); g.stroke(); }
+  const box = (dx, dy) => g.strokeRect(X(1 - dx / 105), Y(0.5 - dy / 68), (dx / 105) * 105 * k, (dy / 68) * 2 * 68 * k);
+  box(16.5, 20.15); box(5.5, 9.15);
+  g.beginPath(); g.arc(X(1 - 11 / 105), Y(0.5), 9.15 * k, Math.PI * 0.705, Math.PI * 1.295); g.stroke();
+  g.fillStyle = line; g.beginPath(); g.arc(X(1 - 11 / 105), Y(0.5), 1.6, 0, Math.PI * 2); g.fill();
+  g.strokeStyle = ink2; g.lineWidth = 2.2; g.strokeRect(X(1), Y(0.5 - 3.66 / 68), 2 * k, (7.32 / 68) * 68 * k);
+  const mine = h.side === m.u, tc = mine ? red : char;
+  // Where the attack is developing: a shaded zone, and the direction of the move.
+  const zA = Math.min(1, st.name === 'BUILD_UP' ? st.t / 500 : 1) * (mine ? 0.09 : 0.07);
+  g.globalAlpha = fade * zA; g.fillStyle = tc;
+  const z = h.zone; g.fillRect(X(Math.max(x0, z.x0)), Y(z.y0), X(z.x1) - X(Math.max(x0, z.x0)), Y(z.y1) - Y(z.y0));
+  g.globalAlpha = fade;
+  if (st.name === 'BUILD_UP' || (st.name === 'CHANCE_CREATION' && h.type === 'counter')) {
+    const a = h.steps[0].ball, b = h.steps[1]?.ball || h.shot?.from || [Math.min(1, a[0] + 0.2), a[1]];
+    const p = st.name === 'BUILD_UP' ? easeOut(Math.min(1, st.t / 700)) : 1;
+    arrow(g, X(a[0]), Y(a[1]), X(lerp(a[0], b[0], p)), Y(lerp(a[1], b[1], p)), tc, fade * 0.35, Math.max(3, k * 1.1));
+  }
+  // Passing trajectories so far (dashed), and the shot path.
+  g.setLineDash([4, 4]); g.lineWidth = 1.5;
+  for (let i = 1; i < h.steps.length && i <= sc.step; i++) {
+    const a = h.steps[i - 1].ball, b = h.steps[i].ball, cur = i === sc.step && st.name === 'CHANCE_CREATION';
+    if (h.steps[i].kind === 'carry' || h.steps[i].kind === 'dribble') continue;
+    const e = cur ? lerp2(a, b, sc.prog) : b;
+    g.strokeStyle = tc; g.globalAlpha = fade * (cur ? 0.75 : 0.4); g.beginPath(); g.moveTo(X(a[0]), Y(a[1])); g.lineTo(X(e[0]), Y(e[1])); g.stroke();
+  }
+  if (h.shot && (st.name === 'SHOT' || st.name === 'OUTCOME' || st.name === 'RETURN_TO_LIVE')) {
+    const e = st.name === 'SHOT' ? sc.ball : h.shot.to;
+    g.strokeStyle = h.shot.type === 'goal' ? red : ink; g.globalAlpha = fade * 0.7; g.beginPath(); g.moveTo(X(h.shot.from[0]), Y(h.shot.from[1])); g.lineTo(X(e[0]), Y(e[1])); g.stroke();
+  }
+  g.setLineDash([]); g.globalAlpha = fade;
+  // Players: only those involved.
+  const r = Math.max(6, Math.min(10, k * 1.25)), drawn = [];
+  for (const p of h.players) {
+    const q = sc.pos[p.id]; if (!q) continue;
+    const x = X(q[0]), y = Y(q[1]);
+    g.beginPath(); g.arc(x, y, r, 0, Math.PI * 2); g.fillStyle = p.side === m.u ? red : char; g.globalAlpha = fade * (p.gk ? 0.65 : 1); g.fill(); g.globalAlpha = fade;
+    if (p.id === sc.holder && p.side === h.side) { g.lineWidth = 2; g.strokeStyle = ink; g.beginPath(); g.arc(x, y, r + 3, 0, Math.PI * 2); g.stroke(); }
+    drawn.push({ p, x, y });
+  }
+  // The ball, with a shadow when it is in the air.
+  const bx = X(sc.ball[0]), by = Y(sc.ball[1]), up = sc.lift * Math.min(18, H / 12), br = Math.max(3.5, r * 0.55) * (1 + sc.lift * 0.25);
+  if (up > 0.5) { g.globalAlpha = fade * 0.25; g.fillStyle = ink; g.beginPath(); g.ellipse(bx, by, br, br * 0.55, 0, 0, Math.PI * 2); g.fill(); g.globalAlpha = fade; }
+  g.beginPath(); g.arc(bx, by - up, br, 0, Math.PI * 2); g.fillStyle = bg; g.fill(); g.strokeStyle = ink; g.lineWidth = 1.6; g.stroke();
+  // Names only for the players directly involved right now.
+  const named = new Set([sc.holder]);
+  if (st.name === 'CHANCE_CREATION') { const s = h.steps[sc.step]; if (s?.b) named.add(s.b); if (s?.a) named.add(s.a); }
+  if (h.shot && st.name !== 'BUILD_UP' && st.name !== 'CHANCE_CREATION') { named.add(h.ev.pid); if (h.shot.type === 'save') named.add(h.players.find(p => p.gk)?.id); if (h.shot.type === 'block') named.add(h.ev.pid2); }
+  g.font = `600 ${Math.max(10, Math.min(12.5, W / 34))}px -apple-system, Inter, sans-serif`; g.textAlign = 'center'; g.textBaseline = 'middle';
+  const boxes = [];
+  for (const d of drawn) {
+    if (!named.has(d.p.id)) continue;
+    const nm = d.p.name.split(' ').slice(-1)[0]; if (!nm) continue;
+    const tw = g.measureText(nm).width + 10, th = 17;
+    let tx = Math.max(tw / 2 + 2, Math.min(W - tw / 2 - 2, d.x)), ty = d.y - r - 12;
+    const hit = b => Math.abs(b.x - tx) < (b.w + tw) / 2 && Math.abs(b.y - ty) < th;
+    if (ty < th / 2 || boxes.some(hit)) ty = d.y + r + 12;
+    if (boxes.some(hit)) ty += th;
+    boxes.push({ x: tx, y: ty, w: tw });
+    g.fillStyle = bg; g.globalAlpha = fade * 0.9; roundRect(g, tx - tw / 2, ty - th / 2, tw, th, 6); g.fill(); g.globalAlpha = fade;
+    g.fillStyle = d.p.side === m.u ? red : ink; g.fillText(nm, tx, ty + 0.5);
+  }
+  // The outcome, once the ball has arrived.
+  if (st.name === 'OUTCOME' || st.name === 'RETURN_TO_LIVE') {
+    const word = h.lines.word, goal = h.shot?.type === 'goal', a = st.name === 'OUTCOME' ? Math.min(1, st.t / 220) : 1;
+    if (goal) { const pr = Math.min(1, st.t / 900); g.globalAlpha = fade * 0.35 * (1 - pr); g.strokeStyle = red; g.lineWidth = 3; g.beginPath(); g.arc(X(1), Y(0.5), 8 + pr * 46, 0, Math.PI * 2); g.stroke(); }
+    g.globalAlpha = fade * a; g.font = `800 ${Math.max(15, Math.min(22, W / 18))}px -apple-system, Inter, sans-serif`;
+    const tw = g.measureText(word).width + 22, tx = Math.min(W - tw / 2 - 8, X(1 - 0.18)), ty = Y(0.5) < H / 2 ? Y(0.16) : Y(0.84);
+    g.fillStyle = goal ? red : ink; roundRect(g, tx - tw / 2, ty - 17, tw, 34, 10); g.fill();
+    g.fillStyle = goal ? '#FFFFFF' : bg; g.fillText(word, tx, ty + 1);
+  }
+  g.globalAlpha = 1;
+  // Caption: the commentary for this stage.
+  const cap = st.name === 'BUILD_UP' ? h.lines.build : st.name === 'CHANCE_CREATION' ? h.lines.create[Math.max(0, sc.step - 1)] || h.lines.build : st.name === 'SHOT' ? h.lines.shot : h.lines.out;
+  if (cap !== m._cap) { m._cap = cap; const t = document.getElementById('mhlt'); if (t) t.textContent = cap || ''; }
+}
+function arrow(g, x1, y1, x2, y2, c, a, w) {
+  const ang = Math.atan2(y2 - y1, x2 - x1), len = Math.hypot(x2 - x1, y2 - y1); if (len < 6) return;
+  g.save(); g.globalAlpha = a; g.strokeStyle = c; g.fillStyle = c; g.lineWidth = w; g.lineCap = 'round';
+  g.beginPath(); g.moveTo(x1, y1); g.lineTo(x2 - Math.cos(ang) * w * 2, y2 - Math.sin(ang) * w * 2); g.stroke();
+  g.beginPath(); g.moveTo(x2, y2); g.lineTo(x2 - Math.cos(ang - 0.45) * w * 3.6, y2 - Math.sin(ang - 0.45) * w * 3.6); g.lineTo(x2 - Math.cos(ang + 0.45) * w * 3.6, y2 - Math.sin(ang + 0.45) * w * 3.6); g.closePath(); g.fill();
+  g.restore();
+}
+function roundRect(g, x, y, w, h, r) { g.beginPath(); g.moveTo(x + r, y); g.arcTo(x + w, y, x + w, y + h, r); g.arcTo(x + w, y + h, x, y + h, r); g.arcTo(x, y + h, x, y, r); g.arcTo(x, y, x + w, y, r); g.closePath(); }
 
 // ---------- controls ----------
 export const matchAction = {
+  mSkip: () => { const m = window.__S.match; if (m?.hl) endHl(m); },
+  mHlMode: d => { const S = window.__S, m = S.match; S.prefs.highlights = d.v; setPref('highlights', d.v); if (m) { m.hlMode = d.v; if (m.hl && !shows(m.hl.h.tier, d.v)) endHl(m); } },
+  mHlSpeed: d => { const S = window.__S, m = S.match; S.prefs.hlSpeed = d.v; setPref('hlSpeed', d.v); if (m) { m.hlFast = d.v === 'fast'; for (const h of m.hq) if (!h.done) h.stages = timings(h, m.hlFast); } },
   mPause: () => { const m = window.__S.match; if (!m || m.done) return; if (m.hold) { m.hold = null; m.paused = true; } else m.paused = !m.paused; m.pauseWhy = null; m.sheetPaused = false; },
   mSmart: d => { const S = window.__S, m = S.match; S.prefs.smartPause = d.v; setPref('smartPause', d.v); if (m) m.smart = d.v; },
   mPSide: d => { const m = window.__S.match; if (m) { m.pside = +d.v; m._plH = null; } },
@@ -599,9 +644,10 @@ export const matchAction = {
   resume: S => { if (S.match) releaseSheet(S.match); },
   speedSheet: S => {
     const m = S.match;
-    return `<h3>Match speed</h3><div class="list">${SPEEDS.map(([v, l]) => `<button class="opt" data-act="mSpeed" data-v="${v}"><b class="spd">${v}×</b><div class="grow"><div>${l}</div><div class="sm muted" style="font-weight:400">About ${speedWords(SEG_WALL * SEGMENTS / v / 1000)} a match</div></div>${m.speed === v ? `<span class="red">${icon('check')}</span>` : ''}</button>`).join('')}
+    return `<h3>Match speed</h3><div class="list">${SPEEDS.map(([v, l]) => `<button class="opt" data-act="mSpeed" data-v="${v}"><b class="spd">${v}×</b><div class="grow"><div>${l}</div><div class="sm muted" style="font-weight:400">About ${speedWords(90 * MIN_MS / v / 1000)} a match, plus highlights</div></div>${m.speed === v ? `<span class="red">${icon('check')}</span>` : ''}</button>`).join('')}
     <button class="opt" data-act="mSpeed" data-v="instant">${icon('bolt')}<div class="grow"><div>Instant result</div><div class="sm muted" style="font-weight:400">Play the rest now with your current team and tactics</div></div></button></div>
-    <p class="note">Speed changes only how fast you watch. The match plays out the same way at every speed.</p>
+    <p class="note">Speed changes only how fast the match clock runs; highlights keep their own pace. The match plays out the same way at every speed and with any highlight setting.</p>
+    ${hlSettings(S.prefs)}
     <div class="sm muted" style="margin:18px 0 6px">Smart Pause</div><div class="seg">${[['off', 'Off'], ['key', 'Key moments'], ['all', 'Plus advice']].map(([k, l]) => `<button class="${m.smart === k ? 'on' : ''}" data-act="mSmart" data-v="${k}">${l}</button>`).join('')}</div>
     <p class="note">Key moments: goals, red cards, injuries to your players and half-time. Plus advice also pauses when your assistant has strong advice.</p>`;
   },
@@ -693,5 +739,12 @@ function revealAction(m, ev) {
   if (!ev || m.revealed.includes(ev)) return;
   m.segEv = m.segEv.filter(e => e !== ev);
   m.revealed.push(ev); m.feed.unshift({ e: ev, txt: commentary(ev, m.names) }); m.dirty = true;
-  announce(m, ev);
+}
+
+/** Highlight settings (used in the match speed sheet and the game settings). */
+export function hlSettings(prefs, act = ['mHlMode', 'mHlSpeed']) {
+  const mode = prefs.highlights || 'key', sp = prefs.hlSpeed || 'normal';
+  return `<div class="sm muted" style="margin:18px 0 6px">Highlights</div><div class="seg">${HL_MODES.map(([k, l]) => `<button class="${mode === k ? 'on' : ''}" data-act="${act[0]}" data-v="${k}">${l}</button>`).join('')}</div>
+  <p class="note">${{ extended: 'Every promising attack and every real chance.', key: 'Goals, big chances, penalties, woodwork, important saves and dangerous counters.', goals: 'Only goals, so a highlight starting means a goal.', off: 'Commentary only: no highlights, just commentary, momentum and statistics.' }[mode]}</p>
+  <div class="sm muted" style="margin:14px 0 6px">Highlight speed</div><div class="seg">${HL_SPEEDS.map(([k, l]) => `<button class="${sp === k ? 'on' : ''}" data-act="${act[1]}" data-v="${k}">${l}</button>`).join('')}</div>`;
 }

@@ -353,7 +353,7 @@ export function commentary(e, names) {
     case 'ft': return `Full-time: ${e.score[0]}–${e.score[1]}.`;
     case 'goal': return e.pen ? `GOAL! ${e.name} converts the penalty for ${team}.` : `GOAL! ${e.name} scores for ${team}${how ? ' ' + how : ''}${e.name2 ? `, set up by ${e.name2}` : ''}. (xG ${e.xg.toFixed(2)})`;
     case 'save': return e.pen ? `Penalty saved! ${e.gk || 'The keeper'} denies ${e.name}.` : `${e.name} forces a save from ${e.gk || 'the keeper'}${how ? ' ' + how : ''}.`;
-    case 'miss': return e.xg > 0.3 ? `Huge chance! ${e.name} misses from close range.` : `${e.name} shoots wide${how ? ' ' + how : ''}.`;
+    case 'miss': return e.how === 'post' ? `${e.name} hits the post!` : e.how === 'bar' ? `${e.name} hits the crossbar!` : e.xg > 0.3 ? `Huge chance! ${e.name} misses from close range.` : e.how === 'over' ? `${e.name} ${e.header ? 'heads' : 'fires'} over${how ? ' ' + how : ''}.` : `${e.name} ${e.header ? 'heads' : 'shoots'} wide${how ? ' ' + how : ''}.`;
     case 'block': return `${e.name}'s shot is blocked${e.blocker ? ' by ' + e.blocker : ''}.`;
     case 'yellow': return `Yellow card: ${e.name} (${team}).`;
     case 'red': return e.second ? `Second yellow! ${e.name} is sent off.` : `Red card! ${e.name} is sent off.`;

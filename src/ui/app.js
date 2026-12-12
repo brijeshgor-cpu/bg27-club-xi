@@ -18,12 +18,12 @@ import { crest } from './logo.js';
 import { helpSheet } from './help.js';
 import { badge } from './badge.js';
 import { esc, surname, roundDate, ratingCls } from './util.js';
-import { startMatch, renderMatch, matchAction, playerSheet } from './match.js';
+import { startMatch, renderMatch, matchAction, playerSheet, hlSettings } from './match.js';
 import { seasonBlock } from './analysis.js';
 import { renderPost } from './post.js';
 
 export { absence };
-export const S = { career: null, slot: 1, view: 'start', sheet: null, match: null, post: null, prefs: { theme: 'auto', speed: 'interactive', smartPause: 'key' }, ui: { squadTab: 'all', tf: { tab: 'market', pos: 'ALL', sort: 'ovr', maxAge: 40, maxPrice: 0 }, lg: { tab: 'table', div: null, round: null } }, newc: null, busy: false };
+export const S = { career: null, slot: 1, view: 'start', sheet: null, match: null, post: null, prefs: { theme: 'auto', speed: 'interactive', smartPause: 'key', highlights: 'key', hlSpeed: 'normal' }, ui: { squadTab: 'all', tf: { tab: 'market', pos: 'ALL', sort: 'ovr', maxAge: 40, maxPrice: 0 }, lg: { tab: 'table', div: null, round: null } }, newc: null, busy: false };
 const $app = document.getElementById('app');
 window.__S = S;
 
@@ -767,6 +767,7 @@ function sheetHtml() {
       <div class="sm muted" style="margin:18px 0 8px">Default match speed</div><div class="seg">${[['interactive', 'Interactive'], ['quick', 'Quick'], ['instant', 'Instant']].map(([k, l]) => `<button class="${S.prefs.speed === k ? 'on' : ''}" data-act="prefSpeed" data-v="${k}">${l}</button>`).join('')}</div>
       <div class="sm muted" style="margin:18px 0 8px">Smart Pause</div><div class="seg">${[['off', 'Off'], ['key', 'Key moments'], ['all', 'Plus advice']].map(([k, l]) => `<button class="${S.prefs.smartPause === k ? 'on' : ''}" data-act="prefSmart" data-v="${k}">${l}</button>`).join('')}</div>
       <p class="note">Smart Pause stops interactive matches at goals, red cards, injuries and half-time. Plus advice also stops for strong tactical tips.</p>
+      ${hlSettings(S.prefs, ['prefHl', 'prefHlSpeed'])}
       ${c ? `<div class="h2">Career</div><div class="list"><button class="opt" data-act="saveNow">${icon('save')}<span class="grow">Save now</span></button><button class="opt" data-act="sheet" data-s="export">${icon('download')}<span class="grow">Export career</span></button><button class="opt" data-act="sheet" data-s="import">${icon('upload')}<span class="grow">Import career</span></button><button class="opt" data-act="toStart">${icon('back')}<span class="grow">Main menu</span></button></div>
       <p class="note">Slot ${S.slot} · Autosaves after every match.</p>` : ''}`;
     case 'export': {
@@ -987,6 +988,8 @@ const A = {
   newMenu: () => { const free = (S.slotsMeta || []).find(s => !s.meta); if (free) A.newCareer({ slot: free.slot }); else S.sheet = { type: 'newSlot' }; },
   prefSpeed: d => { S.prefs.speed = d.v; Save.setPref('speed', d.v); },
   prefSmart: d => { S.prefs.smartPause = d.v; Save.setPref('smartPause', d.v); },
+  prefHl: d => { S.prefs.highlights = d.v; Save.setPref('highlights', d.v); },
+  prefHlSpeed: d => { S.prefs.hlSpeed = d.v; Save.setPref('hlSpeed', d.v); },
   newCareer: d => { S.sheet = null; S.slot = +d.slot; const seed = randSeed(); S.newc = { seed, manager: 'The Gaffer', world: C.previewWorld(seed), club: null }; },
   cancelNew: () => { S.newc = null; },
   seedToggle: () => { S.newc.manager = document.getElementById('mgr').value; S.newc.seedOpen = true; },
@@ -1075,7 +1078,7 @@ document.addEventListener('change', e => {
 document.addEventListener('keydown', e => { if (e.key === 'Escape' && S.sheet) { A.closeSheet(); render(); } });
 
 (async function boot() {
-  S.prefs.theme = await Save.getPref('theme', 'auto'); S.prefs.speed = await Save.getPref('speed', 'interactive'); S.prefs.smartPause = await Save.getPref('smartPause', 'key');
+  S.prefs.theme = await Save.getPref('theme', 'auto'); S.prefs.speed = await Save.getPref('speed', 'interactive'); S.prefs.smartPause = await Save.getPref('smartPause', 'key'); S.prefs.highlights = await Save.getPref('highlights', 'key'); S.prefs.hlSpeed = await Save.getPref('hlSpeed', 'normal');
   applyTheme();
   await refreshSlots();
   render();

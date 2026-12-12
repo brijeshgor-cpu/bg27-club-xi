@@ -21,7 +21,7 @@ node test/calibrate.mjs 100000   # engine and world test suite (~4 min), writes 
 | Squad selection, subs, captain, auto-pick, rotate tired, academy promotion | Done |
 | Six formations; mentality, style, pressing and width; tactical assessment; scouting report | Done |
 | Match engine (18 × 5-minute segments, event-driven, UI-independent) | Done |
-| Live match: animated 2D pitch driven by engine events, pause, speed, subs, tactics | Done |
+| Live match centre: commentary, momentum, stats, assistant, animated key highlights from engine data, pause, speed, subs, tactics | Done |
 | Instant / Quick / Interactive modes on one engine | Done |
 | Post-match: scorers, ratings, stats, Manager Review, fitness/morale, injuries, MOTM | Done |
 | Fixtures, tables, top scorers, history, promotion/play-off/relegation zones and play-offs | Done |
@@ -64,6 +64,7 @@ test/reports.mjs     ledger reconciliation, morale drivers, development projecti
 test/season.mjs      season review agrees with table, ledger, cup bracket and board
 test/manager.mjs     long auto-managed careers: sacking rate, ultimatums, job moves, requests
 test/live.mjs        live match: events agree with results, momentum built from events, changes only affect the future
+test/highlights.mjs  highlights: every goal gets one, counts per mode, well-formed scenes, results unchanged
 test/shotbook.mjs    season shot book, heatmap mass and chance network agree with the engine
 test/analysis.mjs    phases and zones add up to the match; the model's expectation predicts what a change does
 test/assistant.mjs   live player stats match the engine, advice never changes the match and helps when followed
@@ -83,7 +84,7 @@ Matches are simulated ball by ball (`src/core/sim.js`); `engine.js` runs it in 5
 
 Calibration (5,000 matches): about 2.8 goals a match (0–0 about 8%), 14.5 shots a team with 37% on target, 480 passes at 75%, 4.5 corners, 6.5 fouls, 1.7 yellow cards; home win/draw/away about 45/25/30. Possession runs from about 40% to 60% and rises with passing quality and Possession style. No tactical setting is better than about +0.2 points a game against a balanced side.
 
-The live view records every touch (positions of all 22 players and the ball) and replays it: about 4½ minutes a match at 1×. Changes take effect from the next phase, which the engine simulates only when it starts.
+The live match centre runs a match clock (1 second per match minute at 1×, about 1½ minutes plus highlights) over the engine's event log. The engine records every touch; for significant attacking moments the centre swaps the commentary for a short animated highlight (build-up, chance, shot, outcome; about 5 seconds) drawn from the recorded positions of the 3–6 players involved. The match clock stops during a highlight, the score changes only after the shot, and highlight settings never affect the result. Changes take effect from the next phase, which the engine simulates only when it starts.
 
 ## Conflicts and risks found in the brief
 
@@ -120,6 +121,8 @@ Every check in the suite passes. Known weaknesses:
 - **Wealth concentrates in the Premier Division.** About 10 of 80 clubs carry some debt at any time.
 
 ## Changelog
+
+- **Live match centre and key highlights.** The 22-player 2D view is gone. The live tab now opens on a commentary feed (newest first, quiet spells summarised at most once a phase), with momentum, compact stats and the assistant below. For big moments (clear chances, through balls, counters, big saves, woodwork, dangerous set pieces, penalties and goals) the feed gives way to an animated highlight of the 3–6 players involved: build-up, chance, shot, then the outcome (GOAL, SAVED, BLOCKED, WIDE, OVER, OFF THE POST, OFF THE CROSSBAR). The outcome is not revealed before the shot, the match clock stops while it plays, and Skip highlight jumps to the outcome. Settings (before or during a match): Highlights Extended / Key (default) / Goals only / Off (commentary only), and Highlight speed Normal / Fast. Key shows about 8–9 highlights a match, of which about a third are goals. Match speed now changes only the clock: about 1½ minutes a match at 1× plus highlights. The engine now tells a shot off the crossbar from one off the post (results unchanged), and the assistant adds observations: a tiring full-back, a tired midfield, possession without chances, space behind your defence and a working counter-attack. New test: `node test/highlights.mjs`.
 
 - **Ball-by-ball match engine and a real 2D view.** Every match (yours and the AI's) is now played touch by touch: players hold positions in the shape your tactics set, press, mark, pass, carry, dribble, cross, tackle and shoot, each decision weighed from attributes, position and pressure. The live pitch replays exactly what the engine did: the ball travels between named players, attacks slow down, quiet midfield spells speed up, and every shot shows its path and outcome (goal, saved, wide, over, off the post, blocked). A match lasts about 4½ minutes at 1×. Match ratings now come only from actions (passes, dribbles, tackles, interceptions, headers, shots, mistakes) and spread realistically from about 4 to 10. Live stats add passes, pass accuracy and tackles; the player panel shows passes, dribbles, tackles, interceptions, blocks and aerials. Attack channels follow the flank the move actually used. Fitness counts the same as ability on the pitch, a high press costs more stamina, and a No.10 finds pockets between the lines, which keeps formations and tactics balanced. The projection model used by previews, the assistant and AI managers was refitted to the new engine. Existing saves continue, but matches play differently.
 - **Fix: the goalkeeper no longer overlaps the defenders** on the substitutions pitch.

@@ -610,7 +610,9 @@ function shoot(st, s, o, c, xg, header, pen) {
   const ev = {
     t: st.t, type, side, atype, xg: +xg.toFixed(3), pid: c.p.id, name: c.p.name, pen, header,
     x: +u.toFixed(3), y: +d.toFixed(3), big: +xg.toFixed(3) >= 0.3, lane: chan(st.pos?.ext != null && Math.abs(st.pos.ext - 0.5) > Math.abs(u - 0.5) ? st.pos.ext : u),
-    gm: [+(post ? Math.sign(off || 1) * 3.66 : off).toFixed(2), +(post ? 1.4 : hgt).toFixed(2)], how: type === 'miss' ? (post ? 'post' : Math.abs(off) < 3.66 ? 'over' : 'wide') : null,
+    // Woodwork: a shot heading over between the posts comes back off the bar, one heading wide off a post.
+    gm: post ? (Math.abs(off) < 3.66 ? [+Math.max(-3.3, Math.min(3.3, off)).toFixed(2), 2.44] : [+(Math.sign(off || 1) * 3.66).toFixed(2), 1.4]) : [+off.toFixed(2), +hgt.toFixed(2)],
+    how: type === 'miss' ? (post ? (Math.abs(off) < 3.66 ? 'bar' : 'post') : Math.abs(off) < 3.66 ? 'over' : 'wide') : null,
   };
   if (kp) { ev.kp = kp.p.id; ev.kpCross = !!st.last.cross; ev.through = !!st.last.through; }
   const blocker = type === 'block' ? o.onPitch.filter(q => q.role !== 'GK').sort((a, b) => dist(a.x, a.y, c.x, c.y) - dist(b.x, b.y, c.x, c.y))[0] : null;

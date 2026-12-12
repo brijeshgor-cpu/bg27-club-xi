@@ -166,6 +166,26 @@ export function insights(ctx) {
   const ph = phases(events, log, u, me.startTactics, minute), imp = impacts(ph, u, names).pop();
   if (imp && imp.after.mins >= 10 && imp.after.mins <= 30) list.push({ id: `info:impact-${imp.at}`, tone: imp.verdict === 'Worse spell since' ? 'warn' : 'info', score: 0.42,
     title: `Since your change at ${imp.at}'`, text: `${changeWords(imp.changes[0])}${imp.changes.length > 1 ? ` and ${imp.changes.length - 1} more` : ''}: per 90 minutes, xG for ${imp.xfB.toFixed(2)} → ${imp.xfA.toFixed(2)}, against ${imp.xaB.toFixed(2)} → ${imp.xaA.toFixed(2)}. ${imp.verdict}${imp.caveats.length ? ` (${imp.caveats[0]})` : ''}.` });
+  // What the match itself is showing (observations, not orders).
+  if (minute >= 50) {
+    const fb = op.onPitch.filter(x => (x.role === 'FB' || x.role === 'WB') && x.fit < 68).sort((a, b) => a.fit - b.fit)[0];
+    if (fb) { const their = (fb.slot?.[0] ?? 0.5) < 0.5 ? 'left' : 'right', ours = their === 'left' ? 'right' : 'left';
+      list.push({ id: `info:fb-${fb.p.id}`, tone: 'tip', score: 0.38, title: `Their ${their}-back is tiring`, text: `${last(fb.p.name)} is down to ${Math.round(fb.fit)} fitness. Attacks down your ${ours} side should find space.` }); }
+  }
+  const mid = me.onPitch.filter(x => ['DM', 'CM', 'AM', 'WM'].includes(x.role));
+  if (minute >= 45 && mid.length >= 2) {
+    const avg = mid.reduce((t, x) => t + x.fit, 0) / mid.length;
+    if (avg < 68) list.push({ id: `info:midfit-${Math.floor(minute / 15)}`, tone: 'warn', score: 0.36, title: 'Your midfield is tiring', text: `Average fitness in midfield is ${Math.round(avg)}. Fresh legs there would help you keep the ball.` });
+  }
+  if (minute >= 25) {
+    const poss = Math.round((me.possSum / Math.max(1, st.seg)) * 100);
+    if (poss >= 58 && xg[u] < 0.012 * minute && xg[u] <= xg[o] + 0.15) list.push({ id: `info:sterile-${Math.floor(minute / 20)}`, tone: 'info', score: 0.34, title: 'Plenty of the ball, few chances', text: `${poss}% possession but only ${xg[u].toFixed(2)} xG. A more direct style or more width could turn possession into chances.` });
+  }
+  const recent = events.filter(e => SHOT.has(e.type) && minute - e.min <= 20);
+  const behind = recent.filter(e => e.side === o && e.through);
+  if (behind.length >= 2) list.push({ id: `info:behind-${Math.floor(minute / 20)}`, tone: 'warn', score: 0.4, title: 'Space behind your defence', text: `${names[o]} have had ${behind.length} chances from balls in behind in the last 20 minutes. A deeper line would close that space.` });
+  const counters = recent.filter(e => e.side === u && e.atype === 'counter'), cx = counters.reduce((t, e) => t + e.xg, 0);
+  if (counters.length >= 2 && cx >= 0.35) list.push({ id: `info:counter-${Math.floor(minute / 20)}`, tone: 'info', score: 0.33, title: 'The counter-attack is working', text: `${counters.length} chances on the break in the last 20 minutes (${cx.toFixed(2)} xG). Keep the outlet ball on.` });
   const reds = [u, o].map(s => events.filter(e => e.type === 'red' && e.side === s).length);
   if (reds[0] > reds[1]) list.push({ id: `info:red-${reds[0]}`, tone: 'warn', score: 0.6, title: `Down to ${11 - reds[0]} men`, text: 'Your shape is now short a player; check the projection before committing men forward.' });
   if (reds[1] > reds[0]) list.push({ id: `info:oppred-${reds[1]}`, tone: 'info', score: 0.55, title: `${names[o]} are down to ${11 - reds[1]}`, text: 'They are a player short. Pushing on could pay off.' });
