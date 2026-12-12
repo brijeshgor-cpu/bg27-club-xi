@@ -11,7 +11,7 @@ const SEASONS = +(process.argv[2] || 8);
 const early = { seasons: 0, sacks: 0 };
 const tot = { seasons: 0, midSack: 0, endSack: 0, ult: 0, ultPass: 0, moves: 0, stepUps: 0, offersSeen: 0, reviews: 0, noOffer: 0 };
 const reps = [];
-for (const [seed, div] of [['mgr-a', 3], ['mgr-b', 2], ['mgr-c', 1], ['mgr-d', 0]]) {
+for (const [seed, div] of [['mgr-a', 3], ['mgr-b', 2], ['mgr-c', 1], ['mgr-d', 0], ['mgr-e', 3], ['mgr-f', 2], ['mgr-g', 1], ['mgr-h', 0]]) {
   const w = previewWorld(seed), cl = w.clubs.filter(x => x.division === div)[7];
   const c = newCareer(w, cl.id, 'Auto');
   const path = [`${repTier(c.rep)} ${c.rep}`];
@@ -47,7 +47,7 @@ console.log('  totals', JSON.stringify(tot), 'sack rate', sackRate.toFixed(2), '
 check(tot.noOffer === 0, 'a sacked manager always has at least one offer');
 check(tot.reviews >= tot.seasons * 1.5, `mid-season board reviews happen (${tot.reviews} in ${tot.seasons} seasons)`);
 // The assistant never signs players, so its squads decay over time; judge the board on the first four seasons.
-// 16 manager-seasons: one sacking moves the rate by 6 points, so the band allows for that.
+// 32 manager-seasons: one sacking moves the rate by 3 points, so the band allows for that.
 check(earlyRate >= 0.05 && earlyRate <= 0.35, `auto-manager sacked in ${(earlyRate * 100).toFixed(0)}% of its first four seasons (expected 5–35%; ${(sackRate * 100).toFixed(0)}% over all ${tot.seasons})`);
 check(tot.ult > 0 && tot.ultPass > 0, `ultimatums issued ${tot.ult}, passed ${tot.ultPass}`);
 

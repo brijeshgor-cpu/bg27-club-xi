@@ -21,7 +21,7 @@ while (seen < 40 && n < 6000) {
         const q = a.sides[u].pendingInj.find(q => q.id === e.pid);
         if (!q) { if (evA.some(x => x.type === 'sub' && x.pid2 === e.pid)) keepers++; continue; } // keeper, or the last phase
         seen++;
-        if (a.sides[u].onPitch.length === 10 && !a.sides[u].onPitch.some(p => p.p.id === e.pid)) tenMen++;
+        if (a.sides[u].onPitch.length === 11 - a.sides[u].reds - a.sides[u].pendingInj.length && !a.sides[u].onPitch.some(p => p.p.id === e.pid)) tenMen++;
         // a: the assistant fills it when the next phase starts; b: you pick the lowest-rated sub on the bench
         const subs0 = a.sides[u].subsUsed, base = a.seg * 5, next = step(a);
         const auto = next.find(x => x.type === 'sub' && x.pid2 === e.pid);
@@ -42,7 +42,7 @@ while (seen < 40 && n < 6000) {
   }
 }
 check(seen >= 20, `found ${seen} injuries to your players in ${n} matches`);
-check(tenMen === seen, `your side plays with ten until the spot is filled (${tenMen}/${seen})`);
+check(tenMen === seen, `your side plays a man short until the spot is filled (${tenMen}/${seen})`);
 check(autoOk === seen, `if you do not choose, the assistant fills the spot at the next phase (${autoOk}/${seen})`);
 check(userOk === firsts && picked === firsts, `you can choose the replacement yourself, once (${userOk}/${firsts})`);
 check(aiInj > 0 && aiInstant === aiInj, `the computer's side still replaces injured players at once (${aiInstant}/${aiInj})`);

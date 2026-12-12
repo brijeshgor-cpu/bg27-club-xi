@@ -346,7 +346,7 @@ export function processRound(c, userRes) {
   c.scoutPoints = Math.min(6, c.scoutPoints + (WINDOW(c.round) ? 1 : 0.34));
   if (c.round < LEAGUE_ROUNDS) {
     const row = divTable(c, club.division).find(r => r.id === club.id);
-    const b = boardRound(c, { round: c.round, pos, target: c.board.objective.target, rank: strengthRank(c), leaguePts, rep: c.rep, played: row.p, points: row.pts, balance: club.balance });
+    const b = boardRound(c, { round: c.round, pos, target: c.board.objective.target, rank: strengthRank(c), div: club.division, leaguePts, rep: c.rep, played: row.p, points: row.pts, balance: club.balance });
     summary.board = b;
     if (b.sacked) sack(c, b.sacked);
   }

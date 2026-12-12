@@ -4,7 +4,7 @@ import { FIRST, LAST, TOWN_A, TOWN_B, CLUB_SUFFIX, REAL_TOWNS, REAL_SUFFIX } fro
 import { overall, marketValue, weeklyWage, ROLE_WEIGHTS } from './player.js';
 
 export const DIVISIONS = ['Premier Division', 'Championship', 'League One', 'League Two'];
-const DIV_BASE = [72, 64.5, 59, 54], DIV_SPREAD = [6, 4, 3.5, 3.5];
+const DIV_BASE = [72, 64.5, 59, 54], DIV_SPREAD = [5.4, 1.6, 2.6, 1.0], DIV_NOISE = [1.2, 0.7, 1.0, 0.6]; // calibrated to real points-per-game spread (docs/ENGINE.md)
 const SQUAD_MIX = { GK: 3, CB: 4, FB: 4, DM: 2, CM: 4, AM: 2, WG: 3, ST: 3 };
 // Typical attribute shape per position (offsets from the target level).
 const SHAPE = {
@@ -86,7 +86,7 @@ export function generateWorld(seed) {
     for (let i = 0; i < 20; i++) {
       clubName(rng, used); // still drawn, so players and strengths for a seed are as before
       const { name, town } = real[d][i];
-      const strength = DIV_BASE[d] + DIV_SPREAD[d] * (1 - (2 * i) / 19) + rng.normal(0, 1.2);
+      const strength = DIV_BASE[d] + DIV_SPREAD[d] * (1 - (2 * i) / 19) + rng.normal(0, DIV_NOISE[d]);
       const club = {
         id: `c${clubs.length + 1}`, name, short: town.slice(0, 3).toUpperCase(), division: d, strength,
         badge: { shape: rng.pick(badges), pattern: rng.pick(patterns), tone: rng.pick(tones) },

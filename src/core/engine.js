@@ -8,11 +8,11 @@ import { FORMATIONS, roleRating, familiarity, conditionMult } from './player.js'
 import { teamRatings, matchup, fatigueDrain, projectXg, ATTACK_TYPES, runOf } from './tactics.js';
 import { inMatchPolicy, bestBench } from './ai.js';
 import { momentumBars, laneShares } from './momentum.js';
-import { play, kickoffShape, refreshCond, ensureSlots } from './sim.js';
+import { play, kickoffShape, refreshCond, ensureSlots, levelOf } from './sim.js';
 
 export const SEGMENTS = 18;
 /** Match engine version: bumped whenever a change is meant to move results (see docs/ENGINE.md). */
-export const ENGINE_VERSION = '1.0';
+export const ENGINE_VERSION = '2.0';
 const HOME_K = 1.016; // home crowd: a small lift to every home player's effective attributes
 const BIG_CHANCE = 0.3; // xG at or above this counts as a big chance
 
@@ -37,34 +37,17 @@ function mkSide(cfg, idx) {
 const newPS = (p, role, minIn) => ({ id: p.id, name: p.name, pos: p.pos, role, goals: 0, assists: 0, shots: 0, onT: 0, saves: 0, in: minIn, out: null, yellow: 0, red: false, injured: false, conceded: 0, startFit: p.fitness, endFit: p.fitness, keyPasses: 0, tackles: 0,
   passes: 0, passOk: 0, prog: 0, drib: 0, dribOk: 0, ints: 0, clear: 0, blocks: 0, aer: 0, crosses: 0, fouls: 0 });
 
-// Attributes are read relative to the two teams on the pitch, scaled to top-flight level: a fourth-tier
-// match has as many goals as a first-division one, and only the gap between the sides matters.
-const LEVEL = { att: 61, def: 60, pas: 66, pac: 68, sta: 62, gk: 69 };
-function levelNorm(sides) {
-  const sum = { att: 0, def: 0, pas: 0, pac: 0, sta: 0, gk: 0 }; let n = 0, ng = 0;
-  for (const s of sides) for (const pl of s.onPitch) {
-    const a = pl.p.attr; if (!a) continue;
-    if (pl.p.pos === 'GK') { sum.gk += pl.p.gk || 0; ng++; continue; }
-    for (const k of ['att', 'def', 'pas', 'pac', 'sta']) sum[k] += a[k] || 0; n++;
-  }
-  const out = {};
-  for (const k of Object.keys(LEVEL)) { const c = k === 'gk' ? ng : n; out[k] = c && sum[k] ? Math.min(1.6, Math.max(0.8, LEVEL[k] / (sum[k] / c))) : 1; }
-  out.lvl = LEVEL;
-  return out;
-}
-
 export function createMatch(cfg) {
   const st = {
     rng: new RNG(cfg.seed), form: new RNG(`${cfg.seed}|form`), seq: 0, seg: 0, minute: 0, done: false, neutral: !!cfg.neutral, events: [], log: [], userActions: [],
     t: 0, half: 1, homeK: HOME_K, possT: [0, 0], segX: [0, 0], segS: [0, 0], injQ: [], spUntil: -1, live: true, roster: 0,
     record: !!cfg.record, rec: [], deltas: [], recIds: null, _rosterV: -1,
     // ball-by-ball state (sim.js); declared here so the object keeps one shape
-    sides: null, hooks: null, pre: null, bx: 0.5, by: 0.5, poss: 0, car: null, pos: null, restart: null, last: null, throwIn: false, _ctx: null, nPoss: null, nMove: 0, dbg: null,
-    nrm: null, // attribute scale: every match is played at the same tempo whatever the division
+    sides: null, hooks: null, pre: null, bx: 0.5, by: 0.5, poss: 0, car: null, pos: null, restart: null, last: null, throwIn: false, _ctx: null, nPoss: null, nMove: 0, dbg: null, lvl: 1, _xgCtx: null,
   };
   st.hooks = hooks(st);
   st.sides = [mkSide(cfg.home, 0), mkSide(cfg.away, 1)];
-  st.nrm = levelNorm(st.sides);
+  st.lvl = levelOf([cfg.home.club?.division, cfg.away.club?.division]); // competition level (see sim.js)
   for (const s of st.sides) { for (const pl of s.onPitch) initPl(st, s, pl); ensureSlots(s); }
   st.pre = st.sides.map(s => ratingsOf(st, s));
   push(st, { t: 0, min: 0, type: 'kickoff' });

@@ -3,7 +3,7 @@
 //   node tools/diag.mjs baseline [matchesPerDivision=2500]   aggregate statistics per division vs real English football
 //   node tools/diag.mjs seasons [seasons=8]                   full careers: tables, points spread, streaks vs chance
 //   node tools/diag.mjs fairness [matches=4000]               symmetry, home advantage, after-scoring and late-goal checks
-//   node tools/diag.mjs experiments [pairs=1500]              paired-seed managerial decision experiments
+//   node tools/diag.mjs experiments [pairs=1500]              paired-seed managerial decision experiments  (EXP=<text> runs only matching experiments)
 //   node tools/diag.mjs trace <seed>                          one match, every event with the factors behind each shot
 //
 // Results print as a table and are written to diag-out/<mode>.json and .csv. Runs on all CPU cores.
@@ -19,6 +19,7 @@ import { stream } from '../src/core/rng.js';
 import { FORMATIONS } from '../src/core/player.js';
 import { previewWorld, newCareer, quickRound } from '../src/core/career.js';
 import { LEAGUE_ROUNDS } from '../src/core/league.js';
+import { expectedPpg } from '../src/core/board.js';
 
 const DIVS = ['Premier Division', 'Championship', 'League One', 'League Two'];
 const SHOT = new Set(['goal', 'save', 'miss', 'block']);
@@ -130,6 +131,10 @@ const EXPS = {
     return [runPair(b, side(b, b.ms, b.ms.tactics, { players: g(-15) }), opp), runPair(b, side(b, b.ms, b.ms.tactics, { players: g(15) }), opp)]; },
   'High press vs low press': i => { const b = expBase(i, 'press'), opp = side(b, { players: b.opp, ...b.os }, b.os.tactics);
     return [runPair(b, side(b, b.ms, { ...b.ms.tactics, press: 'Low' }, { players: b.mp }), opp), runPair(b, side(b, b.ms, { ...b.ms.tactics, press: 'High' }, { players: b.mp }), opp)]; },
+  'Attacking vs balanced mentality': i => { const b = expBase(i, 'ment'), opp = side(b, { players: b.opp, ...b.os }, b.os.tactics);
+    return [runPair(b, side(b, b.ms, { ...b.ms.tactics, mentality: 'Balanced' }, { players: b.mp }), opp), runPair(b, side(b, b.ms, { ...b.ms.tactics, mentality: 'Attacking' }, { players: b.mp }), opp)]; },
+  'Defensive vs balanced mentality': i => { const b = expBase(i, 'ment'), opp = side(b, { players: b.opp, ...b.os }, b.os.tactics);
+    return [runPair(b, side(b, b.ms, { ...b.ms.tactics, mentality: 'Balanced' }, { players: b.mp }), opp), runPair(b, side(b, b.ms, { ...b.ms.tactics, mentality: 'Defensive' }, { players: b.mp }), opp)]; },
   'Fresh wingers vs tired full-backs (their FBs at 60 vs 100)': i => { const b = expBase(i, 'wing'), fb = roleIds(b.os, ['FB', 'WB']);
     const o = f => side(b, { players: b.opp, ...b.os }, b.os.tactics, { players: b.opp.map(p => (fb.has(p.id) ? { ...p, fitness: f } : p)) });
     return [runPair(b, side(b, b.ms, b.ms.tactics, { players: b.mp }), o(100)), runPair(b, side(b, b.ms, b.ms.tactics, { players: b.mp }), o(60))]; },
@@ -232,6 +237,9 @@ async function seasons(n) {
     line('spread of points per game (sd)', fmt(ci(spread), 3), B ? `real ${B.ppgSpread[0].toFixed(3)}` : '');
     line('strongest club wins the league', `${(topWins * 100).toFixed(0)}%`, '');
     line('strength rank vs final rank (Spearman)', topWins >= 0 ? rankCorr.toFixed(2) : '', '');
+    // Points per game by strength rank (1 = strongest): what the board should expect from a squad of that rank.
+    const byRank = Array.from({ length: 20 }, (_, r) => mean(S.map(s => mean([...s.teams].sort((a, b) => b.strength - a.strength)[r].res))));
+    line('ppg by strength rank 1 / 5 / 10 / 15 / 20', [0, 4, 9, 14, 19].map(r => byRank[r].toFixed(2)).join(' / '), `board expects ${[1, 5, 10, 15, 20].map(r => expectedPpg(r, d).toFixed(2)).join(' / ')}`);
     line('longest winning run (actual / same results shuffled)', `${winS.toFixed(2)} / ${winShuf.toFixed(2)}`, 'equal = no momentum effect');
     line('longest losing run (actual / shuffled)', `${loseS.toFixed(2)} / ${loseShuf.toFixed(2)}`, '');
     line('result autocorrelation, game to game', fmt(ac, 3), 'within ±noise of 0 = results independent');
@@ -269,7 +277,7 @@ async function fairness(n) {
 }
 
 async function experiments(n) {
-  const names = Object.keys(EXPS), rows = [];
+  const names = Object.keys(EXPS).filter(k => !process.env.EXP || k.toLowerCase().includes(process.env.EXP.toLowerCase())), rows = [];
   console.log(`Engine ${ENGINE_VERSION} · paired-seed experiments, ${n} pairs each (the same match played twice, one decision changed)\n`);
   for (const name of names) {
     const P = await runAll('experiments', Array.from({ length: n }, (_, i) => ({ i, name })));

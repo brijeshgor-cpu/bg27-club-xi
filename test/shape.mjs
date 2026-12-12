@@ -8,7 +8,7 @@ const w = previewWorld('shape-test'), c = newCareer(w, w.clubs.find(x => x.divis
 const N = 240, cfgs = [];
 while (cfgs.length < N) { const cfg = matchConfig(c, 'interactive'); if (cfg) cfgs.push(cfg); quickRound(c); if (c.round >= SEASON_END || c.sacked) { c.round = 0; c.sacked = false; } }
 const key = e => [e.t, e.type, e.side, e.pid, e.xg].join();
-let pastSame = 0, futureDiff = 0, gkKept = 0, badRun = 0, noop = 0, logged = 0, xgBase = 0, xgSwap = 0;
+let pastSame = 0, futureDiff = 0, gkKept = 0, badRun = 0, noop = 0, logged = 0, xgBase = 0, xgSwap = 0, gBase = 0, gSwap = 0, xaBase = 0, xaSwap = 0;
 for (const cfg of cfgs) {
   const u = 0;
   const a = createMatch(JSON.parse(JSON.stringify(cfg))), b = createMatch(JSON.parse(JSON.stringify(cfg)));
@@ -31,6 +31,9 @@ for (const cfg of cfgs) {
   if (ra.events.filter(e => e.t >= t0).map(key).join('|') !== rb.events.filter(e => e.t >= t0 && e.type !== 'tactic').map(key).join('|')) futureDiff++;
   const lateXg = (r) => r.events.filter(e => e.t >= t0 && e.side === u && e.xg != null).reduce((s, e) => s + e.xg, 0);
   xgBase += lateXg(ra); xgSwap += lateXg(rb);
+  const lateXa = (r) => r.events.filter(e => e.t >= t0 && e.side !== u && e.xg != null).reduce((s, e) => s + e.xg, 0);
+  const lateG = (r) => r.events.filter(e => e.t >= t0 && e.side === u && e.type === 'goal').length;
+  xaBase += lateXa(ra); xaSwap += lateXa(rb); gBase += lateG(ra); gSwap += lateG(rb);
 }
 check(pastSame === N, `play already simulated is untouched (${pastSame}/${N})`);
 check(futureDiff > N * 0.9, `the rest of the match changes (${futureDiff}/${N})`);
@@ -38,6 +41,9 @@ check(noop === N, 'a change to nothing is not logged');
 check(logged === N, 'each change is one tactical event with its description');
 check(gkKept === N, 'the keeper stays in goal');
 check(badRun === N, 'a run that does not suit the new role is refused');
-check(xgSwap < xgBase * 0.95, `putting the centre-back up front and the striker at the back costs chances (xG ${xgBase.toFixed(1)} -> ${xgSwap.toFixed(1)})`);
+// Engine 2.0: xG comes from where the shot is taken, so a centre-back up front still gets into similar spots; the cost
+// shows in his finishing and at the other end, where the striker defends. The check is on the balance of the match.
+console.log(`  swap: xG for ${xgBase.toFixed(1)} -> ${xgSwap.toFixed(1)}, against ${xaBase.toFixed(1)} -> ${xaSwap.toFixed(1)}, goals for ${gBase} -> ${gSwap}`);
+check(xgSwap - xaSwap < xgBase - xaBase - 0.05 * N, `putting the centre-back up front and the striker at the back costs chances (xG difference ${(xgBase - xaBase).toFixed(1)} -> ${(xgSwap - xaSwap).toFixed(1)} over ${N} matches)`);
 console.log(fails ? `${fails} FAILED` : 'ALL PASS');
 process.exit(fails ? 1 : 0);

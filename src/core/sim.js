@@ -5,7 +5,7 @@
 // Pitch coordinates: x 0..1 along the pitch (the home side attacks towards x = 1), y 0..1 across (top to
 // bottom). Each side also has its own frame: depth d (0 = own goal line, 1 = opponent's) and across u
 // (0 = the attacker's left). Distances are in metres on a 105 × 68 pitch.
-import { familiarity, conditionMult, formIndex, FORMATIONS } from './player.js';
+import { familiarity, conditionMult, formIndex, FORMATIONS, exAttr } from './player.js';
 import { runOf, RUN_FOR } from './tactics.js';
 
 export const LX = 105, LY = 68;
@@ -16,7 +16,7 @@ const WIDTH = { Narrow: 0.95, Balanced: 1, Wide: 1.04 };
 const WIDE = new Set(['FB', 'WB', 'WM', 'WG']);
 const BACK = new Set(['CB', 'FB', 'WB', 'DM']);
 // Shape constants by mentality (Defensive, Balanced, Attacking) and pressing (Low, Medium, High).
-const K_L = [0.18, 0.22, 0.26], K_LP = [-0.02, 0, 0.05], K_V = [0.46, 0.6, 0.66], K_H = [0.58, 0.72, 0.8], K_LAG = [1.05, 0.8, 0.4], K_LOSS = [1.15, 1, 1.05];
+const K_L = [0.18, 0.22, 0.26], K_LP = [-0.02, 0, 0.09], K_V = [0.46, 0.6, 0.94], K_H = [0.58, 0.72, 0.98], K_LAG = [1.05, 0.8, 0.25], K_LOSS = [1.15, 1, 0.88];
 const K_CROSS = { Narrow: 0.9, Balanced: 1, Wide: 1.1 }, K_FOUL = [0.9, 1, 1.18];
 const tri = x => { const f = x - Math.floor(x); return f < 0.5 ? 4 * f - 1 : 3 - 4 * f; }; // cheap smooth-enough wobble, -1..1
 const TRANS = { Possession: 0.4, Direct: 0.8, Counter: 1.4 }; // how hard a side goes forward the moment it wins the ball
@@ -24,6 +24,8 @@ const TRANS = { Possession: 0.4, Direct: 0.8, Counter: 1.4 }; // how hard a side
 const SHOOT_W = { GK: 0, CB: 0.7, FB: 0.7, WB: 0.85, WM: 1.0, DM: 0.95, CM: 1.1, AM: 1.2, WG: 1.12, ST: 0.82 };
 // Strength in the air at set pieces and crosses (attacking, defending).
 const AIR_W = { GK: 0.2, CB: 1.25, FB: 0.85, WB: 0.85, WM: 0.75, DM: 1.0, CM: 0.9, AM: 0.8, WG: 0.75, ST: 1.15 };
+// Heading ability now carries most of it; the role keeps a little for who is in position to attack the ball.
+const airW = q => 1 + (AIR_W[q.role] - 1) * 0.35;
 
 /** Side frame <-> pitch. The same formula converts both ways, for depth/x and for across/y. */
 export const fl = (side, v) => (side === 0 ? v : 1 - v);
@@ -34,34 +36,52 @@ const hyp = (x, y) => Math.sqrt(x * x + y * y);
 export function xgAt(d, u) {
   const dx = Math.max(0.6, (1 - d) * LX), dy = (u - 0.5) * LY, dd = hyp(dx, dy);
   let ang = Math.atan2(7.32 * dx, dx * dx + dy * dy - 13.4); if (ang < 0) ang += Math.PI;
-  return 1 / (1 + Math.exp(-(-1.94 + 1.9 * ang - 0.085 * dd)));
+  return 1 / (1 + Math.exp(-(TUNE.xg0 + 1.9 * ang - 0.085 * dd)));
 }
 /** What having the ball at (d, u) is worth: a small amount for territory plus most of the shot it allows. */
 const threat = (d, u) => 0.004 + 0.035 * d * d * d + 0.55 * (d > 0.6 ? xgAt(d, u) : 0);
 
 // ---------- players ----------
 const famF = pl => (pl._famR === pl.role ? pl._fam : (pl._famR = pl.role, pl._fam = 0.6 + 0.4 * familiarity(pl.p.pos, pl.role)));
-export function refreshCond(pl) { pl.cond = conditionMult(pl.fit, pl.p.morale, formIndex(pl.p)); pl.e = null; }
-/** Effective attribute right now: ability × position fit × fitness/morale/form × form on the day × home crowd. */
-const NRM1 = { att: 1, def: 1, pas: 1, pac: 1, sta: 1, gk: 1 }, LVL1 = { att: 61, def: 60, pas: 66, pac: 68, sta: 62, gk: 69 };
-export let SPREAD = 0.5; // how much of an attribute gap shows on the pitch
+/** Morale and form (fitness is applied per attribute in eff). */
+export function refreshCond(pl) { pl.cond = conditionMult(100, pl.p.morale, formIndex(pl.p)); pl.e = null; }
+// Attribute level the on-the-day pull works towards (a typical top-flight player). Fixed for every match: a fourth-tier
+// game is played with fourth-tier ability, and nothing about one side rescales the other.
+const LVL1 = { att: 61, def: 60, pas: 66, pac: 68, sta: 62, fin: 61, dri: 64, hea: 60, str: 61, com: 63, ant: 62, wor: 62, gk: 69 };
+// How much tiredness takes off each attribute at fitness 0 (scaled by how far below 100 he is): legs and pressing go
+// first, then concentration (def, ant), then touch and technique.
+const FATK = { att: 0.1, def: 0.16, pas: 0.1, pac: 0.32, sta: 0, fin: 0.08, dri: 0.14, hea: 0.14, str: 0.14, com: 0.1, ant: 0.16, wor: 0.42 };
+// How much playing out of position takes off each attribute (1 = all of the role penalty): reading the role suffers,
+// technique travels with him, physique does not change at all.
+const POSK = { att: 0.6, def: 1, pas: 0.35, pac: 0, sta: 0, fin: 0.3, dri: 0.3, hea: 0.3, str: 0, com: 0.3, ant: 1, wor: 0.5 };
+export const TUNE = { xg0: -1.78, outCost: 0.055, lvlP: 0.8, tight: 0.8, close: 0.95, ot: 0.27, stW: 0.6, range: 0.045, rangeNd: 2.0, boxCost: 0.10, midD: 0.86, ...(globalThis.process?.env?.BG_TUNE ? JSON.parse(globalThis.process.env.BG_TUNE) : {}) }; // tuning hook for tools/diag.mjs
+// Competition level: every attribute in a match is scaled by a constant for the division being played (from the typical
+// ability in that division), so a fourth-tier game keeps a realistic tempo. It depends only on the competition, never on
+// the players on the pitch, so nothing one side has changes how the other side plays.
+const DIV_LEVEL = [72, 64.5, 59, 54];
+export const levelOf = divs => { const k = divs.filter(d => d != null && DIV_LEVEL[d]).map(d => Math.pow(DIV_LEVEL[0] / DIV_LEVEL[d], TUNE.lvlP)); return k.length ? k.reduce((a, b) => a + b, 0) / k.length : 1; };
+export let SPREAD = TUNE.spread ?? 0.4; // how much of an attribute gap shows on the pitch
 export const setSpread = v => { SPREAD = v; };
+const KEYS = ['att', 'def', 'pas', 'pac', 'sta', 'fin', 'dri', 'hea', 'str', 'com', 'ant', 'wor'];
+/** Effective attribute right now: ability, position fit, fitness, morale and form, form on the day, home crowd. */
 function eff(st, pl, k) {
   let e = pl.e;
   if (!e || e.role !== pl.role) {
-    const m = famF(pl) * pl.day * (pl.side === 0 && !st.neutral ? st.homeK : 1), c = pl.cond ?? 1, a = pl.p.attr || { att: 40, def: 40, pas: 40, pac: 40, sta: 40 };
-    // Scaled to the level of the match, then pulled towards it: on the day, the gap between sides counts for less than on
-    // paper. Fitness, morale and form change what a player has to give, so they are pulled in the same way.
-    const N = st.nrm || NRM1, L = N.lvl || LVL1, sq = k => (L[k] + (a[k] * N[k] * c - L[k]) * SPREAD) * m;
-    const pac = sq('pac'), def = sq('def');
-    e = pl.e = { role: pl.role, att: sq('att'), def, pas: sq('pas'), pac, sta: sq('sta'), spd: 3.4 + pac / 15, od: Math.pow(def / 65, 2) };
+    const day = pl.day * (pl.side === 0 && !st.neutral ? st.homeK : 1), fam = famF(pl), c = pl.cond ?? 1, t0 = 1 - Math.min(100, pl.fit) / 100, tired = t0 * (0.6 + 1.5 * t0); // fatigue accelerates: about the same at 72, much worse below 60
+    const a = pl.p.attr || { att: 40, def: 40, pas: 40, pac: 40, sta: 40 }, x = pl.ex || (pl.ex = exAttr(pl.p)), lv = st.lvl || 1;
+    e = pl.e = { role: pl.role };
+    for (const key of KEYS) {
+      const raw = (a[key] ?? x[key]) * lv * c * (1 - FATK[key] * tired);
+      e[key] = (LVL1[key] + (raw - LVL1[key]) * SPREAD) * day * (1 - POSK[key] * (1 - fam)); // a player out of position is worse whoever he faces, so this is not compressed
+    }
+    e.spd = 3.4 + e.pac / 15; e.od = Math.pow((e.def * 0.6 + e.ant * 0.4) / 65, 2);
   }
   return e[k];
 }
 function gkEff(st, pl) {
   if (!pl) return 20;
-  const r = pl.p.pos === 'GK' ? pl.p.gk : Math.min(30, pl.p.gk) * 0.5;
-  const L = (st.nrm?.lvl || LVL1).gk; return (L + (r * (st.nrm?.gk ?? 1) * (pl.cond ?? 1) - L) * SPREAD) * pl.day * (pl.side === 0 && !st.neutral ? st.homeK : 1);
+  const r = pl.p.pos === 'GK' ? pl.p.gk : Math.min(30, pl.p.gk) * 0.5, tired = 1 - Math.min(100, pl.fit) / 100;
+  return (LVL1.gk + (r * (st.lvl || 1) * (pl.cond ?? 1) * (1 - 0.1 * tired) - LVL1.gk) * SPREAD) * pl.day * (pl.side === 0 && !st.neutral ? st.homeK : 1);
 }
 const speed = (st, pl) => eff(st, pl, 'spd'); // metres per second at full effort
 const keeper = s => s.onPitch.find(x => x.role === 'GK');
@@ -108,7 +128,7 @@ export function target(st, s, pl, inPoss, bd, bu, oppLine) {
     // In the final third midfielders arrive at the edge of the box and the far-side winger attacks the back post.
     if (bd > 0.66) {
       const k = clamp((bd - 0.66) / 0.14);
-      if (role === 'AM' || role === 'CM' && run !== 'hold') d += Math.max(0, 0.81 + (run === 'beyond' ? 0.06 : 0) - d) * k * 0.85;
+      if (role === 'AM' || role === 'CM' && run !== 'hold') d += Math.max(0, TUNE.midD + (run === 'beyond' ? 0.06 : 0) - d) * k * 0.85;
       else if ((role === 'WG' || role === 'WM') && run !== 'outside' && (sx - 0.5) * (bu - 0.5) < 0) { d += Math.max(0, 0.88 - d) * k; u += (0.5 + (sx < 0.5 ? -0.11 : 0.11) - u) * k; }
     }
     d = Math.min(d, Math.max(oppLine, bd) - 0.012); // stay onside
@@ -258,12 +278,12 @@ export function play(st) {
   let nd = 99, nq = null; for (const q of o.onPitch) { const k = dist(q.x, q.y, st.bx, st.by); if (k < nd) { nd = k; nq = q; } }
   const fresh = st.pos.how === 'restart' && st.t - st.pos.t < 1 || st.pos.how === 'kickoff';
   // How often he is closed down depends on the defender's quality against the man on the ball.
-  const edge = nq ? Math.pow(eff(st, nq, 'def') / Math.max(30, eff(st, c, 'att') * 0.5 + eff(st, c, 'pas') * 0.5), 1.5) : 1;
+  const edge = nq ? Math.pow((eff(st, nq, 'def') * 0.5 + eff(st, nq, 'ant') * 0.25 + eff(st, nq, 'wor') * 0.25) / Math.max(30, eff(st, c, 'dri') * 0.5 + eff(st, c, 'pas') * 0.5), 1.5) : 1;
   if (nq && nd < 1.9 && c.role !== 'GK' && !fresh && rng.chance((0.15 + 0.1 * PRESS[o.tactics.press] + (d > 0.83 ? 0.2 : 0)) * edge)) {
     if (challenge(st, s, o, c, nq, d, u)) return;
   }
   const t = s.tactics, ment = MENT[t.mentality], style = t.style;
-  const pas = eff(st, c, 'pas'), att = eff(st, c, 'att'), q = clamp((pas + att) / 200, 0.3, 0.9);
+  const pas0 = eff(st, c, 'pas'), pas = nd < 3.5 ? pas0 * 0.75 + eff(st, c, 'com') * 0.25 : pas0, att = eff(st, c, 'att'), q = clamp((pas + eff(st, c, 'com') * 0.5 + att * 0.5) / 200, 0.3, 0.9); // under pressure, composure decides how well he uses it
   const transition = st.t - st.pos.t < 10 && st.pos.how !== 'restart' && st.pos.how !== 'kickoff';
   // Good passers value the ball more: they can keep it, so a hopeful ball forward costs them more.
   const lossW = (style === 'Possession' ? 1.08 : style === 'Direct' ? 0.9 : 1.05) * K_LOSS[ment + 1] * Math.pow(clamp(pas / 66, 0.75, 1.3), 3.5);
@@ -278,8 +298,8 @@ export function play(st) {
     const x = shotXg(st, side, c, d, u, false);
     const rr = runOf(c.role, c.run);
     // From outside the box a player with time and a sight of goal will often try his luck.
-    const range = gdist > 16 && nd > 2.5 ? 0.02 * clamp((eff(st, c, 'att') - 40) / 30, 0.2, 1.3) * clamp((30 - gdist) / 8) : 0;
-    opts.push({ k: 'shot', ev: x * SHOOT_W[c.role] * Math.pow(rr?.shoot ?? 1, 0.6) * (1 + ment * 0.08) - 0.031 + range, xg: x });
+    const range = gdist > 16 && nd > TUNE.rangeNd ? TUNE.range * clamp((eff(st, c, 'fin') - 40) / 30, 0.2, 1.3) * clamp((30 - gdist) / 8) : 0;
+    opts.push({ k: 'shot', ev: x * (c.role === 'ST' ? TUNE.stW : SHOOT_W[c.role]) * Math.pow(rr?.shoot ?? 1, 0.6) * (1 + ment * 0.03) - (gdist > 16 ? TUNE.outCost : TUNE.boxCost) + range, xg: x });
   }
   // Pass (to feet, or into space for a runner)
   for (const r of s.onPitch) {
@@ -297,10 +317,10 @@ export function play(st) {
     const tx = fl(side, nd2), ty = fl(side, nu);
     let block = null, bd = 99;
     for (const qq of o.onPitch) { const k = Math.min(segDist(qq.x, qq.y, st.bx, st.by, tx, ty), dist(qq.x, qq.y, tx, ty) - 1); if (k < 2.8 && k < bd) { bd = k; block = qq; } }
-    const drib = eff(st, c, 'att') * 0.55 + eff(st, c, 'pac') * 0.45;
+    const drib = eff(st, c, 'dri') * 0.65 + eff(st, c, 'pac') * 0.35;
     let crowd = 0; for (let i = 0; i < C.n; i++) { const kx = C.ox[i] - tx * LX, ky = C.oy[i] - ty * LY; if (!C.og[i] && kx * kx + ky * ky < 36) crowd++; }
     const goalSide = block && fl(side, block.x) > d && dist(block.x, block.y, st.bx, st.by) < 1.6;
-    const pWin = block ? (goalSide ? 0.75 : 1) * clamp(0.36 + (drib - (eff(st, block, 'def') * 0.7 + eff(st, block, 'pac') * 0.3)) / 50 - 0.04 * crowd, 0.1, 0.62) : clamp(0.97 - 0.08 * crowd, 0.5, 0.97);
+    const pWin = block ? (goalSide ? 0.75 : 1) * clamp(0.36 + (drib - (eff(st, block, 'def') * 0.5 + eff(st, block, 'pac') * 0.3 + eff(st, block, 'ant') * 0.2)) / 40 - 0.04 * crowd, 0.1, 0.68) : clamp(0.97 - 0.08 * crowd, 0.5, 0.97);
     const gain = threat(nd2, nu) * (block ? 0.7 : 1) * outnum(C, nd2);
     let ev = pWin * gain - (1 - pWin) * lossW * (0.02 + 0.8 * threat(1 - d, 1 - u));
     if (block) ev = ev * 0.75 - 0.002; // taking a man on is a gamble most players avoid
@@ -482,7 +502,7 @@ function carry(st, s, o, c, op) {
 /** A defender gets close: a tackle, a foul, or the carrier keeps it. Returns true if the ball changed hands or play stopped. */
 function challenge(st, s, o, c, q, d, u) {
   const rng = st.rng;
-  const pT = clamp(0.28 + (eff(st, q, 'def') - (eff(st, c, 'att') * 0.5 + eff(st, c, 'pas') * 0.25 + eff(st, c, 'pac') * 0.25)) / 60, 0.1, 0.6);
+  const pT = clamp(0.28 + (eff(st, q, 'def') * 0.6 + eff(st, q, 'ant') * 0.2 + eff(st, q, 'str') * 0.2 - (eff(st, c, 'dri') * 0.45 + eff(st, c, 'com') * 0.2 + eff(st, c, 'str') * 0.2 + eff(st, c, 'pac') * 0.15)) / 50, 0.1, 0.62);
   if (rng.chance(pT)) { st.t += 1; tackleWon(st, s, o, c, q); return true; }
   return false;
 }
@@ -524,7 +544,7 @@ function clear(st, s, o, c) {
 function aerialLoose(st, x, y) {
   const near = st.sides.map(s => s.onPitch.filter(q => q.role !== 'GK').map(q => [q, dist(q.x, q.y, x, y)]).sort((a, b) => a[1] - b[1])[0]).filter(Boolean);
   if (!near.length) return loose(st, x, y);
-  const pow = ([q, dd]) => (eff(st, q, 'def') * 0.4 + eff(st, q, 'att') * 0.3 + eff(st, q, 'pac') * 0.3) * AIR_W[q.role] / (1 + dd / 6);
+  const pow = ([q, dd]) => (eff(st, q, 'hea') * 0.5 + eff(st, q, 'str') * 0.3 + eff(st, q, 'ant') * 0.2) * airW(q) / (1 + dd / 6);
   const w = near.length === 1 ? near[0] : st.rng.chance(pow(near[0]) / (pow(near[0]) + pow(near[1]))) ? near[0] : near[1];
   stat(st, w[0], 'aer');
   const q = w[0]; q.x = x; q.y = y; st.bx = x; st.by = y;
@@ -538,7 +558,7 @@ function cross(st, s, o, c, corner) {
   stat(st, c, 'crosses');
   // Aim for a team-mate attacking the box (a corner is aimed at the six-yard line and penalty spot).
   const box = s.onPitch.filter(q => q !== c && q.role !== 'GK' && fl(side, q.x) > 0.78 && Math.abs(fl(side, q.y) - 0.5) < 0.26);
-  const aim = box.length ? rng.weighted(box, q => AIR_W[q.role] * (fl(side, q.x) > 0.86 ? 1.4 : 1)) : null;
+  const aim = box.length ? rng.weighted(box, q => Math.pow(eff(st, q, 'hea') / 60, 2) * airW(q) * (fl(side, q.x) > 0.86 ? 1.4 : 1)) : null; // the taker looks for his best header of the ball
   const td = clamp(aim ? fl(side, aim.x) + 0.015 : 0.9, 0.84, 0.955), tu = clamp(aim ? fl(side, aim.y) + rng.normal(0, 0.03) : 0.5 + rng.normal(0, 0.08), 0.3, 0.7);
   const tx = fl(side, td), ty = fl(side, tu), dt = 1.6 + dist(st.bx, st.by, tx, ty) / 20;
   st.car = null; st.t += dt; moveAll(st, dt);
@@ -557,7 +577,7 @@ function cross(st, s, o, c, corner) {
     st.hooks.frame('claim', { f: c, r: gk, z: 1 }); gk.x = tx; gk.y = ty;
     setPoss(st, o.idx, gk, 'gk'); return;
   }
-  const air = (q, def) => ((def ? eff(st, q, 'def') * 0.7 + eff(st, q, 'att') * 0.15 : eff(st, q, 'att') * 0.55 + eff(st, q, 'def') * 0.25) + eff(st, q, 'pac') * 0.15) * AIR_W[q.role];
+  const air = (q, def) => (def ? eff(st, q, 'hea') * 0.5 + eff(st, q, 'str') * 0.25 + eff(st, q, 'ant') * 0.25 : eff(st, q, 'hea') * 0.6 + eff(st, q, 'str') * 0.25 + eff(st, q, 'ant') * 0.15) * airW(q);
   const A = inA.reduce((t, q) => t + air(q, false), 0), D = inD.reduce((t, q) => t + air(q, true), 0) * 1.25;
   st.last = { pl: c, t: st.t, cross: true };
   if (rng.chance(A / (A + D + 1e-6))) {
@@ -587,20 +607,25 @@ function shotXg(st, side, c, d, u, header) {
     const k = dist(q.x, q.y, c.x, c.y); if (k < 1) tight++; else if (k < 2.2) close++;
     if (fl(side, q.x) > d) { between++; if (segDist(q.x, q.y, c.x, c.y, gx, gy) < 1.5) lane++; }
   }
-  x *= Math.pow(0.65, Math.min(2, tight)) * Math.pow(0.85, Math.min(2, close)) * Math.pow(0.9, Math.min(3, lane));
+  x *= Math.pow(TUNE.tight, Math.min(2, tight)) * Math.pow(TUNE.close, Math.min(2, close)) * Math.pow(0.9, Math.min(3, lane));
   if (!between && d > 0.78 && !header) x *= 1.3; // clean through on goal
   if (header) x *= 0.55;
-  if (st.trace) st._xgCtx = { tight, close, lane }; // developer trace only (tools/diag.mjs)
+  st._xgCtx = { tight, close, lane }; // read by shoot() (pressure on the finish) and the developer trace
   return clamp(x, 0.01, 0.85);
 }
 
 function shoot(st, s, o, c, xg, header, pen) {
   const rng = st.rng, side = s.idx, d = fl(side, c.x), u = fl(side, c.y);
   const gk = keeper(o), gkR = gkEff(st, gk);
-  const fin = eff(st, c, 'att');
-  const f = clamp(0.95 * Math.pow(fin / 64, 0.9) * Math.pow(66 / Math.max(15, gkR), 0.9), 0.6, 1.5);
-  const goal = rng.chance(Math.min(0.95, xg * f));
-  const onT = goal || rng.chance(0.305 * Math.min(1.25, Math.pow(f, 0.4)));
+  // Execution: finishing (heading for a header), with composure counting for more when he is crowded or on a penalty.
+  const pressed = st._xgCtx ? st._xgCtx.tight + st._xgCtx.close : 0, cw = pen ? 0.45 : clamp(0.15 + 0.1 * pressed, 0.15, 0.4);
+  const tech = header ? eff(st, c, 'hea') * 0.65 + eff(st, c, 'fin') * 0.35 : eff(st, c, 'fin');
+  const fin = tech * (1 - cw) + eff(st, c, 'com') * cw;
+  const f = clamp(0.95 * Math.pow(fin / 62, 0.9) * Math.pow(66 / Math.max(15, gkR), 0.9), 0.6, 1.5);
+  const pg = Math.min(0.95, xg * f), goal = rng.chance(pg);
+  // On target: better chances and better finishers hit the target more; headers and snatched shots less.
+  const pOT = clamp(TUNE.ot + 0.8 * pg + (fin - 62) / 250 - (header ? 0.05 : 0) - 0.03 * pressed, 0.12, 0.97);
+  const onT = goal || rng.chance((pOT - pg) / (1 - pg));
   let lane = 0; for (const q of o.onPitch) if (q.role !== 'GK' && (fl(side, q.x) > d && segDist(q.x, q.y, c.x, c.y, fl(side, 1), 0.5) < 1.4 || dist(q.x, q.y, c.x, c.y) < 1.2)) lane++;
   const type = goal ? 'goal' : onT ? 'save' : !pen && rng.chance(Math.min(0.65, 0.12 + 0.2 * lane)) ? 'block' : 'miss';
   const kp = st.last && st.last.pl !== c && st.t - st.last.t < 6 && st.last.pl.side === side && !pen ? st.last.pl : null;
@@ -649,7 +674,7 @@ function shoot(st, s, o, c, xg, header, pen) {
 // ---------- restarts ----------
 /** A ball into the box from a set piece: the best in the air go up, two stay back; the defenders pick them up. */
 function setPieceShape(st, s, o, taker) {
-  const side = s.idx, rng = st.rng, air = q => (eff(st, q, 'att') * 0.4 + eff(st, q, 'def') * 0.4 + eff(st, q, 'pac') * 0.2) * AIR_W[q.role];
+  const side = s.idx, rng = st.rng, air = q => (eff(st, q, 'hea') * 0.6 + eff(st, q, 'str') * 0.4) * airW(q);
   const field = s.onPitch.filter(q => q !== taker && q.role !== 'GK').sort((a, b) => air(b) - air(a));
   const up = field.slice(0, Math.max(0, field.length - 2)).slice(0, 6);
   for (const q of s.onPitch) q.spT = -1; for (const q of o.onPitch) q.spT = st.t + 7;
@@ -685,7 +710,7 @@ function restart(st) {
   const by = (f, pool = s.onPitch.filter(q => q.role !== 'GK')) => pool.slice().sort((a, b) => f(b) - f(a))[0];
   if (R.type === 'gk') taker = keeper(s) || by(q => -fl(side, q.x));
   else if (R.type === 'corner' || R.type === 'fk') taker = by(q => eff(st, q, 'pas') * (WIDE.has(q.role) || q.role === 'AM' || q.role === 'CM' ? 1.05 : 0.9));
-  else if (R.type === 'pen') taker = by(q => eff(st, q, 'att') * (q.role === 'ST' ? 1.1 : 1));
+  else if (R.type === 'pen') taker = by(q => eff(st, q, 'fin') * 0.6 + eff(st, q, 'com') * 0.4);
   else taker = by(q => -dist(q.x, q.y, st.bx, st.by));
   if (!taker) taker = s.onPitch[0];
   if (!taker) return;
@@ -695,12 +720,12 @@ function restart(st) {
   st.hooks.frame('restart', { cut: true, kind: R.type, f: taker, off: R.offside ? R.name : null });
   if (R.type === 'corner' || R.type === 'fk' && fl(side, st.bx) > 0.62) setPieceShape(st, s, o, taker);
   if (R.type === 'corner') { st.spUntil = st.t + 10; s.corners++; st.hooks.corner(s, fl(side, st.by) < 0.5 ? 'left' : 'right'); return cross(st, s, o, taker, true); }
-  if (R.type === 'pen') { st.spUntil = st.t + 3; return shoot(st, s, o, taker, 0.76, false, true); }
+  if (R.type === 'pen') { st.spUntil = st.t + 3; st._xgCtx = { tight: 0, close: 0, lane: 0 }; return shoot(st, s, o, taker, 0.76, false, true); }
   if (R.type === 'fk') {
     const d = fl(side, st.bx), u = fl(side, st.by), D = (1 - d) * LX;
     if (d > 0.66 && D < 34 && Math.abs(u - 0.5) < 0.3) {
       st.spUntil = st.t + 10;
-      if (rng.chance(0.38)) return shoot(st, s, o, taker, clamp(xgAt(d, u) * 0.75, 0.02, 0.12), false, false);
+      if (rng.chance(0.38)) { st._xgCtx = { tight: 0, close: 0, lane: 1 }; return shoot(st, s, o, taker, clamp(xgAt(d, u) * 0.75, 0.02, 0.12), false, false); } // the wall
       return cross(st, s, o, taker, true);
     }
     if (d > 0.62) { st.spUntil = st.t + 10; return cross(st, s, o, taker, true); }

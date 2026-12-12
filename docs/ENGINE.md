@@ -1,6 +1,7 @@
-# BG27 Club XI match engine: audit and baseline (Phase 1)
+# BG27 Club XI match engine: audit, baseline and realism work
 
-Engine version **1.0** (`ENGINE_VERSION` in `src/core/engine.js`). Bump it with any change meant to move results.
+Engine version **2.0** (`ENGINE_VERSION` in `src/core/engine.js`). Bump it with any change meant to move results.
+Phase 2 (engine 2.0) is at the end of this file; sections 1–6 are the Phase 1 audit of engine 1.0, kept as the baseline.
 
 ## How to reproduce every number here
 
@@ -10,7 +11,8 @@ Engine version **1.0** (`ENGINE_VERSION` in `src/core/engine.js`). Bump it with 
 | `node tools/diag.mjs baseline 2500` | 10,000 AI-vs-AI matches, per division, against the real targets | ~1 min |
 | `node tools/diag.mjs seasons 16` | 16 careers × one full season: tables, spread, streaks | ~3 min |
 | `node tools/diag.mjs fairness 12000` | mirror matches, home advantage, after-scoring, timing | ~5 min |
-| `node tools/diag.mjs experiments 1500` | 9 paired-seed decision experiments | ~3 min |
+| `node tools/diag.mjs experiments 1500` | 11 paired-seed decision experiments (`EXP=press` runs only matching ones) | ~4 min |
+| `node tools/fit-projection.mjs 12000` | refit the projection model (`PX`, `PP` in `tactics.js`) after any engine change | ~2 min |
 | `node tools/diag.mjs trace <seed>` | one match, every shot with the factors behind it | instant |
 
 Outputs go to `diag-out/` (JSON and CSV, not committed). All runs use fixed seeds and are reproducible.
@@ -118,3 +120,98 @@ with these four.
 | Home advantage | `HOME_K` 1.6% on home players' attributes and keeper only | no |
 | Keeper | his rating, **and** through `levelNorm` the other keeper's | **yes** (5.1) |
 | Defensive pressure | lowers xG, then raises block probability for the same blockers | consistent, not double: blocks only happen to shots that missed |
+
+---
+
+# Phase 2: core realism (engine 2.0)
+
+Every number below: `diag baseline 2500`, `seasons 16`, `fairness 4000`, `experiments 1500`, all on 4 cores with fixed seeds.
+Tuning constants live in `TUNE` in `sim.js`; `BG_TUNE='{"xg0":-1.7}'` overrides them for a diagnostics run only
+(developer use; the game never sets it).
+
+## 7. What changed
+
+| Area | Engine 1.0 | Engine 2.0 |
+|---|---|---|
+| Level of play | `levelNorm()` rescaled every attribute by the average of **both** teams | fixed factor per competition (`levelOf`, `DIV_LEVEL`); nothing one side has changes how the other plays |
+| Attributes | 5 visible (att, def, pas, pac, sta) + gk | + 7 internal: finishing, dribbling, heading, strength, composure, anticipation, work rate. Derived from the visible five plus a fixed per-player offset by position (`exAttr` in `player.js`, seeded by player id). Not shown in the UI |
+| On-the-day spread | 50% of an attribute gap shows | 40% (`SPREAD`), with club strengths re-spread per division (`DIV_SPREAD`, `DIV_NOISE` in `gen.js`) to match real league tables |
+| Fitness | one multiplier, 0.6 + 0.4 × fitness, on every attribute | per attribute (`FATK`): work rate and pace first, technique least; accelerates when very tired (about the same at 72, much worse below 60). The AI and assistant use the same curve (`conditionMult`) |
+| Out of position | familiarity multiplied every attribute after the spread | per attribute (`POSK`): reading the game (def, ant) suffers fully, technique partly, pace and strength not at all; still applied after the spread |
+| 1-v-1 | dribble att/pac vs def/pac; tackle def vs att/pas/pac | dribble: dribbling + pace vs defending + pace + anticipation; tackle: defending + anticipation + strength vs dribbling + composure + strength + pace; closing down: defending + anticipation + work rate |
+| Aerial | att/def/pac × role weight | heading + strength + anticipation; role weight kept at 35%; the crosser aims at his best header |
+| Shots | 30.5% on target for every shot; finishing = att | on target rises with chance quality and finishing, falls for headers and crowded shots; composure counts more under pressure and on penalties; penalty taker = finishing + composure |
+| Shot choice | strikers took 60% of shots | shot cost by location (`boxCost`, `outCost`), striker weight (`stW`), long-range attempts for good finishers with time (`range`), midfield arrival (`midD`) |
+| Mentality | Attacking cost little once the above changed | Attacking stretches the side out of possession and risks the ball more; costs a little more running |
+| High press | same | higher line and more running (drain × 2.1, was × 1.7) |
+| Board | expected 1.0–1.8 ppg by squad rank in every division | range scaled to each division's real spread (`expectedPpg(rank, div)`) |
+| Projection model | fitted to engine 1.0 | refitted (`tools/fit-projection.mjs`, now committed); held-out r = 0.53 for xG, 0.74 for possession |
+
+## 8. Baseline vs real (10,000 matches)
+
+| Metric | Engine 1.0 | Engine 2.0 | Real |
+|---|---|---|---|
+| Goals per match (PL / Ch / L1 / L2) | 2.60–3.00, PL lowest | 2.88 / 2.49 / 2.86 / 2.42 | 2.94 / 2.55 / 2.62 / 2.57 |
+| Shots per team | 14.0–15.4 | 11.0–12.7 | 11.7–13.0 |
+| On target per team | 5.1–5.7 | 3.9–4.5 | 4.0–4.5 |
+| Home / draw / away | 44–46 / 25–27 / 29–31 | 41–46 / 24–32 / 27–31 | 43–45 / 22–27 / 30–33 |
+| 0–0 | 8–10% | 6.5–11.6% (PL, L1 fine; Ch, L2 high) | 4.9–8.1% |
+| Both teams score | 46–55% | 48–55% | 51–54% |
+| Favourite loses | 18–21% (EFL far too low) | 26–29% | 20–27% |
+| Top shooter's share of team shots | 57% | 41% | 25–30% |
+| Shots from outside the box | 21% | 32% | about 38% |
+| Shots by role (ST / WG / CM+AM / defenders) | 60 / – / 9 / – | 38 / 32 / 21 / 10 | – |
+| xG per shot / conversion | – | 0.110 / 10.8% | about 0.10–0.11 / 10–11% |
+| Headers, share of shots | – | 25% | about 15–20% (published) |
+| Fouls / yellows / reds | half of real | unchanged (half) | 21–23 / 3.5–3.7 / 0.12–0.15 |
+| First-half share of goals | 50–52% | 48–50% | 44–45% |
+| Penalties per match | 0.14–0.17 | 0.26–0.34 | about 0.25–0.3 (published) |
+| Set-piece share of goals | 15% | 19–22% | 25–30% incl. penalties (published) |
+| Possession spread (sd) | 4.5–5 | 4.2–4.8 | about 10 |
+
+Fairness (4,000 mirror matches): first side 33.6% vs second 34.1%, goal difference −0.01 ± 0.05; conceding within five
+minutes of scoring 6.6% vs a 7.3% base rate; game-to-game result autocorrelation 0.01–0.03; 0 event inconsistencies.
+
+## 9. Seasons (16 careers)
+
+| Division | ppg spread engine 1.0 | engine 2.0 | real | champion / bottom ppg (2.0) | real |
+|---|---|---|---|---|---|
+| Premier | 0.54 | 0.45 | 0.50 | 2.18 / 0.55 | 2.39 / 0.48 |
+| Championship | 0.49 | 0.35 | 0.33 | 1.97 / 0.70 | 2.10 / 0.77 |
+| League One | 0.46 | 0.42 | 0.39 | 2.13 / 0.62 | 2.15 / 0.70 |
+| League Two | 0.47 | 0.36 | 0.29 | 2.03 / 0.73 | 1.90 / 0.79 |
+
+League Two stays a little too spread: even with identical club strengths the engine gives about 0.34, because
+squads vary player by player. Compressing club strengths further would not fix that.
+
+## 10. Decision experiments (1,500 paired seeds, ±95% CI)
+
+| Decision | Engine 1.0 | Engine 2.0 | Mechanism now |
+|---|---|---|---|
+| Fit XI (100) vs tired (72) | +0.69 | **+0.31** ±0.08 | xG +0.25, against −0.26, mostly late and wide |
+| Natural positions vs out of position | +0.91 | +0.54 ±0.08 | xG +0.53, against −0.23 |
+| Keeper +15 vs −15 | +0.18, and +0.17 on **own** finishing | +0.11 ±0.06 | goals − xG against −0.21; own xG unchanged (cross-effect gone) |
+| Finishers +15 vs −15 | +0.12 | +0.24 ±0.09 | goals − xG +0.12, xG +0.17 |
+| High vs low press | +0.04 | +0.05 (n.s.) | xG +0.32, against +0.15, end fitness −10.5 |
+| Attacking vs balanced | – | +0.07 (n.s.) | xG +0.26 and against +0.26 |
+| Defensive vs balanced | – | −0.07 (n.s.) | xG −0.28, against −0.18 |
+| Their full-backs tired (60) | +0.05 | +0.01 (n.s.) | xG from wide +0.03 |
+| Substitutions vs none | +0.03 | −0.03 (n.s.) | end fitness +4.9, no chance gain |
+| Squad +5 vs −5 | +1.07 | +0.85 ±0.08 | xG +0.78, against −0.51 |
+| Home vs away | +0.37 | +0.42 ±0.09 | xG +0.31, against −0.32 |
+
+Calibration suite: tactical balance best combination +0.23 ppg over the average (engine 1.0: +0.28), best–worst
+spread 0.6 ppg, and the best combination still has an unfavourable matchup.
+
+## 11. Still wrong, in priority order
+
+1. **Substitutions add nothing measurable**, and tired full-backs are only weakly exploitable. Tiredness now costs a
+   few per cent of a player's level, about what a bench player gives away. Needs fatigue-specific actions (sprint
+   recovery, late concentration errors) rather than a bigger multiplier.
+2. **No second-half goal rise** (48–50% of goals in the first half vs 44–45%). Should come from late fatigue errors
+   and game-state risk, not a timer.
+3. **Fouls and cards at half of real**; no referees or temperament (Phase 5 in the roadmap).
+4. **Possession too uniform** (sd 4–5 vs about 10): style and quality barely move it. Phase 3 (playing styles).
+5. **Headers 25% of shots** (real about 15–20%) and **0–0s high in the Championship and League Two**.
+6. **League Two table slightly too spread** (0.36 vs 0.29), a floor from squad-level variance.
+7. Top shooter still takes 41% of a side's shots (real 25–30%).

@@ -1,4 +1,5 @@
 // Player model: positions, position-weighted overall, positional suitability.
+import { stream } from './rng.js';
 export const POSITIONS = ['GK', 'CB', 'FB', 'DM', 'CM', 'AM', 'WG', 'ST'];
 export const POS_LABEL = { GK: 'Goalkeeper', CB: 'Centre-back', FB: 'Full-back', WB: 'Wing-back', WM: 'Wide midfielder', DM: 'Defensive mid', CM: 'Central mid', AM: 'Attacking mid', WG: 'Winger', ST: 'Striker' };
 export const POS_GROUP = { GK: 'GK', CB: 'DEF', FB: 'DEF', DM: 'MID', CM: 'MID', AM: 'MID', WG: 'ATT', ST: 'ATT' };
@@ -47,7 +48,7 @@ export const formIndex = p => Math.max(-1, Math.min(1, (p.form - 6.6) / 0.8));
 
 /** Condition multiplier used by the match engine (fitness, morale, form). */
 export function conditionMult(fitness, morale, form) {
-  const fit = 0.6 + 0.4 * Math.min(100, fitness) / 100;        // 100 → 1.00, 70 → 0.88
+  const t = 1 - Math.min(100, fitness) / 100, fit = 1 - 0.18 * t * (0.6 + 1.5 * t); // 100 → 1.00, 72 → 0.95, 55 → 0.87: mirrors what tiredness costs on the pitch (sim.js eff)
   const mor = 1 + (morale - 60) / 100 * 0.08;                  // ±~3%
   const frm = 1 + form * 0.02;                                  // ±2%
   return fit * mor * frm;
@@ -109,3 +110,47 @@ export function shapeName(slots) {
 /** Register (or clear) the custom shape so every FORMATIONS lookup sees it. */
 export function setCustomFormation(slots) { if (slots && slots.length === 11) FORMATIONS[CUSTOM] = slots.map(s => [...s]); else delete FORMATIONS[CUSTOM]; }
 export const formationLabel = (f, slots = FORMATIONS[f]) => (f === CUSTOM && slots ? `Custom ${shapeName(slots)}` : f);
+
+/**
+ * Internal attributes the match engine reads for specific actions; never shown as numbers. Each is built from the
+ * visible attributes plus a persistent personal offset, so a player's identity (a target man, a tidy dribbler, a
+ * nervous finisher) survives development: as his visible attributes grow, these grow with them.
+ *   fin finishing · dri dribbling and close control · hea heading and aerial timing · str strength
+ *   com composure under pressure · ant anticipation and positioning (reading the game) · wor work rate
+ * The offsets come from a stream seeded by the player's id, so they are the same every time without being stored.
+ */
+export const EX_KEYS = ['fin', 'dri', 'hea', 'str', 'com', 'ant', 'wor'];
+// Typical offset by position (the spread of each one is in EX_SD).
+const EX_POS = {
+  GK: { fin: -20, dri: -20, hea: -10, str: 0, com: 0, ant: 0, wor: -5 },
+  CB: { fin: -8, dri: -10, hea: 9, str: 8, com: 0, ant: 3, wor: 0 },
+  FB: { fin: -8, dri: 0, hea: -5, str: -2, com: -1, ant: 0, wor: 3 },
+  DM: { fin: -6, dri: -4, hea: 2, str: 4, com: 2, ant: 4, wor: 3 },
+  CM: { fin: -2, dri: 0, hea: -4, str: 0, com: 2, ant: 2, wor: 2 },
+  AM: { fin: 0, dri: 5, hea: -10, str: -6, com: 3, ant: 1, wor: -2 },
+  WG: { fin: -3, dri: 7, hea: -12, str: -8, com: 0, ant: 0, wor: 0 },
+  ST: { fin: 3, dri: 0, hea: 4, str: 3, com: 1, ant: 1, wor: -2 },
+};
+const EX_SD = { fin: 7, dri: 7, hea: 11, str: 9, com: 8, ant: 6, wor: 9 };
+const exCache = new Map();
+function exOffsets(p) {
+  const k = `${p.id}|${p.pos}`; let o = exCache.get(k);
+  if (!o) {
+    const r = stream('ex', p.id), pos = EX_POS[p.pos] || EX_POS.CM; o = {};
+    for (const x of EX_KEYS) o[x] = pos[x] + r.normal(0, EX_SD[x]);
+    o.hea += 0.35 * (o.str - pos.str); // strong players tend to be good in the air
+    if (exCache.size > 20000) exCache.clear();
+    exCache.set(k, o);
+  }
+  return o;
+}
+const cl99 = v => Math.max(5, Math.min(97, v));
+/** A player's internal attributes now (from his current visible attributes). */
+export function exAttr(p) {
+  const a = p.attr || { att: 40, def: 40, pas: 40, pac: 40, sta: 40 }, o = exOffsets(p);
+  return {
+    fin: cl99(a.att + o.fin), dri: cl99(0.6 * a.att + 0.4 * a.pac + o.dri), hea: cl99(0.5 * a.att + 0.5 * a.def + o.hea),
+    str: cl99(0.5 * a.def + 0.5 * a.sta + o.str), com: cl99((p.pos === 'GK' ? 0.6 * (p.gk || 60) + 0.4 * a.pas : 0.4 * a.pas + 0.3 * a.att + 0.3 * a.def) + o.com),
+    ant: cl99(0.5 * a.def + 0.25 * a.pas + 0.25 * a.att + o.ant), wor: cl99(a.sta + o.wor),
+  };
+}

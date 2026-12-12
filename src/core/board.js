@@ -23,7 +23,10 @@ export function adjust(c, key, delta) {
 export const driverList = (c, season = c.season) => Object.entries(c.board.drivers?.[season] || {}).filter(([, v]) => Math.abs(v) >= 0.5).map(([k, v]) => ({ k, label: DRIVERS[k] || k, v })).sort((a, b) => Math.abs(b.v) - Math.abs(a.v));
 
 /** Points per game the board expects, from where the squad ranks in the division (1 = strongest). */
-export const expectedPpg = rank => +(1.0 + 0.8 * (20 - rank) / 19).toFixed(2);
+// The range follows how spread out each division is (real points-per-game spread: PL 0.50, Championship 0.33, League
+// One 0.39, League Two 0.29), so a strong squad in a tight league is not expected to run away with it.
+const PPG_RANGE = [0.8, 0.53, 0.62, 0.46];
+export const expectedPpg = (rank, div = 0) => +(1.4 + (PPG_RANGE[div] ?? 0.8) * (10.5 - rank) / 19).toFixed(2);
 
 function status(conf, line) {
   return conf >= 75 ? 'Delighted' : conf >= 55 ? 'Satisfied' : conf >= line + ULT_MARGIN + 10 ? 'Patient' : conf >= line + ULT_MARGIN ? 'Concerned' : 'Losing patience';
@@ -43,7 +46,7 @@ export function boardRound(c, x) {
     else out.ultimatum = { ...u };
   } else if (x.round >= 5 && x.round <= 37 - 3 && b.confidence < line + ULT_MARGIN && !(u && u.season === c.season)) {
     const matches = Math.min(ULT_MATCHES, 37 - x.round);
-    const need = Math.round(matches * expectedPpg(x.rank) * 0.7);
+    const need = Math.round(matches * expectedPpg(x.rank, x.div) * 0.7);
     b.ultimatum = { season: c.season, from: x.round + 1, matches, need, pts: 0, played: 0, done: null };
     out.ultimatum = { ...b.ultimatum, issued: true };
     news(c, `Board ultimatum: take ${need} points from the next ${matches} league matches or you will be sacked.`, 'bad');
@@ -55,7 +58,7 @@ export function boardRound(c, x) {
     news(c, `The board is concerned about results. Confidence is ${Math.round(b.confidence)}%; below ${Math.round(line + ULT_MARGIN)}% they will set an ultimatum.`, 'bad');
   }
   if (REVIEW_ROUNDS.includes(x.round)) {
-    const ppg = x.played ? x.points / x.played : 0, exp = expectedPpg(x.rank);
+    const ppg = x.played ? x.points / x.played : 0, exp = expectedPpg(x.rank, x.div);
     const st = status(b.confidence, line);
     const lines = [
       x.pos <= x.target ? `${ord(x.pos)} is on course for the objective (top ${x.target}).` : `${ord(x.pos)} is ${x.pos - x.target} place${x.pos - x.target === 1 ? '' : 's'} below the objective (top ${x.target}).`,

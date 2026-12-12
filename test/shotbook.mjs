@@ -34,7 +34,8 @@ check(size < 45000, `the shot book adds ${(size / 1024).toFixed(1)} KB to the sa
 if (!c.sacked) {
   endSeason(c);
   const cfg = matchConfig(c, 'instant');
-  if (cfg) { processRound(c, { round: c.round, season: c.season, phase: cfg.phase, result: simulate(cfg) }); check(c.shotbook.cur.season === c.season && c.shotbook.cur.matches === 1 && c.shotbook.prev.matches === matches, 'a new season starts a new book and keeps last season'); }
+  if (c.sacked) console.log('  (sacked at the end of the season, so there is no next-season book to check)');
+  else if (cfg) { processRound(c, { round: c.round, season: c.season, phase: cfg.phase, result: simulate(cfg) }); check(c.shotbook.cur.season === c.season && c.shotbook.cur.matches === 1 && c.shotbook.prev.matches === matches, 'a new season starts a new book and keeps last season'); }
 }
 
 // Heatmap: each side's grid holds exactly that side's xG; yours heats the attacking (right) end.

@@ -98,7 +98,7 @@ export function buildHighlight(e, frames, opts) {
   for (const f of keys) for (const id of [f.a, f.b, f.c]) if (id && sideOf(f, id) === side && !att.includes(id)) att.push(id);
   if (isShot && e.pid) { const i = att.indexOf(e.pid); if (i >= 0) att.splice(i, 1); att.push(e.pid); }
   let attackers = att.filter(id => !opts.gks.has(id)).slice(-3);
-  if (lead && lead.kind !== 'rebound' && lead.who && !attackers.includes(lead.who) && !opts.gks.has(lead.who)) attackers = [lead.who, ...attackers.slice(-2)]; // whoever won the ball is shown
+  if (lead && lead.kind !== 'rebound' && lead.who && !attackers.includes(lead.who)) attackers = [lead.who, ...attackers.slice(-2)]; // whoever won the ball is shown, his own keeper included
   const ref = isShot ? (P(frames[last] || shotF, e.pid) || ballOf(keys[keys.length - 1])) : ballOf(keys[keys.length - 1]);
   const lastKey = keys[keys.length - 1];
   const defIds = lastKey.ids.filter(([s, id]) => s === opp && !opts.gks.has(id)).map(([, id]) => id)

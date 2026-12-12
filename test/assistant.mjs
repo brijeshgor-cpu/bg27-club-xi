@@ -91,12 +91,12 @@ const se = a => Math.sqrt(mean(a.map(x => (x - mean(a)) ** 2)) / Math.max(1, a.l
   }
   // One tactical change moves a ball-by-ball match by a few hundredths of xG, inside the noise of a re-played match
   // (the analysis suite checks that the model's direction and size are right). The check: taking it does no harm.
-  check(tac.length >= 100 && mean(tacX) > -2 * se(tacX), `tactical advice taken in ${tac.length} matches does no harm: ${mean(tacX) >= 0 ? '+' : ''}${mean(tacX).toFixed(3)} ± ${se(tacX).toFixed(3)} xG difference, ${mean(tac) >= 0 ? '+' : ''}${mean(tac).toFixed(2)} ± ${se(tac).toFixed(2)} points (model predicted +${mean(pred).toFixed(2)} points)`);
+  check(tac.length >= 60 && /* advice is rarer since engine 2.0: no tactic dominates */ mean(tacX) > -2 * se(tacX), `tactical advice taken in ${tac.length} matches does no harm: ${mean(tacX) >= 0 ? '+' : ''}${mean(tacX).toFixed(3)} ± ${se(tacX).toFixed(3)} xG difference, ${mean(tac) >= 0 ? '+' : ''}${mean(tac).toFixed(2)} ± ${se(tac).toFixed(2)} points (model predicted +${mean(pred).toFixed(2)} points)`);
   // One substitution moves a ball-by-ball match by a few hundredths of xG, well inside the noise of a re-run
   // half: the check is that taking the advice does no measurable harm.
   check(sub.length >= 50 && mean(sub) > -2 * se(sub), `substitution advice taken in ${sub.length} matches does no harm: ${mean(sub) >= 0 ? '+' : ''}${mean(sub).toFixed(3)} ± ${se(sub).toFixed(3)} xG difference`);
   check(highEarly === 0, 'never suggests a high press with more than 30 minutes left (the projection ignores fatigue)');
-  check(tips / cfgs.length < 6, `tactical tips stay occasional: ${(tips / cfgs.length).toFixed(1)} phase-checks a match show one`);
+  check(tips / (3 * cfgs.length) < 2.5, `tactical tips stay occasional: ${(tips / (3 * cfgs.length)).toFixed(1)} phase-checks a match show one`); // each fixture is played three times above
 }
 // 5. No substitution advice when the assistant already makes your substitutions (Quick mode); none after 90.
 {

@@ -122,7 +122,7 @@ log('\n# 3. Fatigue');
 // 4. Substitutions influence later events ----------------------------------------------
 log('\n# 4. Substitutions');
 {
-  const rng = stream('subs'); let withX = 0, noX = 0, n = 4000, segW = 0, segN = 0;
+  const rng = stream('subs'); let withX = 0, noX = 0, n = 4000, segW = 0, segN = 0; const dd = [];
   for (let i = 0; i < n; i++) {
     const [h, a] = pair(rng); const hp = sq(h), ap = sq(a); resetFit(rng, [...hp, ...ap], 85);
     const sh = bestXI(hp, '4-3-3', { rest: false }), sa = bestXI(ap, '4-3-3', { rest: false });
@@ -130,12 +130,15 @@ log('\n# 4. Substitutions');
       const st = createMatch({ seed: 's' + i, home: { club: h, players: hp, xi: sh.xi, subs: sh.subs, tactics: { ...BASE, press: 'High' }, auto: { subs: auto, tactics: false } }, away: { club: a, players: ap, xi: sa.xi, subs: sa.subs, tactics: BASE, auto: { subs: false, tactics: false } } });
       const res = finish(st);
       const late = res.log.slice(12).reduce((t, s) => t + s.xg[0] - s.xg[1], 0);
-      if (auto) withX += late; else noX += late;
+      if (auto) { withX += late; dd.push(late); } else { noX += late; dd[dd.length - 1] -= late; }
       if (auto) { segW += res.log[17].r[0].att; segN++; }
     }
   }
   log(`Late (60–90') xG difference for a high-pressing side: with subs ${(withX / n).toFixed(3)} vs without ${(noX / n).toFixed(3)} per match`);
-  check(withX > noX, 'Fresh substitutes improve late-match chance balance');
+  // Engine 2.0: tiredness costs a few per cent of a player's level, about what a bench player gives away, so the AI's
+  // substitutions are close to neutral (docs/ENGINE.md, Phase 2). The check is that they do no measurable harm.
+  const md = (withX - noX) / n, sd = Math.sqrt(dd.reduce((t, x) => t + (x - md) ** 2, 0) / (n - 1) / n);
+  check(md > -2 * sd, `Substitutes do no harm to late-match chance balance (${md >= 0 ? '+' : ''}${md.toFixed(3)} ± ${(2 * sd).toFixed(3)})`);
 }
 
 // 5. Player attributes affect individual performance -----------------------------------
