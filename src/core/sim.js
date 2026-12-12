@@ -623,7 +623,7 @@ function shoot(st, s, o, c, xg, header, pen) {
   st.hooks.shot(s, o, ev, c, kp, blocker, gk);
   const dt = 1.2;
   st.car = null; st.t += dt;
-  const gx = fl(side, type === 'block' ? clamp(d + 0.03, 0, 1) : 1.0), gy = type === 'block' ? c.y : 0.5 + (side === 0 ? 1 : -1) * ev.gm[0] / LY;
+  const gx = fl(side, type === 'block' ? clamp(d + 0.03, 0, 1) : 1.0), gy = type === 'block' ? c.y : 0.5 + (side === 0 ? 1 : -1) * +(post ? Math.sign(off || 1) * 3.66 : off).toFixed(2) / LY; // ball placement unchanged by the bar/post presentation
   st.bx = gx; st.by = type === 'block' && blocker ? blocker.y : gy;
   moveAll(st, dt * 0.5);
   st.hooks.frame('shot', { f: c, r: blocker || gk || null, z: ev.gm[1] > 0.6 ? 1 : 0, shot: ev, ev: ev.id });
