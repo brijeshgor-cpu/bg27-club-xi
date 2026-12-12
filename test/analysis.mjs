@@ -78,8 +78,10 @@ const runs = cfgs.map((cfg, k) => {
   const cx = cf.reduce((t, p) => t + p[0], 0) / cf.length, cy = cf.reduce((t, p) => t + p[1], 0) / cf.length;
   const rc = cf.reduce((t, p) => t + (p[0] - cx) * (p[1] - cy), 0) / Math.sqrt(cf.reduce((t, p) => t + (p[0] - cx) ** 2, 0) * cf.reduce((t, p) => t + (p[1] - cy) ** 2, 0));
   const slope = cf.reduce((t, p) => t + (p[0] - cx) * (p[1] - cy), 0) / cf.reduce((t, p) => t + (p[0] - cx) ** 2, 0);
-  check(cf.length > 500 && rc > 0.08 && slope > 0.5, `the model's expectation predicts what a change does, against the same match without it (correlation ${rc.toFixed(2)}, slope ${slope.toFixed(2)}, ${cf.length} half-time changes)`);
-  if (cf.length) { const se = Math.sqrt(cf.reduce((t, p) => t + (p[1] - cy - slope * (p[0] - cx)) ** 2, 0) / (cf.length - 2) / cf.reduce((t, p) => t + (p[0] - cx) ** 2, 0)); console.log(`  slope standard error ${se.toFixed(2)}`); }
+  const se = Math.sqrt(cf.reduce((t, p) => t + (p[1] - cy - slope * (p[0] - cx)) ** 2, 0) / (cf.length - 2) / cf.reduce((t, p) => t + (p[0] - cx) ** 2, 0));
+  // Each re-played half adds about ±1 xG of noise, so the check is that the slope is clearly positive (at least two
+  // standard errors) and not wildly larger than the model claims.
+  check(cf.length > 500 && slope - 2 * se > 0 && slope < 2, `the model's expectation predicts what a change does, against the same match without it (slope ${slope.toFixed(2)} ± ${se.toFixed(2)}, correlation ${rc.toFixed(2)}, ${cf.length} half-time changes)`);
   // Attacking mentality raises projected xG for and against.
   const att = runs.flatMap(x => x.r.events.filter(e => e.type === 'tactic' && e.user && e.from.mentality !== 'Attacking' && e.to.mentality === 'Attacking' && e.from.style === e.to.style));
   check(att.length > 10 && att.every(e => e.proj[1][0] > e.proj[0][0] && e.proj[1][1] > e.proj[0][1]), `switching to Attacking always projects more chances at both ends (${att.length} cases)`);

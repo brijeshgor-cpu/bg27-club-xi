@@ -117,7 +117,7 @@ export function networkBlock(events, players, side, formation, names, u, sel, si
   return `${sideAct ? `<div class="seg mini">${[u, 1 - u].map(sd => `<button class="${side === sd ? 'on' : ''}" data-act="${sideAct}" data-v="${sd}">${esc(names[sd])}</button>`).join('')}</div>` : ''}
     <div class="cnetwrap">${networkSvg(net, side === u, sel)}</div><div class="smdetail sm">${detail}</div>
     ${top.length ? `<div class="sm" style="margin:6px 0">Top links: ${top.map(e => `${esc(nm(e.from))} → ${esc(nm(e.to))} <span class="muted">${e.n} · ${fx(e.xg)} xG</span>`).join(' · ')}</div>` : '<p class="sm muted">No assisted chances yet.</p>'}
-    <p class="note">Lines run from the player who made the key pass to the shooter; thicker means more xG, solid means a goal came from it. Players are drawn where they lined up in the formation, not where they moved: the engine does not track positions or ordinary passes.</p>`;
+    <p class="note">Lines run from the player who made the key pass to the shooter; thicker means more xG, solid means a goal came from it. Players are drawn where they lined up in the formation so the pattern is easy to read; the live pitch shows where they actually were.</p>`;
 }
 
 /** Season shot book for your club (Tactics tab). */

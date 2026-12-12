@@ -4,7 +4,7 @@ import { stream } from './rng.js';
 import { generateWorld, setPidCounter, DIVISIONS, makePlayer } from './gen.js';
 const DIV_LEVEL = [72, 64.5, 59, 54], MIX = { GK: 3, CB: 4, FB: 4, DM: 2, CM: 4, AM: 2, WG: 3, ST: 3 };
 import { roundRobin, table, zone, LEAGUE_ROUNDS, PLAYOFF_SEMI, PLAYOFF_FINAL, SEASON_END } from './league.js';
-import { simulate } from './engine.js';
+import { simulate, createMatch, step, finish } from './engine.js';
 import { chooseSetup, setupPair, bestXI, available, lineupRatings } from './ai.js';
 import { FORMATIONS, setCustomFormation, CUSTOM } from './player.js';
 import { DEFAULT_TACTICS, projectXg } from './tactics.js';
@@ -204,10 +204,44 @@ export function matchConfig(c, mode) {
   return { seed: `${c.seed}|${c.season}|${c.round}|${fx.h}|${fx.a}${fx.cup ? '|cup' : ''}`, phase: fx.cup ? 'cup' : 'league', neutral: !!fx.neutral, home: userHome ? mine : theirs, away: userHome ? theirs : mine, userSide: userHome ? 0 : 1, round: c.round, season: c.season, fx };
 }
 
-function aiMatch(c, fx, rng, tag = '') {
+// AI matches depend only on the two squads and their own seeded stream, so the live view can play them in the
+// background while you watch your match (a phase at a time) and processRound picks up the finished results.
+const aiKey = (c, fx, tag) => `${c.seed}|${c.season}|${c.round}|${fx.h}|${fx.a}${tag}`;
+function aiConfig(c, fx, tag) {
   const h = clubById(c, fx.h), a = clubById(c, fx.a);
-  const [hs, as] = setupPair(h, squad(c, h.id), a, squad(c, a.id), rng);
-  return simulate({ seed: `${c.seed}|${c.season}|${c.round}|${fx.h}|${fx.a}${tag}`, neutral: !!fx.neutral, home: { club: h, players: squad(c, h.id), xi: hs.xi, subs: hs.subs, tactics: hs.tactics }, away: { club: a, players: squad(c, a.id), xi: as.xi, subs: as.subs, tactics: as.tactics } });
+  const [hs, as] = setupPair(h, squad(c, h.id), a, squad(c, a.id), stream(c.seed, c.season, c.round, 'setup', fx.h, fx.a, tag));
+  return { seed: aiKey(c, fx, tag), neutral: !!fx.neutral, home: { club: h, players: squad(c, h.id), xi: hs.xi, subs: hs.subs, tactics: hs.tactics }, away: { club: a, players: squad(c, a.id), xi: as.xi, subs: as.subs, tactics: as.tactics } };
+}
+const aiDone = new Map(); let aiRun = null;
+function aiMatch(c, fx, tag = '') {
+  const k = aiKey(c, fx, tag), got = aiDone.get(k);
+  if (got) { aiDone.delete(k); return got; }
+  return simulate(aiConfig(c, fx, tag));
+}
+/** The AI fixtures processRound will play alongside the user's current match (none if anything must happen first). */
+function pendingAi(c) {
+  if (c.sacked || c.round >= SEASON_END) return [];
+  const notUser = f => f.h !== c.userClubId && f.a !== c.userClubId && f.hg == null;
+  if (cupPending(c)) return userTie(c) ? c.cup.rounds[c.cup.stage].ties.filter(notUser).map(fx => [fx, '|cup']) : [];
+  const lists = [];
+  if (c.round < LEAGUE_ROUNDS) for (let d = 0; d < 4; d++) lists.push(...c.fixtures[d][c.round]);
+  else for (const po of Object.values(c.playoffs)) { if (c.round === PLAYOFF_SEMI) lists.push(...po.semi); else if (po.final) lists.push(po.final); }
+  return lists.filter(notUser).map(fx => [fx, '']);
+}
+/** Play AI matches of this round for up to `ms` milliseconds, a five-minute phase at a time. */
+export function precomputeAi(c, ms = 3) {
+  const t0 = performance.now();
+  while (performance.now() - t0 < ms) {
+    if (!aiRun) {
+      const next = pendingAi(c).find(([fx, tag]) => !aiDone.has(aiKey(c, fx, tag)));
+      if (!next) return false;
+      if (aiDone.size > 200) aiDone.clear();
+      aiRun = { k: aiKey(c, ...next), st: createMatch(aiConfig(c, ...next)) };
+    }
+    step(aiRun.st);
+    if (aiRun.st.done) { aiDone.set(aiRun.k, finish(aiRun.st)); aiRun = null; }
+  }
+  return true;
 }
 
 /** Apply a match result to players and the fixture. */
@@ -259,7 +293,7 @@ export function processRound(c, userRes) {
   for (const fx of lists) {
     if (fx.hg != null) continue;
     const isUser = fx.h === c.userClubId || fx.a === c.userClubId;
-    const res = isUser ? userRes.result : aiMatch(c, fx, rng);
+    const res = isUser ? userRes.result : aiMatch(c, fx);
     if (c.round >= LEAGUE_ROUNDS && res.score[0] === res.score[1]) res.shootout = rng.chance(0.5) ? [5, 4] : [3, 4];
     for (const id of applyResult(c, fx, res, rng)) playedIds.add(id);
     if (isUser) { summary.user = { fx, res }; recordMatch(c, fx, res); }
@@ -337,7 +371,7 @@ function playCupRound(c, userRes) {
   const playedIds = new Set();
   for (const fx of c.cup.rounds[i].ties) {
     const isUser = fx.h === club.id || fx.a === club.id;
-    const res = isUser ? userRes.result : aiMatch(c, fx, rng, '|cup');
+    const res = isUser ? userRes.result : aiMatch(c, fx, '|cup');
     if (isUser) recordMatch(c, fx, res);
     if (res.score[0] === res.score[1]) res.shootout = shootout(rng);
     for (const id of applyResult(c, fx, res, rng)) playedIds.add(id);

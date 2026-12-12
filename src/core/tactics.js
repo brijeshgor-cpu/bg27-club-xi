@@ -69,71 +69,56 @@ export function teamRatings(onPitch, home = false) {
 
 const M = { Defensive: 0, Balanced: 1, Attacking: 2 };
 const P = { Low: 0, Medium: 1, High: 2 };
-const W = { Narrow: 0, Balanced: 1, Wide: 2 };
+
+/*
+ * The projection model: what the ball-by-ball engine produces on average, fitted to thousands of simulated
+ * matches with every tactical combination (Poisson regression per attack type; possession on the log-odds
+ * scale). Inputs are the two sides' line ratings (ratios), pace and passing, both sides' tactics and a few
+ * interactions. It predicts averages only; single matches vary a lot. Refit it whenever the engine changes.
+ * Coefficient order: intercept, ln(att/def), ln(mid/mid), ln(pace/defPace), ln(passing/passing),
+ * own tactics (Defensive, Attacking, Direct, Counter, Low press, High press, Narrow, Wide),
+ * their tactics (same eight), Counter×their Attacking, Counter×their Defensive, Direct×their High press,
+ * Wide×their Narrow, Narrow×their Wide, Possession×their High press, High press×ln(their passing/62).
+ */
+const PX = {buildup: [-0.651, 1.374, 1.143, 0.592, 0.964, -0.306, 0.062, 0.130, 0.039, -0.015, 0.067, -0.003, -0.037, -0.409, 0.200, 0.085, 0.074, -0.045, 0.150, 0.008, 0.007, -0.021, 0.018, -0.017, 0.001, 0.002, 0.025, -0.152], direct: [-2.183, 1.401, 1.484, 0.640, 1.506, -0.321, 0.287, 0.493, 0.264, -0.012, 0.315, -0.000, -0.031, 0.059, -0.163, 0.121, 0.062, 0.049, -0.000, -0.014, -0.009, -0.015, -0.002, -0.042, -0.004, -0.001, 0.022, -0.426], counter: [-3.402, 1.740, -0.259, 0.528, 1.151, -0.079, -0.067, 0.489, 0.404, -0.069, -0.028, 0.013, -0.091, -0.646, 0.365, 0.338, 0.253, -0.203, 0.451, -0.007, -0.040, 0.019, -0.009, 0.054, -0.027, -0.011, 0.267, -0.032], press: [-2.420, 0.672, 1.767, 0.937, 0.707, -0.348, 0.267, 0.288, 0.123, -0.377, 0.577, 0.002, -0.046, -0.015, -0.009, 0.424, 0.416, -0.001, 0.036, -0.021, 0.060, 0.054, 0.054, 0.008, 0.013, 0.003, 0.048, -0.437], setpiece: [-1.733, 1.280, 0.523, 0.323, 0.460, -0.211, 0.081, 0.244, 0.202, -0.088, 0.096, -0.036, -0.014, -0.129, 0.021, 0.079, 0.082, -0.175, 0.187, -0.008, 0.011, -0.035, 0.091, -0.002, 0.015, 0.020, 0.090, -0.221]};
+const PP = [0.039, -0.458, 0.655, 0.043, -0.022, -0.102, -0.042, -0.050, 0.039, 0.023, -0.029, 0.144];
+
+const dummies = t => [t.mentality === 'Defensive', t.mentality === 'Attacking', t.style === 'Direct', t.style === 'Counter', t.press === 'Low', t.press === 'High', t.width === 'Narrow', t.width === 'Wide'].map(Number);
+function features(A, ta, B, tb) {
+  const o = dummies(ta), q = dummies(tb);
+  return [1, Math.log(A.att / Math.max(1, B.def)), Math.log(A.mid / Math.max(1, B.mid)), Math.log(A.atkPace / Math.max(35, B.defPace)), Math.log(A.passing / Math.max(1, B.passing)),
+    ...o, ...q, o[3] * q[1], o[3] * q[0], o[2] * q[5], o[7] * q[6], o[6] * q[7], (ta.style === 'Possession' ? 1 : 0) * q[5], o[5] * Math.log(Math.max(1, B.passing) / 62)];
+}
+const dot = (w, x) => { let v = 0; for (let i = 0; i < w.length; i++) v += w[i] * x[i]; return v; };
+/** Share of possession side A can expect against B. */
+function possShare(A, ta, B, tb) {
+  const o = dummies(ta), q = dummies(tb);
+  const x = [1, Math.log(A.mid / Math.max(1, B.mid)), Math.log(A.passing / Math.max(1, B.passing)), ...o.map((v, i) => v - q[i]), (ta.style === 'Possession' ? 1 : 0) - (tb.style === 'Possession' ? 1 : 0)];
+  return Math.min(0.72, Math.max(0.28, 1 / (1 + Math.exp(-dot(PP, x)))));
+}
 
 /**
- * Per-segment attacking profile for side A against side B (rates are per 5 minutes).
- * Each entry: { lambda, conv, xg } = attack frequency, chance of becoming a shot, mean xG per shot.
+ * Per-segment attacking profile for side A against side B (rates are per 5 minutes), kept in the
+ * { lambda, conv, xg } shape the rest of the game reads: lambda × conv × xg is the expected xG per segment.
  */
 export function matchup(A, ta, B, tb) {
-  // --- Midfield control / possession ---
-  const styleMid = { Possession: 1.08, Direct: 0.95, Counter: 0.93 };
-  const widthMid = [1.04, 1, 0.965];
-  const mentMid = [0.97, 1, 1.02];
-  const pressOn = (_presser, tPress, victim) => { // pressing reduces victim's control unless they pass well
-    const shift = [-0.045, 0.035, 0.08][P[tPress.press]];
-    const resist = (victim.passing - 62) / 100;
-    return 1 - Math.max(-0.02, shift - resist * 0.6);
-  };
-  const midA = A.mid * styleMid[ta.style] * widthMid[W[ta.width]] * mentMid[M[ta.mentality]] * pressOn(B, tb, A);
-  const midB = B.mid * styleMid[tb.style] * widthMid[W[tb.width]] * mentMid[M[tb.mentality]] * pressOn(A, ta, B);
-  const k = 3.2;
-  const poss = Math.min(0.72, Math.max(0.28, midA ** k / (midA ** k + midB ** k)));
-
-  // --- Defensive solidity of B ---
-  const defB = B.def * [1.05, 1, 0.94][M[tb.mentality]] * [1.01, 1, 0.98][P[tb.press]];
-  const ratio = A.att / defB;
-  const ment = [0.72, 1, 1.16][M[ta.mentality]];
-  const bOpen = [0.7, 1, 1.2][M[tb.mentality]] * [0.9, 1, 1.2][P[tb.press]]; // space B leaves behind
-  const xgOpp = [0.93, 1, 1.06][M[tb.mentality]];
-
-  // Width interaction: wide stretches narrow; narrow overloads the centre against wide.
-  let widthBonus = 1;
-  if (ta.width === 'Wide') widthBonus *= (tb.width === 'Narrow' ? 1.09 : 1.02) * (0.9 + 0.2 * Math.min(1, A.wide / 70)) * (A.wideCount >= 3 ? 1 : 0.94);
-  if (ta.width === 'Narrow') widthBonus *= tb.width === 'Wide' ? 1.04 : 0.98;
-
-  const styleBuild = { Possession: 1.1, Direct: 0.62, Counter: 0.55 }[ta.style];
-  const counterStyle = { Possession: 0.55, Direct: 1.0, Counter: 1.75 }[ta.style];
-  const paceEdge = Math.pow(A.atkPace / Math.max(35, B.defPace), 1.3);
-  const passAcc = Math.pow(A.passing / 65, 0.6);
-  const pressMine = [0.35, 1, 1.75][P[ta.press]];
-  const victimStyle = { Possession: 1.45, Direct: 0.55, Counter: 0.85 }[tb.style];
-  const victimPass = Math.max(0.4, 1 - (B.passing - 60) / 70);
-
-  const conv = (base, r, pow = 1.6) => Math.min(0.85, base * Math.pow(r, pow));
-  return {
-    poss,
-    buildup: { lambda: 1.45 * poss * ment * styleBuild, conv: conv(0.43, ratio) * widthBonus * passAcc, xg: 0.1 * Math.pow(ratio, 1.1) * xgOpp },
-    direct: { lambda: (ta.style === 'Direct' ? 0.48 : 0.1) * ment, conv: conv(0.36, ratio) * Math.pow(paceEdge, 0.5) * (tb.press === 'Low' ? 0.88 : 1), xg: 0.083 * Math.pow(ratio, 0.9) * xgOpp * (tb.press === 'High' ? 1.18 : tb.press === 'Low' ? 0.9 : 1) },
-    counter: { lambda: 0.17 * counterStyle * bOpen * (1 - poss) * 2 * paceEdge, conv: conv(0.5, ratio, 1.2), xg: 0.165 * Math.pow(ratio, 0.9) * (tb.press === 'High' ? 1.12 : 1) },
-    press: { lambda: 0.11 * pressMine * victimStyle * victimPass, conv: conv(0.48, ratio, 1.2), xg: 0.138 * Math.pow(ratio, 0.9) },
-    setpiece: { lambda: 0.13 * (0.55 + poss * 0.9) * ment, conv: 0.42, xg: 0.077 * Math.pow(ratio, 0.6) },
-  };
+  const f = features(A, ta, B, tb), out = { poss: possShare(A, ta, B, tb) };
+  for (const t of ATTACK_TYPES) out[t] = { lambda: Math.exp(dot(PX[t], f)) / 18 / 0.1, conv: 1, xg: 0.1 };
+  return out;
 }
 export const ATTACK_TYPES = ['buildup', 'direct', 'counter', 'press', 'setpiece'];
 
-/** Expected xG per 90 for A vs B using the same model (used for previews and Manager Review). */
+/** Expected xG per 90 for A vs B (previews, the assistant, AI managers and Manager Review). */
 export function projectXg(A, ta, B, tb) {
-  const m = matchup(A, ta, B, tb);
-  let x = 0;
-  for (const t of ATTACK_TYPES) x += m[t].lambda * m[t].conv * Math.min(0.6, m[t].xg);
-  return { xg: x * 18, poss: m.poss, byType: Object.fromEntries(ATTACK_TYPES.map(t => [t, m[t].lambda * m[t].conv * Math.min(0.6, m[t].xg) * 18])) };
+  const f = features(A, ta, B, tb), byType = {};
+  let x = 0; for (const t of ATTACK_TYPES) { byType[t] = Math.exp(dot(PX[t], f)); x += byType[t]; }
+  return { xg: x, poss: possShare(A, ta, B, tb), byType };
 }
 
 /** Fatigue drained per 5-minute segment for a player. */
 export function fatigueDrain(p, role, t) {
   const work = { GK: 0.15, CB: 0.8, FB: 1.12, WB: 1.22, WM: 1.15, DM: 1.05, CM: 1.12, AM: 1.0, WG: 1.1, ST: 0.95 }[role];
-  const press = [0.85, 1, 1.32][P[t.press]];
+  const press = [0.85, 1, 1.7][P[t.press]]; // a high press runs players into the ground
   const ment = [0.95, 1, 1.07][M[t.mentality]];
   const sta = p.pos === 'GK' ? 70 : p.attr.sta;
   return 0.92 * work * press * ment * (1.45 - sta / 100);

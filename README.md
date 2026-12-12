@@ -72,16 +72,18 @@ test/save.mjs        real v1–v4 saves (test/fixtures) upgrade, play on, round-
 ```
 
 ### How the engine works
-Each 5-minute segment does the following:
+Matches are simulated ball by ball (`src/core/sim.js`); `engine.js` runs it in 5-minute phases and keeps the API, statistics, fatigue, AI managers, substitutions and ratings.
 
-1. It computes attack, midfield, defence and goalkeeping ratings from the 11 on the pitch. Each player's role rating is scaled by positional familiarity and by fitness, morale and form. The number of players in each line also counts, so formation matters.
-2. `tactics.matchup()` turns both sides' ratings and instructions into rates for five attack types: build-up, counter, high turnover, long ball and set piece. Each type has a frequency, a shot-conversion rate and a mean xG. Possession comes from midfield control, which pressing and passing quality shift.
-3. Attacks, shots, xG, goals, saves, cards and injuries are drawn from those rates. The shooter and assister are weighted by role and attributes, and finishing depends on the shooter's attacking attribute against the goalkeeper.
-4. Fatigue accrues by role, pressing, mentality and stamina. AI managers then react: chasing or protecting a lead, and substituting tired players only when the replacement is better right now.
+1. **Positions.** Every player has a pitch position. Each side moves into a shape set by its formation, mentality (line height), width, pressing and the player's run, shifting with the ball. Out of possession the nearest players press the ball (one or two depending on pressing and where the ball is) and defenders mark the dangerous attackers goal-side (a No.10 is only picked up about 25 m out, so he can find pockets between the lines). Both sides decide where to go from the same picture, then move at a speed from pace, condition and the situation (sides that have just lost the ball recover at different rates by mentality).
+2. **Decisions.** The player on the ball weighs every option: a pass to each team-mate (to feet or into space for a runner), a carry or dribble, a cross, a clearance or a shot. Each has a success chance (passing range and quality, opponents in the lane, the receiver's marker, pressure on the passer, offside) and a value (how dangerous the ball will be, minus what a loss would cost there). He picks with a soft-max that is sharper for better and calmer players; style shifts the values (Possession avoids loose balls, Direct and Counter go forward early).
+3. **Outcomes.** Tackles, interceptions, fouls, cards, penalties, headers, saves, blocks, corners, throw-ins and goal kicks follow from attributes and positions. Shot xG comes from distance and angle, defenders in the way and how close the nearest one is; finishing against the keeper turns it into goals.
+4. **Level.** Attributes are read relative to the two teams on the pitch, so a League Two match has the same tempo as a Premier Division one and only the gap between the sides matters. On the day, half of an attribute gap shows; fitness, morale and form are scaled the same way, so a tired XI is worse but not hopeless.
+5. **Ratings** come only from each player's actions (no random term). Measured over 400 matches: mean 6.6, standard deviation 0.8, range about 4 to 10.
+6. **Projections** (`tactics.projectXg`, used by previews, the assistant, AI managers and Manager Review) are a model fitted to 9,000 simulated matches with random tactics: Poisson regression per attack type on rating ratios, pace, passing, both sides' tactics and their main interactions. It must be refitted whenever the engine changes.
 
-Every statistic is summed from the event log, and the test suite checks this in all 100,000 matches. Your changes take effect from the next segment.
+Calibration (5,000 matches): about 2.8 goals a match (0–0 about 8%), 14.5 shots a team with 37% on target, 480 passes at 75%, 4.5 corners, 6.5 fouls, 1.7 yellow cards; home win/draw/away about 45/25/30. Possession runs from about 40% to 60% and rises with passing quality and Possession style. No tactical setting is better than about +0.2 points a game against a balanced side.
 
-The 45/25/10/10/5/5 weighting in the brief is not implemented as a literal sum. Player quality, fitness, morale and form multiply together into each player's effective rating. Tactics act through the matchup rates, and home advantage is a flat multiplier. Treating them as separate additive terms would double-count, since form and morale correlate with quality.
+The live view records every touch (positions of all 22 players and the ball) and replays it: about 4½ minutes a match at 1×. Changes take effect from the next phase, which the engine simulates only when it starts.
 
 ## Conflicts and risks found in the brief
 
@@ -92,28 +94,35 @@ The 45/25/10/10/5/5 weighting in the brief is not implemented as a literal sum. 
 5. **Phase order.** The five-tab navigation needs Transfers and League in Phase 1, so basic versions of some Phase 2 systems are included.
 6. **"No dominant tactic" vs. "tactics matter".** These requirements pull against each other. The suite checks that the best combination wins at most about 0.3 points per game more than the average, and that it still has at least one unfavourable matchup.
 
-## Test results (100,000 matches)
+## Test results (ball-by-ball engine)
 
-See `test/results.txt` for the full output. `node test/formations.mjs` runs a quicker formation-only check. Summary:
+See `test/results.txt` for the full output of `node test/calibrate.mjs 5000` (5,000 calibration matches plus about 60,000 tactical, formation and fatigue matches and 10 simulated seasons). `node test/formations.mjs` runs a quicker formation-only check. Summary:
 
 | Metric | Target | Result |
 |---|---|---|
-| Goals per match | 2.5–3.0 | 2.80 |
-| Home / draw / away | 42–48 / 22–28 / 26–34% | 43.6 / 24.1 / 32.2% |
-| 0–0 draws | 5–9% | 8.0% |
-| Shots per team | 10–15 | 10.8 |
-| Red cards per match | about 0.1 | 0.096 |
+| Goals per match | 2.5–3.0 | 2.83 |
+| Home / draw / away | 42–48 / 22–28 / 26–34% | 44.7 / 26.4 / 28.9% |
+| 0–0 draws | 5–9% | 7.6% |
+| Shots per team | 10–15 | 14.4 (36.9% on target) |
+| Red cards per match | about 0.1 | 0.071 |
 | Event log consistency | 0 errors | 0 |
+| Best tactic over the average | under 0.3 ppg | +0.28 (and it has unfavourable matchups) |
+| Formation spread | small | 1.29–1.45 ppg |
+| Fresh XI vs XI at 74 fitness | fresh clearly better | 1.49 vs 0.81 ppg |
 
 Every check in the suite passes. Known weaknesses:
 
-- **Direct style is still the most common style among the top tactical combinations.** The best combination averages about +0.16 points per game over the mean and is weaker against attacking sides.
-- **Formation spread is 0.09–0.17 points per game, depending on the opposition mix.** 4-2-3-1 and 4-3-3 lead and 4-5-1 trails. The defensive shapes (5-3-2, 4-5-1) do better with defensive or counter-attacking instructions, which is intended.
+- **Attacking, high-pressing sides lead the tactical table.** The best combinations average about +0.2–0.28 points per game over the mean, and each loses that edge against some opposition set-ups (Direct and Defensive ones). A high press now tires players markedly faster.
+- **3-5-2 is the strongest formation by a small margin** (1.45 ppg against 1.29–1.37 for the rest), helped by two strikers and two midfielders in the half-spaces.
+- **Strikers take about two thirds of all shots,** a little above real football.
+- **Tactical advice from the assistant has a small effect.** Over 190 advised matches it was worth +0.21 ± 0.11 points a match. One change moves a match by a few hundredths of xG, so its value shows only in aggregate.
 - **Average squad quality drifts down slowly.** It falls by about 1 point per division over 10 seasons, down from about 3 before milestone 2.1. The hierarchy between divisions holds.
 - **Wealth concentrates in the Premier Division.** About 10 of 80 clubs carry some debt at any time.
 
 ## Changelog
 
+- **Ball-by-ball match engine and a real 2D view.** Every match (yours and the AI's) is now played touch by touch: players hold positions in the shape your tactics set, press, mark, pass, carry, dribble, cross, tackle and shoot, each decision weighed from attributes, position and pressure. The live pitch replays exactly what the engine did: the ball travels between named players, attacks slow down, quiet midfield spells speed up, and every shot shows its path and outcome (goal, saved, wide, over, off the post, blocked). A match lasts about 4½ minutes at 1×. Match ratings now come only from actions (passes, dribbles, tackles, interceptions, headers, shots, mistakes) and spread realistically from about 4 to 10. Live stats add passes, pass accuracy and tackles; the player panel shows passes, dribbles, tackles, interceptions, blocks and aerials. Attack channels follow the flank the move actually used. Fitness counts the same as ability on the pitch, a high press costs more stamina, and a No.10 finds pockets between the lines, which keeps formations and tactics balanced. The projection model used by previews, the assistant and AI managers was refitted to the new engine. Existing saves continue, but matches play differently.
+- **Fix: the goalkeeper no longer overlaps the defenders** on the substitutions pitch.
 - **Opposition scouting report.** Tap the opponent on the Next Match card ("Scout them ›") or "Full scouting report" in Tactics: league position, form and last five results, home/away record, earlier meetings, how they set up and where their chances come from, key players (best, top scorer, assists, in form), strengths and weaknesses against your side, and the line-up they would pick against your current tactics.
 - **Custom formation.** Tap + Custom in Tactics and drag players within their area (Defence, Midfield, Attack); they cannot leave it. The role follows where a player stands (e.g. a central midfielder pushed forward becomes an AM) and the shape is named automatically (e.g. Custom 4-2-1-3). Saved with the career.
 - **Player runs.** Tap a player to set his run: full-backs overlap or stay back; DM/CM run beyond or hold; AM runs beyond or drops deep; wingers cut inside, stay wide or run in behind; strikers run in behind or drop deep. Runs change the engine (measured over 500 matches: full-back overlap +6% xG for, +5% against; CM running beyond lifts his share of shots from 8% to 14%; striker dropping deep −4% xG, +50% assists). Arrows show runs on the pitch. Matches without runs play exactly as before.

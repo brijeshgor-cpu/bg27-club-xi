@@ -11,13 +11,17 @@ import { indexEvents, momentumAt } from './momentum.js';
 import { phases, impacts, changeWords } from './analysis.js';
 
 const SHOT = new Set(['goal', 'save', 'miss', 'block']);
-const blank = (p, side, min) => ({ id: p.id, name: p.name, pos: p.pos, role: p.role, side, in: min, out: null, onPitch: true, goals: 0, assists: 0, shots: 0, onT: 0, xg: 0, keyPasses: 0, tackles: 0, saves: 0, conceded: 0, yellow: 0, red: false, injured: false });
+const ACTS = ['passes', 'passOk', 'prog', 'drib', 'dribOk', 'tackles', 'ints', 'clear', 'aer', 'crosses', 'fouls']; // blocks come from shot events
+const blank = (p, side, min) => ({ id: p.id, name: p.name, pos: p.pos, role: p.role, side, in: min, out: null, onPitch: true, goals: 0, assists: 0, shots: 0, onT: 0, xg: 0, keyPasses: 0, saves: 0, conceded: 0, yellow: 0, red: false, injured: false,
+  passes: 0, passOk: 0, prog: 0, drib: 0, dribOk: 0, tackles: 0, ints: 0, clear: 0, blocks: 0, aer: 0, crosses: 0, fouls: 0 });
 
 /**
  * Each player's match up to `minute`, from seen events only.
  * starters: per side, [{ id, name, pos, role }] as they kicked off. names: bench lookups for substitutes.
+ * acts (optional): per side, Map of player id → on-ball actions seen so far (passes, tackles, ...), from the
+ * live view's frames; without it only events count.
  */
-export function livePlayers(starters, events, minute, bench = [[], []]) {
+export function livePlayers(starters, events, minute, bench = [[], []], acts = null) {
   const out = [new Map(), new Map()], xg = [0, 0];
   starters.forEach((list, s) => list.forEach(p => out[s].set(p.id, blank(p, s, 0))));
   const benchInfo = bench.map(b => new Map(b.map(p => [p.id, p])));
@@ -32,7 +36,7 @@ export function livePlayers(starters, events, minute, bench = [[], []]) {
       const opp = out[1 - S];
       if (e.type === 'goal') for (const q of opp.values()) if (q.onPitch) q.conceded++;
       if (e.type === 'save' && e.gkId && opp.get(e.gkId)) opp.get(e.gkId).saves++;
-      if (e.type === 'block' && e.pid2 && opp.get(e.pid2)) opp.get(e.pid2).tackles++;
+      if (e.type === 'block' && e.pid2 && opp.get(e.pid2)) opp.get(e.pid2).blocks++;
     } else if (e.type === 'yellow') { const p = mine.get(e.pid); if (p) p.yellow++; }
     else if (e.type === 'red') { const p = mine.get(e.pid); if (p) { p.red = true; if (e.second) p.yellow++; p.out = e.min; p.onPitch = false; } }
     else if (e.type === 'injury') { const p = mine.get(e.pid); if (p) { p.injured = true; p.out = e.min; p.onPitch = false; } }
@@ -44,6 +48,7 @@ export function livePlayers(starters, events, minute, bench = [[], []]) {
   }
   const score = [0, 1].map(s => evs.filter(e => e.type === 'goal' && e.side === s && e.min <= minute).length);
   for (const s of [0, 1]) for (const p of out[s].values()) {
+    const a = acts?.[s]?.get(p.id); if (a) for (const k of ACTS) p[k] = a[k] || 0;
     p.mins = Math.max(0, (p.out ?? minute) - p.in);
     p.rating = shapeRating(baseRating(p, p.mins, Math.sign(score[s] - score[1 - s]), xg[1 - s]), p.mins);
   }
@@ -86,7 +91,7 @@ export function tacticalAdvice(st, u, minute, score, knockout = false) {
     const t = { ...cur, [k]: v }, pr = project(st, u, t, op.tactics, rem), ep = expectedPoints(sc, pr.xf, pr.xa, knockout);
     if (!best || ep > best.ep) best = { k, v, t, ep, pr };
   }
-  if (!best || best.ep - ep0 < 0.08) return null;
+  if (!best || best.ep - ep0 < 0.1) return null;
   return { ...best, ep0, base, gain: best.ep - ep0, rem };
 }
 

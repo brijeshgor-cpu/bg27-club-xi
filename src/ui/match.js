@@ -6,8 +6,7 @@ import { createMatch, step, finish, userSub, userTactics, commentary, SEGMENTS }
 import { FORMATIONS, FORMATION_NAMES, roleRating, familiarity, CUSTOM, formationLabel } from '../core/player.js';
 import { OPTIONS } from '../core/tactics.js';
 import { managerReview } from '../core/review.js';
-import { indexEvents, momentumBars, momentumSummary, markers, laneShares, momentumAt } from '../core/momentum.js';
-import { RNG } from '../core/rng.js';
+import { indexEvents, momentumBars, momentumSummary, markers, laneShares } from '../core/momentum.js';
 import { livePlayers, insights, pauseReason, pauseWorthy } from '../core/assistant.js';
 import { setPref } from '../core/save.js';
 import { shotMapBlock, zonesHtml, phasesHtml, networkBlock } from './analysis.js';
@@ -16,7 +15,7 @@ import { badge } from './badge.js';
 import { esc, ratingCls } from './util.js';
 import { render, autosave, toast } from './app.js';
 
-const BASE_MS = 2500; // one five-minute segment at 1×
+const SEG_WALL = 15000; // ms of viewing for a five-minute phase at 1× (about 4½ minutes a match)
 export const SPEEDS = [[1, 'Interactive'], [2, 'Quick'], [4, 'Fast']];
 const SHOT = new Set(['goal', 'save', 'miss', 'block']);
 
@@ -34,13 +33,14 @@ export function startMatch(S, mode) {
   S.busy = true;
   const tbl = C.divTable(c, C.userClub(c).division);
   const before = { snap: snapshot(c), pos: tbl[0].p ? tbl.findIndex(r => r.id === c.userClubId) + 1 : null };
-  const st = createMatch(cfg);
+  const st = createMatch({ ...cfg, record: true });
   const names = [cfg.home.club.name, cfg.away.club.name];
   const m = {
-    cfg, st, mode, u: cfg.userSide, names, before, seg: 0, t: 0, segEv: [], revealed: [], feed: [], score: [0, 0],
+    cfg, st, mode, u: cfg.userSide, names, before, seg: 0, segEv: [], revealed: [], feed: [], score: [0, 0],
     paused: false, speed: mode === 'quick' ? 4 : 1, tab: 'live', done: false, applied: false,
-    pos: [{}, {}], ball: { x: 0.5, y: 0.5 }, tweens: [], labels: [], hl: null, possSide: 0, flash: 0, lastDom: 0,
-    rnd: new RNG(`${cfg.seed}|anim`), desc: 'The teams are out. Kick-off is moments away.', descAt: 0, markSel: null, dirty: true,
+    steps: [], si: 0, se: 0, prev: null, ct: 0, segT0: 0, possT: [0, 0], acts: [new Map(), new Map()], actsV: 0,
+    labels: [], tag: null, trail: null, flash: 0, lastDom: 0, gks: new Set([...cfg.home.players, ...cfg.away.players].filter(p => p.pos === 'GK').map(p => p.id)),
+    desc: 'The teams are out. Kick-off is moments away.', descAt: 0, markSel: null, dirty: true,
     starters: st.sides.map(sd => sd.onPitch.map(x => ({ id: x.p.id, name: x.p.name, pos: x.p.pos, role: x.role }))),
     benchInfo: st.sides.map(sd => sd.bench.map(p => ({ id: p.id, name: p.name, pos: p.pos }))),
     pinfo: new Map([...cfg.home.players, ...cfg.away.players].map(p => [p.id, p])),
@@ -71,10 +71,10 @@ async function conclude(S) {
 }
 
 // ---------- derived match state (from revealed events only) ----------
-const curMin = m => (m.done ? 90 : Math.min(90, Math.floor(m.seg ? (m.seg - 1) * 5 + Math.min(1, m.t / segMs(m)) * 5 : 0)));
-const segMs = m => BASE_MS / m.speed;
+/** The minute on the clock, from the match time of what is on screen. */
+const curMin = m => (m.done ? 90 : !m.seg ? 0 : Math.min(m.ct < 2700 ? 45 : 90, Math.floor(m.ct / 60) + 1));
 function liveStats(m) {
-  const s = [0, 1].map(() => ({ shots: 0, onT: 0, xg: 0, big: 0, corners: 0, yellows: 0, reds: 0, attacks: 0 }));
+  const s = [0, 1].map(() => ({ shots: 0, onT: 0, xg: 0, big: 0, corners: 0, yellows: 0, reds: 0, attacks: 0, passes: 0, passOk: 0, tackles: 0 }));
   for (const e of m.revealed) {
     if (e.side == null) continue;
     const x = s[e.side];
@@ -84,6 +84,7 @@ function liveStats(m) {
     else if (e.type === 'yellow') x.yellows++;
     else if (e.type === 'red') x.reds++;
   }
+  for (const sd of [0, 1]) for (const a of m.acts[sd].values()) { s[sd].passes += a.passes || 0; s[sd].passOk += a.passOk || 0; s[sd].tackles += a.tackles || 0; }
   return s;
 }
 /** Fitness as the viewer sees it: eased from the start to the end of the phase being shown. */
@@ -92,24 +93,19 @@ function liveFit(m, id) {
   if (m.done || !m.fit1) return known;
   const a = m.fit0.get(id), b = m.fit1.get(id);
   if (a == null || b == null) return known;
-  return a + (b - a) * Math.min(1, m.t / segMs(m));
+  return a + (b - a) * Math.max(0, Math.min(1, (m.ct - m.segT0) / 300));
 }
-/** Players' matches so far (from seen events), cached per update. */
+/** Players' matches so far (from seen events and on-ball actions), cached per update. */
 function lp(m) {
-  const now = curMin(m), key = `${m.revealed.length}:${now}`;
-  if (m._lpKey !== key) { m._lp = livePlayers(m.starters, m.revealed, now, m.benchInfo); m._lpKey = key; }
+  const now = curMin(m), key = `${m.revealed.length}:${now}:${m.actsV}`;
+  if (m._lpKey !== key) { m._lp = livePlayers(m.starters, m.revealed, now, m.benchInfo, m.acts); m._lpKey = key; }
   return m._lp;
 }
 const avgFit = (m, i) => { const on = lp(m)[i].filter(p => p.onPitch); return on.reduce((t, p) => t + liveFit(m, p.id), 0) / Math.max(1, on.length); };
 /** Snapshot fitness either side of an engine step. */
 function snapFit(st) { const f = new Map(); for (const sd of st.sides) for (const x of sd.onPitch) f.set(x.p.id, x.fit); return f; }
-function possNow(m) {
-  const log = m.st.log; if (!log.length) return 50;
-  const done = m.seg - 1, cur = log[m.seg - 1];
-  let sum = 0; for (let i = 0; i < done; i++) sum += log[i].poss;
-  const w = Math.min(1, m.t / segMs(m));
-  return ((sum + (cur ? cur.poss * w : 0)) / Math.max(0.001, done + (cur ? w : 0))) * 100 || 50;
-}
+/** Possession: share of live ball time shown so far. */
+function possNow(m) { const t = m.possT[0] + m.possT[1]; return t > 0 ? (m.possT[0] / t) * 100 : 50; }
 /** The log as far as the viewer has seen: segments already played plus the one in progress. */
 const seenLog = m => m.st.log.slice(0, Math.max(0, m.seg));
 
@@ -161,7 +157,7 @@ function statRows(m, full) {
   const s = liveStats(m), u = m.u, o = 1 - u, possU = u === 0 ? possNow(m) : 100 - possNow(m);
   const sl = (l, a, b, fmt = v => v) => { const t = a + b || 1; return `<div class="sline"><div class="mrow"><b class="num">${fmt(a)}</b><span>${l}</span><b class="num">${fmt(b)}</b></div><div class="dual2"><i style="flex:${a / t + 0.0001}"></i><i style="flex:${b / t + 0.0001}"></i></div></div>`; };
   const rows = [sl('Possession', possU, 100 - possU, v => `${Math.round(v)}%`), sl('Expected goals', s[u].xg, s[o].xg, v => v.toFixed(2)), sl('Shots', s[u].shots, s[o].shots), sl('Shots on target', s[u].onT, s[o].onT), sl('Big chances', s[u].big, s[o].big), sl('Team fitness', avgFit(m, u), avgFit(m, o), v => `${Math.round(v)}%`)];
-  if (full) rows.push(sl('Corners', s[u].corners, s[o].corners), sl('Attacks', s[u].attacks, s[o].attacks), sl('Fouls', m.st.sides[u].fouls, m.st.sides[o].fouls), sl('Yellow cards', s[u].yellows, s[o].yellows), sl('Red cards', s[u].reds, s[o].reds), sl('Substitutions', m.st.sides[u].subsUsed, m.st.sides[o].subsUsed));
+  if (full) rows.push(sl('Passes', s[u].passes, s[o].passes), sl('Pass accuracy', s[u].passes ? (100 * s[u].passOk) / s[u].passes : 0, s[o].passes ? (100 * s[o].passOk) / s[o].passes : 0, v => `${Math.round(v)}%`), sl('Tackles won', s[u].tackles, s[o].tackles), sl('Corners', s[u].corners, s[o].corners), sl('Attacks', s[u].attacks, s[o].attacks), sl('Fouls', m.st.sides[u].fouls, m.st.sides[o].fouls), sl('Yellow cards', s[u].yellows, s[o].yellows), sl('Red cards', s[u].reds, s[o].reds), sl('Substitutions', m.st.sides[u].subsUsed, m.st.sides[o].subsUsed));
   return `<div class="mkey"><span class="me">${esc(m.names[u])}</span><span>${esc(m.names[o])}</span></div>${rows.join('')}`;
 }
 
@@ -306,27 +302,10 @@ function loop(S, now) {
   const m = S.match; if (!m || m.applied) return;
   const dt = Math.min(100, now - m.last); m.last = now;
   if (m.hold && now >= m.hold.at) { m.paused = true; m.pauseWhy = m.hold.why; m.hold = null; m.dirty = true; render(); }
-  if (!m.paused && !m.done && !m.hold) {
-    m.t += dt;
-    if (m.seg === 0 || m.t >= segMs(m)) {
-      if (m.seg > 0) flush(m, m.seg * 5 + 1);
-      if (!m.hold && m.st.done) { m.done = true; m.doneAt = now; m.dirty = true; updateDom(m); render(); }
-      else if (!m.hold) {
-        // Between phases everything simulated so far has been shown, so the assistant can read the engine state.
-        if (m.insAt !== m.seg) think(m);
-        if (!m.hold) {
-          m.fit0 = snapFit(m.st);
-          m.segEv = step(m.st); m.seg = m.st.seg; m.t = 0; m.possSide = m.st.log[m.seg - 1].poss >= 0.5 ? 0 : 1; m.dirty = true;
-          m.fit1 = snapFit(m.st);
-          for (const [id, f] of m.fit0) if (!m.fit1.has(id)) { const sd = m.st.sides.find(x => x.ps.has(id)), ps = sd?.ps.get(id); m.fit1.set(id, ps && ps.endFit !== ps.startFit ? ps.endFit : f); }
-          m.fitKnown = new Map([...(m.fitKnown || []), ...m.fit1]);
-        }
-      }
-    }
-    if (!m.done && !m.hold && m.seg > 0 && m.t < segMs(m)) flush(m, (m.seg - 1) * 5 + (m.t / segMs(m)) * 5);
-  }
+  if (!m.paused && !m.done && !m.hold) play(S, m, dt * m.speed);
+  if (!m.applied && !m.aiDone) m.aiDone = !C.precomputeAi(S.career, 3); // the rest of the round, a phase per frame
   if (m.done && now - m.doneAt > 1800) { conclude(S); return; }
-  animate(m, dt, now);
+  if (m.flash > 0) m.flash = Math.max(0, m.flash - dt / 1400);
   draw(m, now);
   if (now - m.lastDom > 250 || m.dirty) { updateDom(m); m.lastDom = now; }
   m.raf = requestAnimationFrame(t => loop(S, t));
@@ -343,139 +322,164 @@ function think(m) {
   }
 }
 
-/** Reveal events up to the given match minute. Each event is revealed once. */
-function flush(m, upTo) {
-  while (m.segEv.length && m.segEv[0].min <= upTo) {
-    const e = m.segEv.shift();
+// ---------- playback ----------
+// The engine plays each five-minute phase touch by touch and records where every player and the ball were.
+// The pitch replays those frames: quickly through midfield, slower as an attack builds, slowest for chances.
+// Runs of harmless passes deep in a half are merged into one movement so the view stays readable.
+const MIN_STEP = 420; // ms (before scaling) a merged step of low-danger play lasts at least
+const KEY = new Set(['shot', 'cross', 'through', 'dribble', 'tackle', 'foul', 'offside', 'header', 'claim', 'intercept', 'kickoff', 'restart']);
+const ddOf = f => (f.poss === 0 ? f.x : 1 - f.x); // how far up the pitch the side in possession has the ball
+function rawWall(a, b) {
+  if (b.cut) return b.kind === 'ht' ? 2400 : b.k === 'kickoff' ? 1700 : b.kind === 'corner' || b.kind === 'pen' || b.kind === 'fk' ? 1300 : 750;
+  const dtm = Math.max(0.3, b.t - a.t), d = Math.max(ddOf(a), b.poss === a.poss ? ddOf(b) : 0);
+  const f = b.k === 'shot' ? 2.2 : d > 0.78 ? 5.5 : d > 0.62 ? 8 : d > 0.4 ? 14 : 18;
+  return Math.min(3500, (dtm * 1000) / f) + (b.k === 'shot' ? 900 : 0);
+}
+/** Group a phase's frames into playback steps and time them so the phase lasts about SEG_WALL at 1×. */
+function buildSteps(prev, F) {
+  const out = []; let a = prev, cur = null;
+  for (const f of F) {
+    if (!a) { out.push({ a: f, b: f, fr: [f], w: 0 }); a = f; continue; }
+    const w = rawWall(a, f), key = KEY.has(f.k) || f.cut || ddOf(f) > 0.6 || ddOf(a) > 0.6 || f.poss !== a.poss;
+    if (key) {
+      if (cur) { out.push(cur); a = cur.b; cur = null; }
+      out.push({ a, b: f, fr: [f], w: rawWall(a, f) }); a = f; continue;
+    }
+    if (!cur) cur = { a, b: f, fr: [f], w };
+    else { cur.b = f; cur.fr.push(f); cur.w += w; }
+    if (cur.w >= MIN_STEP) { out.push(cur); a = cur.b; cur = null; }
+  }
+  if (cur) out.push(cur);
+  const tot = out.reduce((t, s) => t + s.w, 0), k = tot > 0 ? Math.pow(SEG_WALL / tot, 0.8) : 1;
+  for (const s of out) s.w *= k;
+  return out;
+}
+function play(S, m, ms) {
+  let guard = 0;
+  while (ms > 0 && !m.hold && !m.done && guard++ < 500) {
+    if (m.si >= m.steps.length) { if (!nextSeg(S, m)) return; continue; }
+    const s = m.steps[m.si], need = s.w - m.se;
+    if (ms < need) { m.se += ms; ms = 0; break; }
+    ms -= need; m.se = 0; m.si++;
+    for (const f of s.fr) arrive(m, f);
+  }
+}
+/** Start the next phase: the engine simulates it now, using the tactics and players as they stand. */
+function nextSeg(S, m) {
+  if (m.seg > 0) revealUpTo(m, Infinity);
+  if (m.hold) return false;
+  if (m.st.done) { m.done = true; m.doneAt = performance.now(); m.ct = 5400; m.dirty = true; updateDom(m); render(); return false; }
+  // Between phases everything simulated so far has been shown, so the assistant can read the engine state.
+  if (m.insAt !== m.seg) think(m);
+  if (m.hold) return false;
+  m.fit0 = snapFit(m.st);
+  m.segEv = step(m.st); m.seg = m.st.seg; m.segT0 = (m.seg - 1) * 300;
+  m.steps = buildSteps(m.prev, m.st.rec.splice(0)); m.si = 0; m.se = 0; m.dirty = true;
+  m.fit1 = snapFit(m.st);
+  for (const [id, f] of m.fit0) if (!m.fit1.has(id)) { const sd = m.st.sides.find(x => x.ps.has(id)), ps = sd?.ps.get(id); m.fit1.set(id, ps && ps.endFit !== ps.startFit ? ps.endFit : f); }
+  m.fitKnown = new Map([...(m.fitKnown || []), ...m.fit1]);
+  return true;
+}
+const sur = (m, id) => (m.pinfo.get(id)?.name || '').split(' ').slice(-1)[0];
+const RESTART = { throw: 'Throw-in', corner: 'Corner', gk: 'Goal kick', fk: 'Free kick', pen: 'Penalty' };
+/** A recorded moment is reached: count its actions, reveal what happened, describe it. */
+function arrive(m, f) {
+  if (m.prev && !f.cut && f.t > m.prev.t) m.possT[m.prev.poss] += f.t - m.prev.t;
+  if (f.s.length) { for (const [sd, id, k, n] of f.s) { const a = m.acts[sd].get(id) || {}; a[k] = (a[k] || 0) + n; m.acts[sd].set(id, a); } m.actsV++; }
+  const prev = m.prev; m.prev = f; m.ct = Math.max(m.ct, f.t);
+  revealUpTo(m, f.t, f.ev);
+  const T = m.names[f.poss], A = f.a && sur(m, f.a), B = f.b && sur(m, f.b), now = performance.now(), sp = m.speed;
+  if (f.k === 'shot') {
+    const e = m.revealed.findLast(x => x.id === f.ev);
+    if (e) {
+      const word = e.type === 'goal' ? 'GOAL' : e.type === 'save' ? 'SAVED' : e.type === 'block' ? 'BLOCKED' : e.how === 'post' ? 'OFF THE POST' : e.how === 'over' ? 'OVER' : 'WIDE';
+      m.trail = { x0: prev ? prev.x : f.x, y0: prev ? prev.y : f.y, x1: f.x, y1: f.y, side: e.side, type: e.type, word, until: now + 2600 / Math.sqrt(sp) };
+    }
+    return;
+  }
+  if (f.cut) {
+    if (f.kind === 'ht') { m.tag = { text: 'Second half', until: now + 1600 / sp }; return; }
+    if (f.k === 'kickoff') { m.tag = { text: 'Kick-off', until: now + 1200 / sp }; return; }
+    m.tag = { text: f.off ? 'Offside' : RESTART[f.kind] || 'Restart', until: now + 1400 / sp };
+    if (f.kind && f.kind !== 'throw' && f.kind !== 'gk') say(m, f.off ? `${f.off} is offside. Free kick to ${T}.` : `${RESTART[f.kind]} to ${T}.`);
+    return;
+  }
+  const into = prev && prev.poss === f.poss && ddOf(prev) <= 0.66 && ddOf(f) > 0.66;
+  const text = f.k === 'through' ? `${A} slides ${B} through!`
+    : f.k === 'cross' ? (f.bad ? `${A}'s cross is overhit.` : f.def ? `${B} heads ${A}'s cross clear.` : `${A} crosses for ${B}.`)
+    : f.k === 'dribble' ? `${A} takes on ${B}.`
+    : f.k === 'tackle' ? `${A} wins it from ${B}.`
+    : f.k === 'intercept' ? `${B} cuts out ${A}'s pass.`
+    : f.k === 'foul' ? `Foul by ${A} on ${B}.`
+    : f.k === 'offside' ? `${B} is caught offside.`
+    : f.k === 'claim' ? `${B} claims the cross.`
+    : f.k === 'header' ? `${B} wins the header.`
+    : f.k === 'clear' ? `${A} clears.`
+    : f.k === 'misplaced' ? `${A}'s pass goes astray.`
+    : into ? `${T} into the final third.`
+    : prev && prev.poss !== f.poss && !prev.cut ? `${T} have the ball.` : null;
+  if (text) say(m, text);
+}
+/** Reveal events up to match time t (seconds). A shot shows when the ball reaches the goal. */
+function revealUpTo(m, t, shotId) {
+  while (m.segEv.length) {
+    const e = m.segEv[0];
+    const due = SHOT.has(e.type) ? e.id === shotId || (e.t ?? 0) + 1.3 <= t : (e.t ?? 0) <= t;
+    if (!due) break;
+    m.segEv.shift();
     if (e.type === 'ft' || e.type === 'kickoff') continue;
     m.revealed.push(e); m.dirty = true;
     if (e.type === 'goal') { m.score = e.score.slice(); m.flash = 1; }
-    queueAnim(m, e);
+    announce(m, e);
     if (e.quiet) continue;
     const txt = commentary(e, m.names);
     if (txt) m.feed.unshift({ e, txt });
     const why = pauseReason(e, m.u, m.names, m.smart);
-    if (why) { m.hold = { why, at: performance.now() + 1300 / Math.sqrt(m.speed) }; break; }
+    if (why) { m.hold = { why, at: performance.now() + 1500 / Math.sqrt(m.speed) }; break; }
   }
-  if (m.revealed.length && performance.now() - m.descAt > 4500 / m.speed) idleDesc(m);
 }
-
-// ---------- pitch visual model ----------
-// Pitch coords: x 0..1 left→right (home attacks right), y 0..1 top→bottom.
-// An attacker's "left" is the top of the screen for the home side and the bottom for the away side.
-const laneY = (side, lane, r) => { const base = lane === 'left' ? 0.18 : lane === 'right' ? 0.82 : 0.5; const y = base + (r - 0.5) * 0.14; return side === 0 ? y : 1 - y; };
-const fwdX = (side, depth) => (side === 0 ? depth : 1 - depth);
-function slotPositions(side) {
-  const roles = FORMATIONS[side.tactics.formation], used = new Set(), out = [];
-  for (const pl of side.onPitch) {
-    let k = roles.findIndex((r, i) => !used.has(i) && r[0] === pl.role);
-    if (k < 0) k = roles.findIndex((r, i) => !used.has(i));
-    used.add(k); out.push({ pl, slot: roles[k] || ['CM', 0.5, 0.5] });
-  }
-  return out;
-}
-function target(m, sideIdx, slot) {
-  const [, x, y] = slot;
-  const inPoss = m.possSide === sideIdx;
-  const push = slot[0] === 'GK' ? 0 : inPoss ? 0.08 : -0.03;
-  const depth = 0.04 + y * 0.52 + push;
-  return sideIdx === 0 ? { x: depth, y: x } : { x: 1 - depth, y: 1 - x };
-}
-const posOf = (m, side, pid) => m.pos[side][pid];
-function nearest(m, side, pt, roles) {
-  let best = null, bd = 9;
-  for (const { pl } of slotPositions(m.st.sides[side])) {
-    if (roles && !roles.includes(pl.role)) continue;
-    const p = posOf(m, side, pl.p.id); if (!p) continue;
-    const d = (p.x - pt.x) ** 2 + (p.y - pt.y) ** 2; if (d < bd) { bd = d; best = pl; }
-  }
-  return best;
-}
-const teamWord = (m, side) => m.names[side];
-function label(m, side, pid, name, ms) { if (pid) m.labels = [...m.labels.filter(l => l.pid !== pid), { side, pid, name: name.split(' ').slice(-1)[0], until: performance.now() + ms }]; }
-function say(m, text) { m.desc = text; m.descAt = performance.now(); }
-
-/** Turn a revealed engine event into a short animation. Quiet attacks are skipped when the queue is busy. */
-function queueAnim(m, e) {
-  const r = m.rnd, sp = 1 / m.speed, side = e.side, T = teamWord(m, side);
-  if (e.type === 'attack') {
-    if (m.tweens.length > 2) return;
-    m.possSide = side;
-    const lanePt = { x: fwdX(side, e.depth), y: laneY(side, e.lane, r.next()) };
-    if (e.pid) { m.hl = { side, pid: e.pid, to: lanePt, until: performance.now() + 1400 * sp }; label(m, side, e.pid, e.name, 1400 * sp); }
-    const mid = { x: fwdX(side, 0.45), y: laneY(side, e.lane === 'centre' ? 'centre' : e.lane, 0.5) * 0.6 + 0.2 };
-    const clear = nearest(m, 1 - side, lanePt, ['CB', 'FB', 'WB', 'DM']);
-    m.tweens.push({ to: mid, dur: 380 * sp }, { follow: [side, e.pid], to: lanePt, dur: 520 * sp }, { follow: clear ? [1 - side, clear.p.id] : null, to: { x: fwdX(side, 0.6), y: 0.5 }, dur: 420 * sp });
-    say(m, e.atype === 'counter' ? `${T} launching a counter-attack.` : e.atype === 'press' ? `${T} win the ball high up the pitch.` : e.atype === 'direct' ? `${T} go long down the ${e.lane === 'centre' ? 'middle' : e.lane}.` : `${T} building an attack ${e.lane === 'centre' ? 'through the middle' : `down the ${e.lane}`}.`);
-    return;
-  }
+/** Describe a revealed engine event on the pitch. */
+function announce(m, e) {
+  const T = m.names[e.side], who = e.name ? e.name.split(' ').slice(-1)[0] : '', sp = m.speed;
   if (SHOT.has(e.type)) {
-    m.tweens = [];
-    m.possSide = side;
-    const spot = side === 0 ? { x: e.y, y: e.x } : { x: 1 - e.y, y: 1 - e.x };
-    const goalX = side === 0 ? 1 : 0, wing = { x: fwdX(side, 0.72), y: laneY(side, e.lane || 'centre', r.next()) };
-    const gy = e.type === 'goal' ? 0.5 + (r.next() - 0.5) * 0.08 : e.type === 'miss' ? 0.5 + (r.next() < 0.5 ? -1 : 1) * (0.07 + r.next() * 0.06) : 0.5 + (r.next() - 0.5) * 0.05;
-    const end = e.type === 'block' ? { x: spot.x + (goalX - spot.x) * 0.25, y: spot.y + (gy - spot.y) * 0.25 } : e.type === 'save' ? { x: goalX === 1 ? 0.965 : 0.035, y: gy } : { x: goalX === 1 ? 1.005 : -0.005, y: gy };
-    if (!e.pen && e.atype !== 'setpiece') m.tweens.push({ to: wing, dur: 380 * sp });
-    m.tweens.push({ to: spot, dur: 320 * sp }, { to: end, dur: 300 * sp, shot: true }, { to: end, dur: 500 * sp });
-    m.hl = { side, pid: e.pid, to: spot, until: performance.now() + 1700 * sp };
-    label(m, side, e.pid, e.name, 1900 * sp);
-    if (e.type === 'save' && e.gkId) label(m, 1 - side, e.gkId, e.gk || '', 1600 * sp);
-    if (e.type === 'block' && e.pid2) label(m, 1 - side, e.pid2, e.blocker || '', 1400 * sp);
-    const who = e.name.split(' ').slice(-1)[0];
-    say(m, e.type === 'goal' ? `Goal! ${e.name} scores for ${T}.` : e.pen ? `Penalty to ${T}: ${who} steps up.` : e.big ? (e.atype === 'counter' || e.atype === 'direct' ? `${who} through on goal…` : `Big chance for ${who}…`) : e.type === 'save' ? `${who} shoots; ${e.gk ? e.gk.split(' ').slice(-1)[0] : 'the keeper'} saves.` : e.type === 'block' ? `${who}'s shot is blocked.` : `${who} shoots wide.`);
-    return;
-  }
-  if (e.type === 'corner') {
-    m.possSide = side;
-    const flag = { x: side === 0 ? 0.995 : 0.005, y: laneY(side, e.lane, 0.5) < 0.5 ? 0.01 : 0.99 };
-    m.tweens.push({ to: flag, dur: 420 * sp }, { to: { x: fwdX(side, 0.9), y: 0.45 + r.next() * 0.1 }, dur: 520 * sp });
-    say(m, `Corner to ${T}.`);
+    const k = e.gk ? e.gk.split(' ').slice(-1)[0] : 'the keeper';
+    say(m, e.type === 'goal' ? `Goal! ${e.name} scores for ${T}${e.name2 ? `, set up by ${e.name2.split(' ').slice(-1)[0]}` : ''}.`
+      : e.pen && e.type === 'save' ? `${k} saves ${who}'s penalty!`
+      : e.type === 'save' ? `${who} ${e.header ? 'heads' : 'shoots'} on target. ${k} saves.`
+      : e.type === 'block' ? `${who}'s shot is blocked${e.blocker ? ` by ${e.blocker.split(' ').slice(-1)[0]}` : ''}.`
+      : e.how === 'post' ? `${who} hits the post!` : e.how === 'over' ? `${who} ${e.header ? 'heads' : 'fires'} over.` : `${who} ${e.header ? 'heads' : 'shoots'} wide.`);
     return;
   }
   if (['yellow', 'red', 'injury', 'sub'].includes(e.type)) {
-    label(m, side, e.pid, e.name, 2600 * sp);
+    label(m, e.pid, 2600 / sp);
     say(m, e.type === 'yellow' ? `Yellow card for ${e.name}.` : e.type === 'red' ? `${e.name} is sent off!` : e.type === 'injury' ? `${e.name} is down injured.` : `${T} substitution: ${e.name} on for ${e.name2}.`);
     return;
   }
   if (e.type === 'ht') say(m, 'Half-time.');
   if (e.type === 'tactic') say(m, `${T} change their approach.`);
 }
+function label(m, pid, ms) { if (pid) m.labels = [...m.labels.filter(l => l.pid !== pid), { pid, until: performance.now() + ms }]; }
+function say(m, text) { m.desc = text; m.descAt = performance.now(); }
 
-/** When nothing has happened for a while, describe the general pattern of play. */
-function idleDesc(m) {
-  const now = curMin(m); if (now < 3) return;
-  const idx = indexEvents(m.revealed), log = seenLog(m);
-  let v = 0; for (let k = Math.max(1, now - 4); k <= now; k++) v += momentumAt(idx, log, k, m.u); v /= Math.min(5, now);
-  const poss = log[log.length - 1]?.poss ?? 0.5, possU = m.u === 0 ? poss : 1 - poss, me = m.names[m.u], them = m.names[1 - m.u];
-  say(m, v < -0.25 ? `${me} defending deep.` : v > 0.25 ? `${me} camped in the opposition half.` : possU > 0.57 ? `${me} controlling midfield.` : possU < 0.43 ? `${them} controlling midfield.` : 'The ball is being contested in midfield.');
-}
-
-function animate(m, dt, now) {
-  const k = Math.min(1, dt / 260);
-  for (const sideIdx of [0, 1]) {
-    for (const { pl, slot } of slotPositions(m.st.sides[sideIdx])) {
-      const id = pl.p.id, cur = m.pos[sideIdx][id] || (m.pos[sideIdx][id] = target(m, sideIdx, slot));
-      let tg = target(m, sideIdx, slot);
-      if (m.hl && m.hl.pid === id && m.hl.until > now) tg = m.hl.to;
-      cur.x += (tg.x - cur.x) * k; cur.y += (tg.y - cur.y) * k;
-    }
+// ---------- pitch drawing ----------
+// Pitch coords: x 0..1 left→right (home attacks right), y 0..1 top→bottom.
+/** Where everyone and the ball are right now: interpolated between the two frames of the current step. */
+function scene(m) {
+  const s = m.steps[m.si];
+  if (!s) { const f = m.prev; return f ? { ids: f.ids, P: f.P, bx: f.x, by: f.y, bh: 0, car: f.c, poss: f.poss } : null; }
+  const a = s.a, b = s.b, p = s.w ? Math.min(1, m.se / s.w) : 1;
+  if (a === b) return { ids: b.ids, P: b.P, bx: b.x, by: b.y, bh: 0, car: b.c, poss: b.poss };
+  let P;
+  if (a.ids === b.ids) { P = m._P && m._P.length === b.P.length ? m._P : (m._P = new Float32Array(b.P.length)); for (let i = 0; i < P.length; i++) P[i] = a.P[i] + (b.P[i] - a.P[i]) * p; }
+  else {
+    if (!s.map) { const ix = new Map(a.ids.map(([, id], i) => [id, i])); s.map = b.ids.map(([, id]) => ix.get(id) ?? -1); }
+    P = new Float32Array(b.P.length);
+    for (let i = 0; i < b.ids.length; i++) { const j = s.map[i]; for (const o of [0, 1]) P[i * 2 + o] = j < 0 ? b.P[i * 2 + o] : a.P[j * 2 + o] + (b.P[i * 2 + o] - a.P[j * 2 + o]) * p; }
   }
-  if (!m.tweens.length && !m.paused && !m.done) {
-    // Between events the ball sits with a midfielder of the side in possession.
-    const holder = nearest(m, m.possSide, { x: fwdX(m.possSide, 0.42), y: 0.5 }, ['CM', 'DM', 'AM', 'WM', 'CB']);
-    if (holder) m.tweens.push({ follow: [m.possSide, holder.p.id], to: { x: 0.5, y: 0.5 }, dur: 900 / m.speed, idle: true });
-  }
-  const tw = m.tweens[0];
-  if (tw && !m.paused) {
-    tw.from ||= { ...m.ball }; tw.e = (tw.e || 0) + dt;
-    const p = Math.min(1, tw.e / tw.dur), ease = p < 0.5 ? 2 * p * p : 1 - (-2 * p + 2) ** 2 / 2;
-    const to = (tw.follow && tw.follow[1] && posOf(m, tw.follow[0], tw.follow[1])) || tw.to;
-    m.ball.x = tw.from.x + (to.x - tw.from.x) * ease; m.ball.y = tw.from.y + (to.y - tw.from.y) * ease;
-    if (p >= 1) m.tweens.shift();
-  }
-  m.labels = m.labels.filter(l => l.until > now);
-  if (m.flash > 0) m.flash = Math.max(0, m.flash - dt / 1400);
+  // The ball: straight to a restart spot, a decelerating pass, a quick shot; lofted balls rise and fall.
+  const q = b.cut ? 1 : b.k === 'shot' ? 1 - (1 - p) ** 2.5 : b.k === 'carry' || b.k === 'dribble' ? p : 1 - (1 - p) ** 1.7;
+  const bh = !b.cut && b.z && s.fr.length === 1 ? Math.sin(Math.PI * Math.min(1, q)) * (b.k === 'shot' ? 0.6 : 1) : 0;
+  return { ids: b.ids, P, bx: a.x + (b.x - a.x) * q, by: a.y + (b.y - a.y) * q, bh, car: p < 0.55 ? a.c : b.c, poss: p < 0.55 ? a.poss : b.poss };
 }
 
 function draw(m, now) {
@@ -484,48 +488,67 @@ function draw(m, now) {
   if (cv.width !== Math.round(W * dpr)) { cv.width = Math.round(W * dpr); cv.height = Math.round(H * dpr); }
   const g = cv.getContext('2d'); g.setTransform(dpr, 0, 0, dpr, 0, 0);
   const css = getComputedStyle(document.documentElement), col = n => css.getPropertyValue(n).trim();
-  const pad = 10, fw = W - pad * 2, fh = H - pad * 2, X = x => pad + x * fw, Y = y => pad + y * fh;
+  const pad = 12, fw = W - pad * 2, fh = H - pad * 2, X = x => pad + x * fw, Y = y => pad + y * fh;
+  const red = col('--red'), char = col('--char'), ink = col('--ink'), bg = col('--bg'), line = col('--pitch-line');
   g.clearRect(0, 0, W, H);
-  // Pressure shading: where each side's attacks went in the last ten minutes, in the third they attack.
-  const t = curMin(m), red = col('--red'), char = col('--char');
-  for (const side of [0, 1]) {
-    const z = laneShares(m.revealed, side, t - 10, t); if (z.total < 2) continue;
-    for (const lane of ['left', 'centre', 'right']) {
-      const share = z[lane] / z.total; if (share < 0.34) continue;
-      const yc = laneY(side, lane, 0.5), x0 = side === 0 ? 2 / 3 : 0;
-      g.globalAlpha = Math.min(0.11, 0.04 + (share - 0.3) * 0.18) * Math.min(1, z.total / 5);
-      g.fillStyle = side === m.u ? red : char;
-      g.fillRect(X(x0), Y(Math.max(0, yc - 0.18)), fw / 3, fh * Math.min(0.36, 1 - Math.max(0, yc - 0.18)));
-    }
-  }
-  g.globalAlpha = 1;
-  g.strokeStyle = col('--pitch-line'); g.lineWidth = 1.4;
+  // Markings (penalty box 16.5 m × 40.3 m, six-yard box 5.5 m × 18.3 m, goals 7.32 m)
+  g.strokeStyle = line; g.lineWidth = 1.4;
   g.strokeRect(pad, pad, fw, fh);
   g.beginPath(); g.moveTo(X(0.5), pad); g.lineTo(X(0.5), pad + fh); g.stroke();
-  g.beginPath(); g.arc(X(0.5), Y(0.5), fh * 0.16, 0, Math.PI * 2); g.stroke();
+  g.beginPath(); g.arc(X(0.5), Y(0.5), fh * 0.135, 0, Math.PI * 2); g.stroke();
+  const bx16 = 16.5 / 105, by16 = 40.3 / 68 / 2, bx6 = 5.5 / 105, by6 = 18.3 / 68 / 2, gw = 7.32 / 68 / 2;
   for (const s of [0, 1]) {
-    g.strokeRect(s ? X(1 - 0.16) : X(0), Y(0.22), fw * 0.16, fh * 0.56);
-    g.strokeRect(s ? X(1 - 0.055) : X(0), Y(0.38), fw * 0.055, fh * 0.24);
+    g.strokeRect(s ? X(1 - bx16) : X(0), Y(0.5 - by16), fw * bx16, fh * by16 * 2);
+    g.strokeRect(s ? X(1 - bx6) : X(0), Y(0.5 - by6), fw * bx6, fh * by6 * 2);
+    g.lineWidth = 2.4; g.strokeStyle = ink; g.globalAlpha = 0.55;
+    g.strokeRect(s ? X(1) : X(0) - 7, Y(0.5 - gw), 7, fh * gw * 2);
+    g.globalAlpha = 1; g.lineWidth = 1.4; g.strokeStyle = line;
   }
-  const r = Math.max(5, Math.min(9, W / 48));
-  for (const side of [0, 1]) {
-    const fill = side === m.u ? red : char;
-    for (const pl of m.st.sides[side].onPitch) {
-      const p = m.pos[side][pl.p.id]; if (!p) continue;
-      g.beginPath(); g.arc(X(p.x), Y(p.y), r, 0, Math.PI * 2);
-      g.fillStyle = fill; g.globalAlpha = pl.role === 'GK' ? 0.75 : 1; g.fill(); g.globalAlpha = 1;
+  const sc = scene(m);
+  const r = Math.max(5, Math.min(8.5, W / 50));
+  // The last shot: its path, and where it ended up.
+  const tr = m.trail && m.trail.until > now ? m.trail : null;
+  if (tr) {
+    const alpha = Math.min(1, (tr.until - now) / 900);
+    g.globalAlpha = 0.7 * alpha; g.strokeStyle = tr.type === 'goal' ? red : ink; g.setLineDash([4, 4]); g.lineWidth = 1.6;
+    g.beginPath(); g.moveTo(X(tr.x0), Y(tr.y0)); g.lineTo(X(tr.x1), Y(tr.y1)); g.stroke(); g.setLineDash([]);
+    g.globalAlpha = alpha; g.font = `800 ${Math.max(11, Math.min(15, W / 28))}px -apple-system, Inter, sans-serif`; g.textBaseline = 'middle';
+    const right = tr.x1 > 0.5; g.textAlign = right ? 'right' : 'left';
+    const tx = right ? X(1) - 16 : X(0) + 16, ty = Math.max(pad + 10, Math.min(H - pad - 10, Y(tr.y1) + (tr.y1 < 0.5 ? 22 : -22)));
+    const tw = g.measureText(tr.word).width + 10; g.fillStyle = bg; g.globalAlpha = 0.85 * alpha; g.fillRect(right ? tx - tw + 5 : tx - 5, ty - 10, tw, 20);
+    g.globalAlpha = alpha; g.fillStyle = tr.type === 'goal' ? red : ink; g.fillText(tr.word, tx, ty); g.globalAlpha = 1;
+  }
+  if (sc) {
+    const { ids, P } = sc;
+    for (let i = 0; i < ids.length; i++) {
+      const side = ids[i][0], id = ids[i][1], x = X(P[i * 2]), y = Y(P[i * 2 + 1]);
+      const gk = m.gks?.has(id);
+      g.beginPath(); g.arc(x, y, r, 0, Math.PI * 2);
+      g.fillStyle = side === m.u ? red : char; g.globalAlpha = gk ? 0.6 : 1; g.fill(); g.globalAlpha = 1;
+      if (id === sc.car) { g.lineWidth = 2; g.strokeStyle = ink; g.beginPath(); g.arc(x, y, r + 2.5, 0, Math.PI * 2); g.stroke(); }
+    }
+    // Ball, with a shadow when it is in the air
+    const bxp = X(sc.bx), byp = Y(sc.by), lift = sc.bh * Math.min(22, H / 10);
+    if (lift > 0.5) { g.globalAlpha = 0.25; g.fillStyle = ink; g.beginPath(); g.ellipse(bxp, byp, r * 0.55, r * 0.3, 0, 0, Math.PI * 2); g.fill(); g.globalAlpha = 1; }
+    g.beginPath(); g.arc(bxp, byp - lift, r * (0.5 + sc.bh * 0.15), 0, Math.PI * 2); g.fillStyle = bg; g.fill();
+    g.strokeStyle = ink; g.lineWidth = 1.6; g.stroke();
+    // Names: the man on the ball, and anyone in the latest card, substitution or injury
+    g.font = `600 ${Math.max(10, Math.min(12.5, W / 36))}px -apple-system, Inter, sans-serif`; g.textAlign = 'center'; g.textBaseline = 'bottom';
+    const named = new Set(m.labels.filter(l => l.until > now).map(l => l.pid)); if (sc.car) named.add(sc.car);
+    for (let i = 0; i < ids.length; i++) {
+      const id = ids[i][1]; if (!named.has(id)) continue;
+      const nm = sur(m, id); if (!nm) continue;
+      const tx = Math.max(30, Math.min(W - 30, X(P[i * 2]))), ty = Y(P[i * 2 + 1]) - r - 4;
+      const tw = g.measureText(nm).width + 8; g.fillStyle = bg; g.globalAlpha = 0.85; g.fillRect(tx - tw / 2, ty - 14, tw, 14); g.globalAlpha = 1;
+      g.fillStyle = ids[i][0] === m.u ? red : ink; g.fillText(nm, tx, ty - 1);
     }
   }
-  // Ball
-  g.beginPath(); g.arc(X(m.ball.x), Y(m.ball.y), r * 0.5, 0, Math.PI * 2); g.fillStyle = col('--ink'); g.fill();
-  g.strokeStyle = col('--bg'); g.lineWidth = 1.2; g.stroke();
-  // Names of players involved in the current event
-  g.font = `600 ${Math.max(10, Math.min(13, W / 34))}px -apple-system, Inter, sans-serif`; g.textAlign = 'center'; g.textBaseline = 'bottom';
-  for (const l of m.labels) {
-    const p = posOf(m, l.side, l.pid); if (!p) continue;
-    const tx = Math.max(30, Math.min(W - 30, X(p.x))), ty = Y(p.y) - r - 3;
-    g.fillStyle = col('--bg'); g.globalAlpha = 0.85; const tw = g.measureText(l.name).width + 8; g.fillRect(tx - tw / 2, ty - 15, tw, 15); g.globalAlpha = 1;
-    g.fillStyle = l.side === m.u ? red : col('--ink'); g.fillText(l.name, tx, ty - 1);
+  m.labels = m.labels.filter(l => l.until > now);
+  // Restart / phase tag, bottom centre
+  if (m.tag && m.tag.until > now) {
+    g.font = `700 ${Math.max(10, Math.min(12, W / 36))}px -apple-system, Inter, sans-serif`; g.textAlign = 'center'; g.textBaseline = 'middle';
+    const tw = g.measureText(m.tag.text.toUpperCase()).width + 16, ty = H - pad - 26; g.fillStyle = ink; g.globalAlpha = 0.85; g.fillRect(W / 2 - tw / 2, ty, tw, 20); g.globalAlpha = 1;
+    g.fillStyle = bg; g.fillText(m.tag.text.toUpperCase(), W / 2, ty + 10.5);
   }
   if (m.flash > 0) {
     g.globalAlpha = Math.min(1, m.flash * 1.4); g.fillStyle = red; g.font = `800 ${Math.round(H * 0.2)}px -apple-system, Inter, sans-serif`; g.textAlign = 'center'; g.textBaseline = 'middle';
@@ -576,7 +599,7 @@ export const matchAction = {
   resume: S => { if (S.match) releaseSheet(S.match); },
   speedSheet: S => {
     const m = S.match;
-    return `<h3>Match speed</h3><div class="list">${SPEEDS.map(([v, l]) => `<button class="opt" data-act="mSpeed" data-v="${v}"><b class="spd">${v}×</b><div class="grow"><div>${l}</div><div class="sm muted" style="font-weight:400">About ${Math.round(BASE_MS * SEGMENTS / v / 1000)} seconds a match</div></div>${m.speed === v ? `<span class="red">${icon('check')}</span>` : ''}</button>`).join('')}
+    return `<h3>Match speed</h3><div class="list">${SPEEDS.map(([v, l]) => `<button class="opt" data-act="mSpeed" data-v="${v}"><b class="spd">${v}×</b><div class="grow"><div>${l}</div><div class="sm muted" style="font-weight:400">About ${speedWords(SEG_WALL * SEGMENTS / v / 1000)} a match</div></div>${m.speed === v ? `<span class="red">${icon('check')}</span>` : ''}</button>`).join('')}
     <button class="opt" data-act="mSpeed" data-v="instant">${icon('bolt')}<div class="grow"><div>Instant result</div><div class="sm muted" style="font-weight:400">Play the rest now with your current team and tactics</div></div></button></div>
     <p class="note">Speed changes only how fast you watch. The match plays out the same way at every speed.</p>
     <div class="sm muted" style="margin:18px 0 6px">Smart Pause</div><div class="seg">${[['off', 'Off'], ['key', 'Key moments'], ['all', 'Plus advice']].map(([k, l]) => `<button class="${m.smart === k ? 'on' : ''}" data-act="mSmart" data-v="${k}">${l}</button>`).join('')}</div>
@@ -595,6 +618,7 @@ export const matchAction = {
 function holdForSheet(m) { m.sheetPaused = !m.paused && !m.hold; if (m.hold) { m.hold = null; } m.paused = true; }
 function releaseSheet(m) { if (m.sheetPaused) { m.paused = false; m.pauseWhy = null; } m.sheetPaused = false; m.suggestIn = null; m.suggestT = false; }
 
+const speedWords = sec => (sec >= 90 ? `${Math.round(sec / 30) / 2} minutes`.replace('.5', '½') : `${Math.round(sec / 5) * 5} seconds`);
 const surnameOf = n => n.split(' ').slice(-1)[0];
 const fitLabel = (p, role) => p.pos === role ? 'Natural' : familiarity(p.pos, role) >= 0.85 ? 'Can play' : 'Out of position';
 
@@ -611,9 +635,11 @@ function pitchSlots(m) {
 
 function subPitchSheet(m) {
   const side = m.st.sides[m.u], left = 5 - side.subsUsed, slots = pitchSlots(m);
-  const W = 300, H = 390, px = x => 28 + x * (W - 56), py = y => H - 52 - Math.max(0, Math.min(1, (y - 0.05) / 0.77)) * (H - 96); // spread the formation over the whole box
+  // The keeper has his own spot by the goal; the outfield shape is spread over the rest of the box.
+  const out = slots.filter(sl => sl.role !== 'GK').map(sl => sl.y), lo = Math.min(...out), hi = Math.max(...out);
+  const W = 300, H = 390, px = x => 28 + x * (W - 56), py = y => H - 118 - ((y - lo) / Math.max(0.05, hi - lo)) * (H - 118 - 46);
   const marks = slots.map(sl => {
-    const X = px(sl.x), Y = py(sl.y);
+    const X = sl.role === 'GK' ? W / 2 : px(sl.x), Y = sl.role === 'GK' ? H - 56 : py(sl.y);
     if (!sl.p) return `<g class="sp empty"><circle cx="${X}" cy="${Y}" r="17"/><text x="${X}" y="${Y + 4}" class="so">–</text><text x="${X}" y="${Y + 31}" class="nm">${sl.role}</text></g>`;
     const p = sl.p, pi = m.pinfo.get(p.id), fit = Math.round(liveFit(m, p.id)), sel = m.subOut === p.id;
     const arc = 2 * Math.PI * 20, rc = ratingCls(p.rating);
@@ -652,7 +678,7 @@ export function playerSheet(S) {
   const p = lp(m)[d.side].find(x => x.id === d.id), pi = m.pinfo.get(d.id); if (!p) return '<h3>Player</h3><p>Not involved yet.</p>';
   const fit = Math.round(liveFit(m, p.id)), gk = p.role === 'GK';
   const cell = (l, v) => `<div><span class="sm muted">${l}</span><b class="num">${v}</b></div>`;
-  const cells = [cell('Minutes', p.mins), cell('Goals', p.goals), cell('Assists', p.assists), cell('Shots', `${p.shots}${p.shots ? ` (${p.onT} on target)` : ''}`), cell('xG', p.xg.toFixed(2)), cell('Key passes', p.keyPasses), cell('Blocks', p.tackles), gk ? cell('Saves', p.saves) : '', cell('Conceded while on', p.conceded), cell('Cards', p.red ? 'Red' : p.yellow ? 'Yellow' : 'None')].join('');
+  const cells = [cell('Minutes', p.mins), cell('Goals', p.goals), cell('Assists', p.assists), cell('Shots', `${p.shots}${p.shots ? ` (${p.onT} on target)` : ''}`), cell('xG', p.xg.toFixed(2)), cell('Key passes', p.keyPasses), cell('Passes', `${p.passOk}/${p.passes}`), cell('Dribbles', `${p.dribOk}/${p.drib}`), cell('Tackles won', p.tackles), cell('Interceptions', p.ints), cell('Blocks', p.blocks), cell('Aerials won', p.aer), gk ? cell('Saves', p.saves) : '', cell('Conceded while on', p.conceded), cell('Cards', p.red ? 'Red' : p.yellow ? 'Yellow' : 'None')].join('');
   const canSub = d.side === m.u && p.onPitch && !m.done && m.st.sides[m.u].subsUsed < 5;
   return `<div class="pp-head"><div class="grow"><h3 style="margin:0">${esc(p.name)}</h3><div class="sm muted">${esc(m.names[d.side])} · ${p.role}${pi && pi.pos !== p.role ? ` (natural ${pi.pos})` : ''}${pi ? ` · OVR ${pi.ovr} · age ${pi.age}` : ''}</div></div><span class="ratingchip ${ratingCls(p.rating)}" style="font-size:20px">${p.rating == null ? '–' : p.rating.toFixed(1)}</span></div>
   <div class="mfit wide"><span class="sm">Fitness <b class="num">${fit}</b></span><div class="bar"><i class="${fit < 70 ? 'r' : ''}" style="width:${fit}%"></i></div></div>
@@ -667,5 +693,5 @@ function revealAction(m, ev) {
   if (!ev || m.revealed.includes(ev)) return;
   m.segEv = m.segEv.filter(e => e !== ev);
   m.revealed.push(ev); m.feed.unshift({ e: ev, txt: commentary(ev, m.names) }); m.dirty = true;
-  queueAnim(m, ev);
+  announce(m, ev);
 }
