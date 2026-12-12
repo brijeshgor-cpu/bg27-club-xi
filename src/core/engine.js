@@ -11,6 +11,8 @@ import { momentumBars, laneShares } from './momentum.js';
 import { play, kickoffShape, refreshCond, ensureSlots } from './sim.js';
 
 export const SEGMENTS = 18;
+/** Match engine version: bumped whenever a change is meant to move results (see docs/ENGINE.md). */
+export const ENGINE_VERSION = '1.0';
 const HOME_K = 1.016; // home crowd: a small lift to every home player's effective attributes
 const BIG_CHANCE = 0.3; // xG at or above this counts as a big chance
 

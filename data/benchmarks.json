@@ -1,0 +1,452 @@
+{
+ "source": "football-data.co.uk",
+ "seasons": [
+  "1819",
+  "2122",
+  "2223",
+  "2324",
+  "2425"
+ ],
+ "divisions": {
+  "0": {
+   "name": "Premier League",
+   "matches": 1900,
+   "goalsPerMatch": [
+    2.941,
+    0.075
+   ],
+   "homeWin": [
+    0.452,
+    0.022
+   ],
+   "draw": [
+    0.222,
+    0.019
+   ],
+   "awayWin": [
+    0.327,
+    0.021
+   ],
+   "nilNil": [
+    0.049,
+    0.01
+   ],
+   "btts": [
+    0.544,
+    0.022
+   ],
+   "over25": [
+    0.563,
+    0.022
+   ],
+   "cleanSheetPerTeam": [
+    0.253,
+    0.014
+   ],
+   "homeGoals": [
+    1.606,
+    0.06
+   ],
+   "awayGoals": [
+    1.335,
+    0.055
+   ],
+   "shotsPerTeam": [
+    12.963,
+    0.18
+   ],
+   "onTargetPerTeam": [
+    4.53,
+    0.081
+   ],
+   "onTargetShare": 0.349,
+   "goalsPerShot": 0.113,
+   "goalsPerOnTarget": 0.325,
+   "cornersPerMatch": [
+    10.385,
+    0.151
+   ],
+   "foulsPerMatch": [
+    21.272,
+    0.237
+   ],
+   "yellowsPerMatch": [
+    3.684,
+    0.092
+   ],
+   "redsPerMatch": [
+    0.119,
+    0.016
+   ],
+   "firstHalfGoalShare": 0.447,
+   "favouriteWin": [
+    0.567,
+    0.025
+   ],
+   "favouriteLose": [
+    0.203,
+    0.02
+   ],
+   "strongFavouriteLose": [
+    0.095,
+    0.026
+   ],
+   "championPoints": [
+    91,
+    4.512
+   ],
+   "bottomPoints": [
+    18.2,
+    4.571
+   ],
+   "ppgSpread": [
+    0.499,
+    0.026
+   ],
+   "scorelines": {
+    "1-1": 0.103,
+    "1-0": 0.086,
+    "2-1": 0.08,
+    "2-0": 0.075,
+    "1-2": 0.069,
+    "0-1": 0.065,
+    "2-2": 0.059,
+    "0-2": 0.058,
+    "3-1": 0.054,
+    "0-0": 0.049,
+    "3-0": 0.039,
+    "4-0": 0.034
+   }
+  },
+  "1": {
+   "name": "Championship",
+   "matches": 2760,
+   "goalsPerMatch": [
+    2.548,
+    0.059
+   ],
+   "homeWin": [
+    0.439,
+    0.019
+   ],
+   "draw": [
+    0.266,
+    0.016
+   ],
+   "awayWin": [
+    0.295,
+    0.017
+   ],
+   "nilNil": [
+    0.076,
+    0.01
+   ],
+   "btts": [
+    0.507,
+    0.019
+   ],
+   "over25": [
+    0.474,
+    0.019
+   ],
+   "cleanSheetPerTeam": [
+    0.285,
+    0.012
+   ],
+   "homeGoals": [
+    1.434,
+    0.045
+   ],
+   "awayGoals": [
+    1.114,
+    0.04
+   ],
+   "shotsPerTeam": [
+    12.05,
+    0.127
+   ],
+   "onTargetPerTeam": [
+    4,
+    0.06
+   ],
+   "onTargetShare": 0.332,
+   "goalsPerShot": 0.106,
+   "goalsPerOnTarget": 0.319,
+   "cornersPerMatch": [
+    10.219,
+    0.127
+   ],
+   "foulsPerMatch": [
+    22.331,
+    0.187
+   ],
+   "yellowsPerMatch": [
+    3.69,
+    0.072
+   ],
+   "redsPerMatch": [
+    0.119,
+    0.013
+   ],
+   "firstHalfGoalShare": 0.439,
+   "favouriteWin": [
+    0.477,
+    0.021
+   ],
+   "favouriteLose": [
+    0.264,
+    0.018
+   ],
+   "strongFavouriteLose": [
+    0.139,
+    0.044
+   ],
+   "championPoints": [
+    96.4,
+    3.949
+   ],
+   "bottomPoints": [
+    35.2,
+    7.159
+   ],
+   "ppgSpread": [
+    0.33,
+    0.02
+   ],
+   "scorelines": {
+    "1-1": 0.124,
+    "1-0": 0.109,
+    "2-1": 0.095,
+    "0-1": 0.089,
+    "2-0": 0.08,
+    "0-0": 0.076,
+    "1-2": 0.074,
+    "2-2": 0.055,
+    "0-2": 0.048,
+    "3-0": 0.04,
+    "3-1": 0.036,
+    "4-0": 0.025
+   }
+  },
+  "2": {
+   "name": "League One",
+   "matches": 2760,
+   "goalsPerMatch": [
+    2.616,
+    0.06
+   ],
+   "homeWin": [
+    0.431,
+    0.018
+   ],
+   "draw": [
+    0.254,
+    0.016
+   ],
+   "awayWin": [
+    0.315,
+    0.017
+   ],
+   "nilNil": [
+    0.075,
+    0.01
+   ],
+   "btts": [
+    0.513,
+    0.019
+   ],
+   "over25": [
+    0.495,
+    0.019
+   ],
+   "cleanSheetPerTeam": [
+    0.281,
+    0.012
+   ],
+   "homeGoals": [
+    1.432,
+    0.045
+   ],
+   "awayGoals": [
+    1.184,
+    0.041
+   ],
+   "shotsPerTeam": [
+    11.833,
+    0.128
+   ],
+   "onTargetPerTeam": [
+    4.088,
+    0.061
+   ],
+   "onTargetShare": 0.345,
+   "goalsPerShot": 0.111,
+   "goalsPerOnTarget": 0.32,
+   "cornersPerMatch": [
+    10.265,
+    0.128
+   ],
+   "foulsPerMatch": [
+    22.882,
+    0.197
+   ],
+   "yellowsPerMatch": [
+    3.603,
+    0.074
+   ],
+   "redsPerMatch": [
+    0.146,
+    0.015
+   ],
+   "firstHalfGoalShare": 0.446,
+   "favouriteWin": [
+    0.506,
+    0.021
+   ],
+   "favouriteLose": [
+    0.244,
+    0.018
+   ],
+   "strongFavouriteLose": [
+    0.112,
+    0.037
+   ],
+   "championPoints": [
+    99,
+    6.589
+   ],
+   "bottomPoints": [
+    32,
+    4.801
+   ],
+   "ppgSpread": [
+    0.385,
+    0.028
+   ],
+   "scorelines": {
+    "1-1": 0.12,
+    "1-0": 0.101,
+    "2-1": 0.097,
+    "0-1": 0.08,
+    "1-2": 0.078,
+    "2-0": 0.076,
+    "0-0": 0.075,
+    "0-2": 0.053,
+    "2-2": 0.047,
+    "3-0": 0.039,
+    "3-1": 0.035,
+    "3-2": 0.026
+   }
+  },
+  "3": {
+   "name": "League Two",
+   "matches": 2760,
+   "goalsPerMatch": [
+    2.567,
+    0.061
+   ],
+   "homeWin": [
+    0.429,
+    0.018
+   ],
+   "draw": [
+    0.271,
+    0.017
+   ],
+   "awayWin": [
+    0.3,
+    0.017
+   ],
+   "nilNil": [
+    0.081,
+    0.01
+   ],
+   "btts": [
+    0.511,
+    0.019
+   ],
+   "over25": [
+    0.47,
+    0.019
+   ],
+   "cleanSheetPerTeam": [
+    0.285,
+    0.012
+   ],
+   "homeGoals": [
+    1.412,
+    0.045
+   ],
+   "awayGoals": [
+    1.154,
+    0.041
+   ],
+   "shotsPerTeam": [
+    11.73,
+    0.123
+   ],
+   "onTargetPerTeam": [
+    4.036,
+    0.06
+   ],
+   "onTargetShare": 0.344,
+   "goalsPerShot": 0.109,
+   "goalsPerOnTarget": 0.318,
+   "cornersPerMatch": [
+    9.926,
+    0.126
+   ],
+   "foulsPerMatch": [
+    22.418,
+    0.191
+   ],
+   "yellowsPerMatch": [
+    3.538,
+    0.072
+   ],
+   "redsPerMatch": [
+    0.154,
+    0.015
+   ],
+   "firstHalfGoalShare": 0.452,
+   "favouriteWin": [
+    0.454,
+    0.021
+   ],
+   "favouriteLose": [
+    0.274,
+    0.019
+   ],
+   "strongFavouriteLose": [
+    0.125,
+    0.053
+   ],
+   "championPoints": [
+    87.2,
+    3.473
+   ],
+   "bottomPoints": [
+    36.4,
+    5.46
+   ],
+   "ppgSpread": [
+    0.292,
+    0.026
+   ],
+   "scorelines": {
+    "1-1": 0.129,
+    "1-0": 0.112,
+    "2-1": 0.086,
+    "0-1": 0.082,
+    "0-0": 0.081,
+    "2-0": 0.077,
+    "1-2": 0.07,
+    "0-2": 0.051,
+    "2-2": 0.049,
+    "3-0": 0.041,
+    "3-1": 0.035,
+    "1-3": 0.032
+   }
+  }
+ }
+}

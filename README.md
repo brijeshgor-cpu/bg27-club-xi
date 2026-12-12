@@ -67,6 +67,7 @@ test/live.mjs        live match: events agree with results, momentum built from 
 test/highlights.mjs  highlights: every goal gets one, counts per mode, well-formed scenes, results unchanged
 test/injury.mjs      injuries: open spot until you choose, assistant fills it at the next phase
 test/shape.mjs       in-match swaps, moved positions and runs: only the future changes, keeper stays, roles matter
+test/fairness.mjs    identical sides treated identically, no hidden user path, no conceding-after-scoring effect
 test/invert.mjs      inverted full-backs: inside with the ball, more possession and passes, more space conceded out wide
 test/shotbook.mjs    season shot book, heatmap mass and chance network agree with the engine
 test/analysis.mjs    phases and zones add up to the match; the model's expectation predicts what a change does
@@ -124,6 +125,8 @@ Every check in the suite passes. Known weaknesses:
 - **Wealth concentrates in the Premier Division.** About 10 of 80 clubs carry some debt at any time.
 
 ## Changelog
+
+- **Match engine audit and diagnostics (engine 1.0, no change to results).** `docs/ENGINE.md` documents how the engine works, the scripting and fairness checks (none found), a 10,000-match baseline against 12,240 real English league matches (`data/benchmarks.json`, from football-data.co.uk), full-season tests and paired decision experiments, plus a ranked list of problems. Developer tools: `node tools/diag.mjs baseline|seasons|fairness|experiments|trace` and `node tools/benchmarks.mjs`. New test: `node test/fairness.mjs`.
 
 - **Their shape.** The live tab has a new card showing the opposition's formation and players, drawn the way you attack, as far as the match has been shown (nothing from later in the phase leaks). A sent-off or injured player who is not replaced leaves a red gap with a pointer ("No full-back (Shaw was sent off): attack down your right"), and tiring and booked defenders are listed. The gaps are real in the engine: over 500 matches, removing their left-back from 30' roughly doubled the attacking side's xG down its right (0.18 → 0.36), removing a central midfielder raised central xG by about a quarter. Display only; results unchanged.
 

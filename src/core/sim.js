@@ -590,6 +590,7 @@ function shotXg(st, side, c, d, u, header) {
   x *= Math.pow(0.65, Math.min(2, tight)) * Math.pow(0.85, Math.min(2, close)) * Math.pow(0.9, Math.min(3, lane));
   if (!between && d > 0.78 && !header) x *= 1.3; // clean through on goal
   if (header) x *= 0.55;
+  if (st.trace) st._xgCtx = { tight, close, lane }; // developer trace only (tools/diag.mjs)
   return clamp(x, 0.01, 0.85);
 }
 
@@ -623,6 +624,7 @@ function shoot(st, s, o, c, xg, header, pen) {
   const assist = goal && kp ? kp : null;
   if (assist) { ev.pid2 = assist.p.id; ev.name2 = assist.p.name; }
   st.hooks.shot(s, o, ev, c, kp, blocker, gk);
+  if (st.trace) st.trace.push({ id: ev.id, xg, f, fin, gk: gkR, p: Math.min(0.95, xg * f), header, pen, ...(st._xgCtx || { tight: 0, close: 0, lane: 0 }) });
   const dt = 1.2;
   st.car = null; st.t += dt;
   const gx = fl(side, type === 'block' ? clamp(d + 0.03, 0, 1) : 1.0), gy = type === 'block' ? c.y : 0.5 + (side === 0 ? 1 : -1) * +(post ? Math.sign(off || 1) * 3.66 : off).toFixed(2) / LY; // ball placement unchanged by the bar/post presentation
