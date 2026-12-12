@@ -215,3 +215,6 @@ spread 0.6 ppg, and the best combination still has an unfavourable matchup.
 5. **Headers 25% of shots** (real about 15–20%) and **0–0s high in the Championship and League Two**.
 6. **League Two table slightly too spread** (0.36 vs 0.29), a floor from squad-level variance.
 7. Top shooter still takes 41% of a side's shots (real 25–30%).
+8. **The board sacks too rarely early on** (`test/manager.mjs` fails): 0 of 32 first-four-season spells end in a
+   sacking (8% over all 64 seasons; real EFL turnover is far higher). With less predictable tables, results-based
+   confidence rarely falls to the line. Board tuning goes with AI manager profiles in Phase 3.
