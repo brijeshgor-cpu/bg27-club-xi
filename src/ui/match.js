@@ -116,6 +116,8 @@ function lp(m) {
 const avgFit = (m, i) => { const on = lp(m)[i].filter(p => p.onPitch); return on.reduce((t, p) => t + liveFit(m, p.id), 0) / Math.max(1, on.length); };
 /** Snapshot fitness either side of an engine step. */
 function snapFit(st) { const f = new Map(); for (const sd of st.sides) for (const x of sd.onPitch) f.set(x.p.id, x.fit); return f; }
+/** Each side's formation and every player's spot in it, either side of an engine step. */
+function snapShape(st) { return st.sides.map(sd => ({ formation: sd.tactics.formation, mentality: sd.tactics.mentality, at: new Map(sd.onPitch.map(x => [x.p.id, { role: x.role, slotI: x.slotI, slot: x.slot }])) })); }
 /** Possession: share of live ball time shown so far. */
 function possNow(m) { const t = m.possT[0] + m.possT[1]; return t > 0 ? (m.possT[0] / t) * 100 : 50; }
 /** The log as far as the viewer has seen: segments already played plus the one in progress. */
@@ -136,6 +138,7 @@ export function renderMatch(S) {
     <section class="mcard mstage"><div class="mrow msth"><b id="msth">Live commentary</b><button id="mskip" class="linkbtn sm" data-act="mSkip" hidden>Skip highlight ›</button></div>
       <div class="mstb" id="mstb"><div class="feed mfeedl" id="mfeedl"></div><div class="mhl" id="mhl"><canvas class="mcanvas" id="mcv" aria-label="Highlight"></canvas><div id="mhlt" class="mhlt" aria-live="polite"></div></div></div></section>
     <section class="mcard"><div class="mmh"><b>Match momentum</b><span id="mmomsum" class="sm muted"></span></div><div id="mmom" class="mmom"></div><div id="mmark" class="mmark"></div></section>
+    <section class="mcard"><div class="mrow"><b>Their shape</b><span id="moppf" class="sm muted"></span></div><div id="mopp"></div></section>
     <section class="mcard"><div class="mrow"><b>Match statistics</b></div><div id="mstats"></div></section>
     <section class="mcard"><div class="mrow"><b>Assistant</b><span class="sm muted">advice only: you decide</span></div><div id="masst"></div></section></div>`;
   else if (m.tab === 'stats') body = '<section class="mcard"><div class="mrow"><b>Expected goals</b><span class="sm muted">cumulative xG</span></div><div id="mxgt" class="mxgt"></div></section><section class="mcard"><div class="mrow"><b>Shot map</b><span class="sm muted">sized by xG</span></div><div id="mshots"></div></section><section class="mcard"><div id="mstats"></div></section><section class="mcard"><div class="mrow"><b>Your changes</b><span class="sm muted">what each one did</span></div><div id="mphases"></div></section><section class="mcard"><div class="mrow"><b>Attacking zones</b></div><div id="mroutes"></div></section>';
@@ -243,6 +246,8 @@ function updateDom(m) {
     if (as) as.innerHTML = assistHtml(m);
     m.dirty = false;
   }
+  const op = document.getElementById('mopp');
+  if (op) { const h = oppShapeHtml(m); if (h !== m._opH) { op.innerHTML = h; m._opH = h; document.getElementById('moppf').textContent = m._opF; } }
   const pl = document.getElementById('mplayers');
   if (pl) { const h = playersHtml(m); if (h !== m._plH) { pl.innerHTML = h; m._plH = h; } }
   const pb = document.getElementById('mpause');
@@ -381,7 +386,7 @@ function nextSeg(S, m) {
   // Between phases everything simulated so far has been shown, so the assistant can read the engine state.
   if (m.insAt !== m.seg) think(m);
   if (m.hold) return false;
-  m.fit0 = snapFit(m.st);
+  m.fit0 = snapFit(m.st); m.shA = snapShape(m.st);
   m.segEv = step(m.st); m.seg = m.st.seg; m.segT0 = (m.seg - 1) * 300; m.ct = m.segT0;
   const fr = m.st.rec.splice(0);
   m.frames = m.fq.slice(-80).concat(fr); m.fq = fr; m.fqi = 0;
@@ -391,7 +396,7 @@ function nextSeg(S, m) {
   if (m.hq.length) m.hlMinT = m.hq[m.hq.length - 1].t1;
   m.acc = { poss: [0, 0], depth: [0, 0], pass: [0, 0], ok: [0, 0] };
   m.dirty = true;
-  m.fit1 = snapFit(m.st);
+  m.fit1 = snapFit(m.st); m.shB = snapShape(m.st);
   for (const [id, f] of m.fit0) if (!m.fit1.has(id)) { const sd = m.st.sides.find(x => x.ps.has(id)), ps = sd?.ps.get(id); m.fit1.set(id, ps && ps.endFit !== ps.startFit ? ps.endFit : f); }
   m.fitKnown = new Map([...(m.fitKnown || []), ...m.fit1]);
   return true;
@@ -813,6 +818,64 @@ function askReplacement(m, id) {
   if (S.sheet) { m.hold = { why: 'Injury: choose a replacement in Substitutions', at: performance.now() + 900 }; return; }
   m.hold = null; holdForSheet(m); m.subOut = 'inj:' + id; m.suggestIn = null; S.sheet = { type: 'subs' };
   setTimeout(render, 0);
+}
+
+/**
+ * The opposition as you see them from the touchline: their formation as far as the match has been shown, every player in
+ * his spot, and an open spot wherever a player has been sent off or carried off and not replaced. In the engine nobody
+ * covers an open spot, so the space there is real: with their left-back gone, your chances down your right roughly double.
+ * Drawn the way you attack (their goal at the top); their left is on your right.
+ */
+function oppShapes(m) {
+  const o = 1 - m.u, A = (m.shA || snapShape(m.st))[o], B = (m.shB || snapShape(m.st))[o];
+  const live = new Map(lp(m)[o].map(p => [p.id, p])), f = FORMATIONS[B.formation] || FORMATIONS['4-3-3'];
+  const spots = f.map(([role, x, y]) => ({ role, x, y, p: null, gone: null }));
+  const place = (id, q) => { const sp = spots[q.slotI]; if (!sp || sp.p) return false; sp.p = live.get(id); sp.role = q.role; if (q.slot) { sp.x = q.slot[0]; sp.y = q.slot[1]; } return true; };
+  const shown = id => live.get(id)?.onPitch;
+  for (const [id, q] of B.at) if (shown(id)) place(id, q); // where they are after this phase
+  const same = A.formation === B.formation;
+  for (const [id, q] of A.at) if (shown(id) && !B.at.has(id)) { // still on as far as you have seen (his exit comes later in the phase)
+    if (!(same && place(id, q))) { const k = spots.findIndex(sp => !sp.p && sp.role === q.role) >= 0 ? spots.findIndex(sp => !sp.p && sp.role === q.role) : spots.findIndex(sp => !sp.p); if (k >= 0) place(id, { ...q, slotI: k, slot: null }); }
+  }
+  for (const [id, q] of B.at) if (!shown(id) && live.get(id) == null) { // came on, but you have not seen it yet: his man is still there in your view
+    const sp = spots[q.slotI]; if (sp && !sp.p) { const was = [...A.at].find(([pid, a]) => a.slotI === q.slotI && shown(pid)); if (was) sp.p = live.get(was[0]); }
+  }
+  for (const sp of spots) if (!sp.p) { // an open spot: who left it
+    const who = [...A.at, ...B.at].find(([pid, a]) => (same || B.at.has(pid)) && a.slotI === spots.indexOf(sp) && live.get(pid) && !live.get(pid).onPitch);
+    const lost = [...live.values()].filter(p => !p.onPitch && (p.red || p.injured));
+    sp.gone = who ? live.get(who[0]) : lost[0] || null;
+  }
+  return { spots, formation: B.formation, mentality: B.mentality, men: [...live.values()].filter(p => p.onPitch).length };
+}
+const SIDE_ROLES = new Set(['FB', 'WB', 'WM', 'WG']);
+function oppShapeHtml(m) {
+  const { spots, formation, mentality, men } = oppShapes(m), o = 1 - m.u;
+  m._opF = `${formationLabel(formation)} · ${mentality}${men < 11 ? ` · ${men} men` : ''}`;
+  const ys = spots.filter(sp => sp.role !== 'GK').map(sp => sp.y), lo = Math.min(...ys), hi = Math.max(...ys);
+  const W = 300, H = 290, X = sp => 30 + (1 - sp.x) * (W - 60), Y = sp => (sp.role === 'GK' ? 28 : 84 + (sp.y - lo) / Math.max(0.05, hi - lo) * (H - 146)); // lines spread over the box, as on the Substitutions pitch
+  const dots = spots.map(sp => {
+    const x = X(sp), y = Y(sp);
+    if (!sp.p) return `<g class="sp empty inj"><circle cx="${x}" cy="${y}" r="15"/><text x="${x}" y="${y + 5}" class="so">!</text><text x="${x}" y="${y + 29}" class="nm">${sp.role} gap</text></g>`;
+    const fit = Math.round(liveFit(m, sp.p.id)), arc = 2 * Math.PI * 17;
+    return `<g class="sp op ${sp.role === 'GK' ? 'gk' : ''}"><circle cx="${x}" cy="${y}" r="17" class="ring"/><circle cx="${x}" cy="${y}" r="17" class="fit ${fit < 70 ? 'lo' : ''}" stroke-dasharray="${(arc * fit / 100).toFixed(1)} ${arc.toFixed(1)}" transform="rotate(-90 ${x} ${y})"/>
+      <circle cx="${x}" cy="${y}" r="13.5" class="dot"/><text x="${x}" y="${y + 4}" class="ovr" style="font-size:10.5px">${sp.role}</text>
+      ${sp.p.yellow ? `<rect x="${x + 12}" y="${y - 21}" width="7" height="10" rx="1.5" class="yc"/>` : ''}<text x="${x}" y="${y + 30}" class="nm">${esc(surnameOf(sp.p.name))}</text></g>`;
+  }).join('');
+  const svg = `<svg class="subpitch opppitch" viewBox="0 0 ${W} ${H}" role="img" aria-label="${esc(m.names[o])}: ${esc(m._opF)}">
+    <rect x="6" y="6" width="${W - 12}" height="${H - 12}" rx="8" class="pf"/><path d="M${W / 2 - 50} 6v40h100v-40M${W / 2 - 22} 6v14h44v-14" class="pl"/><path d="M6 ${H - 6}h${W - 12}" class="pl"/>
+    <text x="${W / 2}" y="${H - 12}" class="dir">You attack this way ↑</text>${dots}</svg>`;
+  const side = sp => { const x = 1 - sp.x; return x < 0.4 ? 'left' : x > 0.6 ? 'right' : null; };
+  const notes = [];
+  for (const sp of spots.filter(sp => !sp.p && sp.role !== 'GK')) {
+    const why = sp.gone ? `${surnameOf(sp.gone.name)} ${sp.gone.red ? 'was sent off' : 'went off injured'}` : 'a player short';
+    const lr = side(sp), where = SIDE_ROLES.has(sp.role) && lr ? `attack down your ${lr}` : sp.role === 'CB' ? 'balls in behind and through the middle should find room' : sp.role === 'ST' || sp.role === 'AM' || sp.role === 'WG' ? 'they have less to break with, so your full-backs can push on' : 'there is room between their lines';
+    notes.push(`<li><b>No ${(POS_LABEL[sp.role] || sp.role).toLowerCase()}</b> (${why}): ${where}.</li>`);
+  }
+  const tired = spots.filter(sp => sp.p && sp.role !== 'GK' && liveFit(m, sp.p.id) < 70).sort((a, b) => liveFit(m, a.p.id) - liveFit(m, b.p.id)).slice(0, 2);
+  for (const sp of tired) { const lr = side(sp); notes.push(`<li><b>${esc(surnameOf(sp.p.name))}</b> (${sp.role}) is tiring at ${Math.round(liveFit(m, sp.p.id))} fitness${lr && (sp.role === 'FB' || sp.role === 'WB') ? `: run at him down your ${lr}` : ''}.</li>`); }
+  const booked = spots.filter(sp => sp.p && sp.p.yellow && ['CB', 'FB', 'WB', 'DM'].includes(sp.role)).slice(0, 2);
+  for (const sp of booked) notes.push(`<li><b>${esc(surnameOf(sp.p.name))}</b> (${sp.role}) is on a yellow: he cannot tackle freely.</li>`);
+  return svg + (notes.length ? `<ul class="oppnotes">${notes.join('')}</ul>` : `<p class="sm muted oppnotes">Full strength${m.seg ? '; no obvious weak spot yet' : ''}. Gaps, tired legs and booked defenders show here.</p>`);
 }
 
 function subPitchSheet(m) {
