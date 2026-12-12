@@ -510,12 +510,12 @@ function moraleTab(c) {
 // ---------- tactics ----------
 const PX = x => 22 + x * 256, PY = y => 386 - y * 380;
 // Arrow for a run: direction in pitch units (x right, y towards goal), drawn from the player.
-const RUN_DIR = { overlap: [0.1, 0.16], stay: [0, -0.07], beyond: [0, 0.17], hold: [0, -0.06], inside: [0.13, 0.08], outside: [0.09, 0.12], behind: [0, 0.15], drop: [0, -0.12] };
+const RUN_DIR = { overlap: [0.1, 0.16], invert: [0.14, 0.1], stay: [0, -0.07], beyond: [0, 0.17], hold: [0, -0.06], inside: [0.13, 0.08], outside: [0.09, 0.12], behind: [0, 0.15], drop: [0, -0.12] };
 function runArrow(role, run, x, y) {
   if (!runOf(role, run)) return '';
   let [dx, dy] = RUN_DIR[run];
   const side = x < 0.5 ? -1 : 1;
-  if (run === 'inside') dx *= -side; else if (run === 'overlap' || run === 'outside') dx *= side; // inside goes to the middle, the others hug the flank
+  if (run === 'inside' || run === 'invert') dx *= -side; else if (run === 'overlap' || run === 'outside') dx *= side; // inside goes to the middle, the others hug the flank
   const x1 = PX(x), y1 = PY(y) - (dy > 0 ? 17 : -17), x2 = PX(Math.max(0.03, Math.min(0.97, x + dx))), y2 = PY(y + dy) - (dy > 0 ? 17 : -17);
   return `<path class="runa" d="M${x1.toFixed(1)} ${y1.toFixed(1)}L${x2.toFixed(1)} ${y2.toFixed(1)}" marker-end="url(#runHead)"/>`;
 }

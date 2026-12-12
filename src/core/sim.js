@@ -97,6 +97,7 @@ export function target(st, s, pl, inPoss, bd, bu, oppLine) {
     if ((role === 'WG' || role === 'WM') && pl.run !== 'outside' && bd > 0.58) u += (0.5 - u) * 0.3 * clamp((bd - 0.58) / 0.2);
     const run = pl.run && RUN_FOR[role] && RUN_FOR[role].indexOf(pl.run) >= 0 ? pl.run : null, ph = clamp((bd - 0.35) / 0.3);
     if (run === 'overlap') { d += 0.17 * ph; u += (sx < 0.5 ? -0.03 : 0.03); }
+    else if (run === 'invert') { const k = clamp((bd - 0.22) / 0.2); u += (0.5 + (sx < 0.5 ? -0.13 : 0.13) - u) * 0.95 * k; d = Math.min(d + 0.13 * k, Math.max(d, bd - 0.05)); } // steps into midfield, behind the ball
     else if (run === 'stay') d -= 0.07;
     else if (run === 'beyond') d += 0.15 * clamp((bd - 0.5) / 0.25);
     else if (run === 'hold') d -= 0.06;
@@ -145,6 +146,7 @@ function pressersOf(st, s, bd) {
 /** Near their own goal, defenders pick up the most dangerous attackers (nearest free defender, goal-side). Sets pl.mk. */
 const DANGER = [];
 function marking(st, s) {
+  const age = st.pos ? st.t - st.pos.t : 99; // an inverted full-back caught inside is busy getting back
   const o = st.sides[1 - s.idx];
   for (const q of s.onPitch) q.mk = null;
   DANGER.length = 0;
@@ -154,7 +156,7 @@ function marking(st, s) {
   if (DANGER.length > 1) DANGER.sort((a, b) => fl(o.idx, b.x) - fl(o.idx, a.x));
   for (const a of DANGER) {
     let best = null, bd = 18;
-    for (const q of s.onPitch) { if (q.role === 'GK' || q.pr || q.mk) continue; const k = dist(q.x, q.y, a.x, a.y) - (BACK.has(q.role) ? 4 : 0); if (k < bd) { bd = k; best = q; } }
+    for (const q of s.onPitch) { if (q.role === 'GK' || q.pr || q.mk || q.run === 'invert' && q.role === 'FB' && age < 7) continue; const k = dist(q.x, q.y, a.x, a.y) - (BACK.has(q.role) ? 4 : 0); if (k < bd) { bd = k; best = q; } }
     if (best) best.mk = a;
   }
 }
@@ -173,7 +175,7 @@ export function moveAll(st, dt) {
       if (pl === st.car) { pl.tx = null; continue; }
       let k = inPoss ? (age < 8 && !BACK.has(pl.role) ? 1 : 0.8) : 0.9;
       // Just lost it: how quickly the players ahead of the ball get back depends on how committed the side is.
-      if (!inPoss && age < 7 && !BACK.has(pl.role)) k *= lag;
+      if (!inPoss && age < 7 && (!BACK.has(pl.role) || pl.run === 'invert' && pl.role === 'FB')) k *= lag; // an inverted full-back is caught inside too
       const mk = pl.mk;
       if (pl.spT > st.t && !pl.pr) { pl.tx = pl.x; pl.ty = pl.y; pl.tk = 1; continue; } // holding a set-piece position
       if (pl.pr) { pl.tx = st.bx + (gx - st.bx) * 0.012; pl.ty = st.by + (0.5 - st.by) * 0.03; k = 1; }

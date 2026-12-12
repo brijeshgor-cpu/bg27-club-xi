@@ -865,7 +865,7 @@ function subPitchSheet(m) {
 
 // ---------- in-match player roles: positions, swaps and runs (this match only) ----------
 const SPX = x => 22 + x * 256, SPY = y => 386 - y * 380; // same pitch space as the pre-match tactics screen
-const RUN_DIR = { overlap: [0.1, 0.16], stay: [0, -0.07], beyond: [0, 0.17], hold: [0, -0.06], inside: [0.13, 0.08], outside: [0.09, 0.12], behind: [0, 0.15], drop: [0, -0.12] };
+const RUN_DIR = { overlap: [0.1, 0.16], invert: [0.14, 0.1], stay: [0, -0.07], beyond: [0, 0.17], hold: [0, -0.06], inside: [0.13, 0.08], outside: [0.09, 0.12], behind: [0, 0.15], drop: [0, -0.12] };
 
 /** A working copy of your players' spots and runs, edited in the tactics sheet and applied with Apply. */
 function initShape(m) {
@@ -897,7 +897,7 @@ function shapeArrow(a) {
   if (!runOf(a.role, a.run)) return '';
   let [dx, dy] = RUN_DIR[a.run];
   const sd = a.x < 0.5 ? -1 : 1;
-  if (a.run === 'inside') dx *= -sd; else if (a.run === 'overlap' || a.run === 'outside') dx *= sd;
+  if (a.run === 'inside' || a.run === 'invert') dx *= -sd; else if (a.run === 'overlap' || a.run === 'outside') dx *= sd;
   const x1 = SPX(a.x), y1 = SPY(a.y) - (dy > 0 ? 17 : -17), x2 = SPX(Math.max(0.03, Math.min(0.97, a.x + dx))), y2 = SPY(a.y + dy) - (dy > 0 ? 17 : -17);
   return `<path class="runa" d="M${x1.toFixed(1)} ${y1.toFixed(1)}L${x2.toFixed(1)} ${y2.toFixed(1)}" marker-end="url(#mRunHead)"/>`;
 }

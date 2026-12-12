@@ -67,6 +67,7 @@ test/live.mjs        live match: events agree with results, momentum built from 
 test/highlights.mjs  highlights: every goal gets one, counts per mode, well-formed scenes, results unchanged
 test/injury.mjs      injuries: open spot until you choose, assistant fills it at the next phase
 test/shape.mjs       in-match swaps, moved positions and runs: only the future changes, keeper stays, roles matter
+test/invert.mjs      inverted full-backs: inside with the ball, more possession and passes, more space conceded out wide
 test/shotbook.mjs    season shot book, heatmap mass and chance network agree with the engine
 test/analysis.mjs    phases and zones add up to the match; the model's expectation predicts what a change does
 test/assistant.mjs   live player stats match the engine, advice never changes the match and helps when followed
@@ -123,6 +124,8 @@ Every check in the suite passes. Known weaknesses:
 - **Wealth concentrates in the Premier Division.** About 10 of 80 clubs carry some debt at any time.
 
 ## Changelog
+
+- **Inverted full-backs.** Full-backs have a new run, Invert (before or during a match). In possession he moves inside into midfield, behind the ball; when the ball is lost he is caught inside, gets back more slowly and cannot pick up a runner for the first few seconds. Over 600 matches with both full-backs inverted: possession 49.9% → 51.6%, passes +10% and pass accuracy +1.9 points, central xG against −2%, but the opposition get into the wide areas behind him more often and their xG from the flanks rises about 9%. No change to matches where nobody inverts. New test: `node test/invert.mjs`.
 
 - **More kinds of highlight, set pieces and context.** Highlights now show how a chance came about: a cut-back from the byline, a one-two, a rebound after a save or block, a header from a cross, a high press winning the ball back, and a defender's misplaced pass, each with its own caption and arrows. Set pieces: corners show near- or far-post delivery on a curved path; a direct free kick shows the wall and a curled shot; a crossed free kick shows the delivery; a penalty shows the run-up and the keeper's dive. Short corners are not shown because the engine never plays them. The clock and highlight header follow the moment on screen, and after each highlight one line of context is added where it matters (an equaliser, a turnaround, a second goal or hat-trick, a keeper's third save, the woodwork again). The pitch is redrawn only while something moves; on a throttled phone profile frames stay at 60 fps (drawing about 0.3 ms a frame). Results are unchanged.
 
