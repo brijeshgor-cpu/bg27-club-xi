@@ -330,7 +330,7 @@ export function userShape(st, sideIdx, plan, text) {
     if (run !== (pl.run || null)) { pl.run = run; n++; }
   }
   if (!n) return false;
-  const ev = { t: st.t, min: st.minute, type: 'tactic', side: s.idx, from: { ...s.tactics }, to: { ...s.tactics }, shape: text || 'player roles', user: true, seg: st.seg, proj: [p0, projNow(st, s)] };
+  const ev = { t: st.t, min: st.minute, type: 'tactic', side: s.idx, from: { ...s.tactics }, to: { ...s.tactics }, shape: text || 'player roles', plan: plan.map(c => ({ ...c })), user: true, seg: st.seg, proj: [p0, projNow(st, s)] };
   push(st, ev);
   st.userActions.push(ev);
   return true;

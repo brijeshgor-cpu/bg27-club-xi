@@ -4,7 +4,7 @@
 //   model (tactics.projectXg) over the minutes left; substitution advice uses the same effectiveness
 //   measure the AI managers use. Nothing here changes the match: the manager decides.
 // - pauseReason: which moments Smart Pause stops for.
-import { teamRatings, projectXg, fatigueDrain, OPTIONS } from './tactics.js';
+import { teamRatings, projectXg, fatigueDrain, OPTIONS, tacticFam } from './tactics.js';
 import { roleRating, familiarity, conditionMult, formIndex } from './player.js';
 import { baseRating, shapeRating } from './engine.js';
 import { indexEvents, momentumAt } from './momentum.js';
@@ -88,7 +88,11 @@ export function tacticalAdvice(st, u, minute, score, knockout = false) {
   for (const k of Object.keys(DIM)) for (const v of OPTIONS[k]) {
     if (v === cur[k]) continue;
     if (k === 'press' && v === 'High' && rem > 30) continue; // the projection ignores fatigue, so only late on
-    const t = { ...cur, [k]: v }, pr = project(st, u, t, op.tactics, rem), ep = expectedPoints(sc, pr.xf, pr.xa, knockout);
+    const t = { ...cur, [k]: v }, pr = project(st, u, t, op.tactics, rem);
+    // A style the squad has barely played costs organisation the projection does not see (Phase 5 study: switching to
+    // an unfamiliar style mid-match concedes more than projected), so the assistant only suggests styles it knows.
+    if (k === 'style' && v !== 'Balanced' && tacticFam(me.club, t)[1] < 0.6) continue;
+    const ep = expectedPoints(sc, pr.xf, pr.xa, knockout);
     if (!best || ep > best.ep) best = { k, v, t, ep, pr };
   }
   if (!best || best.ep - ep0 < 0.1) return null;

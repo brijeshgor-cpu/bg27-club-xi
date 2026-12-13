@@ -10,6 +10,7 @@ import { INVEST } from '../core/finance.js';
 import { askingPrice, potentialRange, willJoin, fmtMoney, WINDOW, MAX_SQUAD, MIN_SQUAD } from '../core/transfers.js';
 import * as N from '../core/negotiation.js';
 import * as R from '../core/reports.js';
+import * as WI from '../core/whatif.js';
 import * as M from '../core/manager.js';
 import * as B from '../core/board.js';
 const { joinMargin } = M;
@@ -957,6 +958,13 @@ const A = {
     C.addNews(S.career, `Board approves investment: ${v.label.toLowerCase()} upgraded.`, 'good'); toast('Investment complete'); autosave();
   },
   postTab: d => { S.post.tab = d.k; },
+  whatIf: async () => {
+    const p = S.post; if (!p || p.wiBusy || p.whatif) return;
+    const D = WI.decisions(p.result.userActions || []).slice(0, 3), out = [];
+    p.wiBusy = true; p.wiDone = 0; render();
+    for (const d of D) { await new Promise(r => setTimeout(r, 30)); out.push(WI.whatIf(p.cfgJson, p.u, p.result.userActions, d, 10)); p.wiDone = out.length; if (S.post === p) render(); }
+    p.whatif = out; p.wiBusy = false; if (S.post === p) render();
+  },
   postDone: () => { S.post = null; S.view = 'home'; },
   playMenu: () => { if (S.busy) return; S.sheet = { type: 'play' }; },
   play: d => { if (S.busy) return; S.prefs.speed = d.mode; Save.setPref('speed', d.mode); S.sheet = null; startMatch(S, d.mode); },
