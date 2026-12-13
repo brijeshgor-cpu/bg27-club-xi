@@ -36,10 +36,11 @@ export function startMatch(S, mode) {
   S.busy = true;
   const tbl = C.divTable(c, C.userClub(c).division);
   const before = { snap: snapshot(c), pos: tbl[0].p ? tbl.findIndex(r => r.id === c.userClubId) + 1 : null };
+  const cfgJson = JSON.stringify(cfg); // the kick-off state, for the post-match what-if replays
   const st = createMatch({ ...cfg, record: true });
   const names = [cfg.home.club.name, cfg.away.club.name];
   const m = {
-    cfg, st, mode, u: cfg.userSide, names, before, seg: 0, segEv: [], revealed: [], feed: [], score: [0, 0],
+    cfg, cfgJson, st, mode, u: cfg.userSide, names, before, seg: 0, segEv: [], revealed: [], feed: [], score: [0, 0],
     paused: false, speed: mode === 'quick' ? 4 : 1, tab: 'live', done: false, applied: false,
     fq: [], fqi: 0, frames: [], prevF: null, ct: 0, segT0: 0, segEnd: 0, possT: [0, 0], acts: [new Map(), new Map()], actsV: 0,
     hq: [], hl: null, hlMinT: -1, hlMode: S.prefs.highlights || 'key', hlFast: S.prefs.hlSpeed === 'fast',
@@ -68,7 +69,7 @@ async function conclude(S) {
   const summary = C.processRound(c, { round: m.cfg.round, season: m.cfg.season, phase: m.cfg.phase, result });
   if (!summary) { S.busy = false; toast('This match was already played'); S.view = 'home'; render(); return; }
   const tbl = C.divTable(c, C.userClub(c).division);
-  S.post = { result, cfg: m.cfg, u: m.u, names: m.names, before: m.before, posAfter: tbl.findIndex(r => r.id === c.userClubId) + 1, review: managerReview(result, m.u), summary, tab: 'summary', kind: m.cfg.fx.kind };
+  S.post = { result, cfg: m.cfg, u: m.u, names: m.names, before: m.before, posAfter: tbl.findIndex(r => r.id === c.userClubId) + 1, review: managerReview(result, m.u), cfgJson: m.cfgJson, whatif: null, summary, tab: 'summary', kind: m.cfg.fx.kind };
   S.match = null; S.busy = false; S.view = 'post'; S.sheet = null;
   await autosave();
   render();

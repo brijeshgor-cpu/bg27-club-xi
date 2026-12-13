@@ -7,6 +7,8 @@ export const TRAINING = {
   Defence: { attr: ['def'], desc: 'Improves defensive development' },
   Passing: { attr: ['pas'], desc: 'Improves midfield development' },
   Fitness: { attr: ['sta'], desc: 'Improves stamina over time' },
+  Finishing: { attr: [], ex: ['fin', 'com'], desc: 'Sharper finishing and composure in front of goal' },
+  Tactics: { attr: [], desc: 'Learns your formation and style faster; new signings settle quicker' },
   Recovery: { attr: [], desc: 'Restores additional fitness' },
   Bonding: { attr: [], desc: 'Improves morale and chemistry' },
 };
@@ -25,6 +27,13 @@ export function trainRound(players, training, facilities, minutesById, rng, log 
     if (training.focus === 'Bonding') p.morale = Math.min(95, Math.round(p.morale + 2.5));
     if (!p.injury && rng.chance(0.004 * I.injury * (p.fitness < 75 ? 1.6 : 1))) { p.injury = rng.int(1, 3); notes.push(`${p.name} picked up a knock in training (${p.injury} match${p.injury > 1 ? 'es' : ''}).`); }
     // Development
+    if (T.ex && p.pos !== 'GK') {
+      // Finishing work: the hidden attributes behind shooting. Capped, and young players learn fastest.
+      const play = minutesById[p.id] ? 1 : 0.7, fac = 1 + 0.15 * (facilities.training - 1), k = rng.pick(T.ex);
+      p.exb ||= {};
+      if ((p.exb[k] || 0) < 8 && rng.chance(0.07 * I.grow * Math.max(0.3, ageGrowth(p.age)) * play * fac)) { p.exb[k] = (p.exb[k] || 0) + 1; log.push({ id: p.id, attr: k }); }
+      continue;
+    }
     if (p.ovr >= p.potential || !T.attr.length || p.pos === 'GK' && training.focus !== 'Fitness') {
       if (p.pos === 'GK' && p.ovr < p.potential && rng.chance(0.05 * I.grow * ageGrowth(p.age))) { p.gk = Math.min(99, p.gk + 1); refresh(p); log.push({ id: p.id, attr: 'gk' }); }
       continue;

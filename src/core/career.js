@@ -201,16 +201,29 @@ export function matchConfig(c, mode) {
   const mine = { club: me, players: squad(c), xi: c.lineup.xi, subs: c.lineup.subs, tactics: { ...c.tactics }, auto: { subs: mode !== 'interactive', tactics: false } };
   const theirs = { club: opp.club, players: squad(c, opp.club.id), xi: opp.xi, subs: opp.subs, tactics: opp.tactics, auto: { subs: true, tactics: true } };
   const userHome = fx.h === c.userClubId;
-  return { seed: `${c.seed}|${c.season}|${c.round}|${fx.h}|${fx.a}${fx.cup ? '|cup' : ''}`, phase: fx.cup ? 'cup' : 'league', neutral: !!fx.neutral, home: userHome ? mine : theirs, away: userHome ? theirs : mine, userSide: userHome ? 0 : 1, round: c.round, season: c.season, fx };
+  return { seed: fixtureSeed(c, fx), fill: fillOf(c, fx.h), phase: fx.cup ? 'cup' : 'league', neutral: !!fx.neutral, home: userHome ? mine : theirs, away: userHome ? theirs : mine, userSide: userHome ? 0 : 1, round: c.round, season: c.season, fx };
 }
 
 // AI matches depend only on the two squads and their own seeded stream, so the live view can play them in the
 // background while you watch your match (a phase at a time) and processRound picks up the finished results.
+/** The seed of the user's match: fixes the match, and with it the referee (engine.refereeOf). */
+export const fixtureSeed = (c, fx) => `${c.seed}|${c.season}|${c.round}|${fx.h}|${fx.a}${fx.cup ? '|cup' : ''}`;
+
+/** How full the home ground is expected to be: a side near the top draws bigger crowds (as in finance.js). */
+const fillCache = { k: null, m: null };
+function fillOf(c, clubId) {
+  const k = `${c.season}|${c.round}`;
+  if (fillCache.k !== k || fillCache.c !== c) {
+    fillCache.k = k; fillCache.c = c; fillCache.m = new Map();
+    for (let d = 0; d < 4; d++) { const t = divTable(c, d); if (t[0]?.p) t.forEach((r, i) => fillCache.m.set(r.id, Math.min(1, 0.62 + 0.3 * (1 - i / Math.max(1, t.length - 1))))); }
+  }
+  return fillCache.m.get(clubId) ?? 0.77;
+}
 const aiKey = (c, fx, tag) => `${c.seed}|${c.season}|${c.round}|${fx.h}|${fx.a}${tag}`;
 function aiConfig(c, fx, tag) {
   const h = clubById(c, fx.h), a = clubById(c, fx.a);
   const [hs, as] = setupPair(h, squad(c, h.id), a, squad(c, a.id), stream(c.seed, c.season, c.round, 'setup', fx.h, fx.a, tag));
-  return { seed: aiKey(c, fx, tag), neutral: !!fx.neutral, home: { club: h, players: squad(c, h.id), xi: hs.xi, subs: hs.subs, tactics: hs.tactics }, away: { club: a, players: squad(c, a.id), xi: as.xi, subs: as.subs, tactics: as.tactics } };
+  return { seed: aiKey(c, fx, tag), fill: fillOf(c, fx.h), neutral: !!fx.neutral, home: { club: h, players: squad(c, h.id), xi: hs.xi, subs: hs.subs, tactics: hs.tactics }, away: { club: a, players: squad(c, a.id), xi: as.xi, subs: as.subs, tactics: as.tactics } };
 }
 const aiDone = new Map(); let aiRun = null;
 function aiMatch(c, fx, tag = '') {
@@ -319,6 +332,10 @@ export function processRound(c, userRes) {
   const mins = {}; if (summary.user) for (const r of summary.user.res.players) if (r.side === (summary.user.fx.h === club.id ? 0 : 1)) mins[r.id] = r.mins;
   const sq = squad(c), fitBefore = sq.reduce((t, p) => t + p.fitness, 0) / Math.max(1, sq.length), injBefore = new Set(sq.filter(p => p.injury).map(p => p.id)), tlog = [];
   for (const n of trainRound(sq, c.training, club.facilities, mins, rng, tlog)) addNews(c, n);
+  if (c.training.focus === 'Tactics') { // a week on the training ground: half a match of learning, and new signings settle
+    learnTactics(club, c.tactics, null); const f = club.fam; if (f) for (const [m, k] of [[f.f, c.tactics.formation], [f.s, c.tactics.style]]) m[k] = +(m[k] - (1 - m[k]) * 0.04).toFixed(3); // learnTactics adds 12%; take back a third
+    for (const p of sq) if (p.chem && p.chem.club === club.id && p.chem.n < 10) p.chem.n += 1;
+  }
   trainingReport(c, sq, tlog, sq.filter(p => p.injury && !injBefore.has(p.id)).map(p => p.id), fitBefore);
   { // Morale drivers: playing time, listing, contracts (results are applied with the match).
     let outcome = null; const ratings = {};

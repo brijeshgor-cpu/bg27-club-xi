@@ -6,6 +6,8 @@ import { badge } from './badge.js';
 import { esc, ratingCls } from './util.js';
 import { momentumSvg, xgTimelineSvg, xgLegend } from './match.js';
 import { markers } from '../core/momentum.js';
+import { decisions, whatIfText } from '../core/whatif.js';
+import { refereeLabel } from '../core/engine.js';
 import { shotMapBlock, zonesHtml, phasesHtml, oppChangesHtml, keyMomentsHtml, spellsHtml, halvesHtml, networkBlock } from './analysis.js';
 
 export function renderPost(S) {
@@ -26,6 +28,7 @@ export function renderPost(S) {
     const mom = r.momentum ? `<div class="h2">Match momentum</div><div class="mmom">${momentumSvg({ u, markSel: null }, r.momentum.map((v, i) => ({ from: i * 2 + 1, to: i * 2 + 2, v: u === 0 ? v : -v })), markers(r.events, 90), 90)}</div>` : '';
     body = `${mom}<div class="h2">Manager Review</div>
     ${p.review.length ? p.review.map(v => `<div class="rv ${v.tone}"><div class="t"><span class="dot"></span>${esc(v.title)}</div><p>${esc(v.text)}</p></div>`).join('') : '<div class="rv"><p>A routine match: nothing in the data stood out for better or worse.</p></div>'}
+    ${whatIfBlock(p)}
     ${motm ? `<div class="h2">Player of the match</div><div class="card motm">${badge(motm.side === 0 ? h : a, 36, { user: motm.side === u })}<div class="grow" style="flex:1"><div style="font-weight:700;font-size:18px">${esc(motm.name)}</div><div class="sm muted">${esc(motm.side === 0 ? h.name : a.name)}</div></div><span class="ratingchip hi" style="font-size:20px">${motm.rating.toFixed(1)}</span></div>` : ''}
     ${p.summary?.cupResult ? `<div class="h2">${C.CUP_NAME}</div><div class="card"><div style="font-size:22px;font-weight:800" class="${p.summary.cupResult.won ? '' : 'red'}">${p.summary.cupResult.trophy ? 'Cup winners!' : p.summary.cupResult.won ? `Through to the ${esc(p.summary.cupResult.next.toLowerCase())}` : 'Knocked out'}</div><div class="sm muted">${p.summary.cupResult.won && !p.summary.cupResult.trophy ? 'The draw is on the League › Cup tab.' : ''}</div></div>` : `<div class="h2">League</div><div class="card row between"><div><div class="sm muted">${p.kind === 'league' ? 'Position' : esc(p.kind)}</div><div style="font-size:28px;font-weight:800">${C.ordinal(p.posAfter)}</div></div><div class="sm ${posDelta > 0 ? '' : posDelta < 0 ? 'red' : 'muted'}" style="font-weight:600;display:flex;align-items:center;gap:4px">${posDelta ? icon(posDelta > 0 ? 'arrowUp' : 'arrowDown') : ''}${posDelta ? `${Math.abs(posDelta)} place${Math.abs(posDelta) > 1 ? 's' : ''}` : p.before.pos == null ? 'First table of the season' : 'No change'}</div></div>`}
     ${boardCard(p.summary?.board)}
@@ -46,7 +49,7 @@ export function renderPost(S) {
     <div class="h2">Spells on top <small>by momentum</small></div>${spellsHtml(r.events, r.log, u, p.names)}
     <div class="h2">Half by half</div>${halvesHtml(r.events, r.log, u, p.names)}`;
   } else {
-    body = `<div class="h2">Expected goals <small>cumulative</small></div><div class="mxgt">${xgLegend(r.events, u, p.names)}${xgTimelineSvg(r.events, u, 90)}</div><div style="margin-top:8px">${sl('Possession', s[0].poss, s[1].poss, v => v + '%')}${sl('Shots', s[0].shots, s[1].shots)}${sl('On target', s[0].onTarget, s[1].onTarget)}${sl('Expected goals', s[0].xg, s[1].xg, v => v.toFixed(2))}${sl('Saves', s[0].saves, s[1].saves)}${sl('Corners', s[0].corners, s[1].corners)}${sl('Fouls', s[0].fouls, s[1].fouls)}${sl('Yellow cards', s[0].yellows, s[1].yellows)}${sl('Red cards', s[0].reds, s[1].reds)}</div>${r.referee ? `<p class="note">Referee: ${r.referee >= 1.12 ? 'strict, quick to book' : r.referee <= 0.9 ? 'lenient, lets the game flow' : 'average'}${r.crowd >= 1.12 ? ' · a big, loud crowd' : r.crowd && r.crowd <= 0.85 ? ' · a small crowd' : ''}.</p>` : ''}
+    body = `<div class="h2">Expected goals <small>cumulative</small></div><div class="mxgt">${xgLegend(r.events, u, p.names)}${xgTimelineSvg(r.events, u, 90)}</div><div style="margin-top:8px">${sl('Possession', s[0].poss, s[1].poss, v => v + '%')}${sl('Shots', s[0].shots, s[1].shots)}${sl('On target', s[0].onTarget, s[1].onTarget)}${sl('Expected goals', s[0].xg, s[1].xg, v => v.toFixed(2))}${sl('Saves', s[0].saves, s[1].saves)}${sl('Corners', s[0].corners, s[1].corners)}${sl('Fouls', s[0].fouls, s[1].fouls)}${sl('Yellow cards', s[0].yellows, s[1].yellows)}${sl('Red cards', s[0].reds, s[1].reds)}</div>${r.referee ? `<p class="note">Referee: ${refereeLabel(r.referee)}${r.crowd >= 1.12 ? ' · a big, loud crowd' : r.crowd && r.crowd <= 0.85 ? ' · a small crowd' : ''}.</p>` : ''}
     <div class="h2">Shot map <small>sized by xG</small></div><div class="card">${shotMapBlock(r.events, u, p.names, p.shotSel, p.shotMode || 'dots')}</div>
     <div class="h2">Attacking zones</div>${zonesHtml(r.events, r.lanes, u, p.names)}
     <div class="h2">Chances by type</div><div class="list">${['buildup', 'counter', 'press', 'direct', 'setpiece'].map(k => `<div class="li"><div class="grow t">${{ buildup: 'Build-up play', counter: 'Counter-attacks', press: 'High turnovers', direct: 'Long balls', setpiece: 'Set pieces' }[k]}</div><span class="num sm">${s[0].byType[k].shots} · ${s[0].byType[k].xg.toFixed(2)}</span><span class="muted">|</span><span class="num sm">${s[1].byType[k].shots} · ${s[1].byType[k].xg.toFixed(2)}</span></div>`).join('')}</div><p class="note">Shots · xG for each side.</p>`;
@@ -68,4 +71,13 @@ function boardCard(b) {
   const ult = u ? (u.issued ? `<b class="red">Ultimatum:</b> ${u.need} points from the next ${u.matches} league matches, or you are sacked.` : u.passed ? `<b>Ultimatum met</b> with ${u.pts} points. The board backs you for now.` : `Ultimatum: ${u.pts} of ${u.need} points, ${u.matches - u.played} match${u.matches - u.played === 1 ? '' : 'es'} left.`) : '';
   if (!r && !ult) return '';
   return `<div class="h2">The board</div><div class="card">${r ? `<div style="font-weight:800;font-size:18px">Board review: ${esc(r.status)}</div><ul class="rv-lines">${r.lines.map(l => `<li>${esc(l)}</li>`).join('')}</ul>` : ''}${ult ? `<p class="sm" style="margin:${r ? '10px' : '0'} 0 0">${ult}</p>` : ''}</div>`;
+}
+
+/** Your decisions, replayed: what the rest of the match looked like with and without each one. */
+function whatIfBlock(p) {
+  const D = p.cfgJson ? decisions(p.result.userActions || []).slice(0, 3) : [];
+  if (!D.length) return '';
+  const label = d => d.acts.map(a => a.type === 'sub' ? `${a.name} on for ${a.name2}` : a.plan ? 'the change to player roles' : `the switch to ${Object.keys(a.to).filter(k => a.to[k] !== a.from[k]).map(k => String(a.to[k]).toLowerCase()).join(', ') || 'new tactics'}`).join(' and ');
+  if (!p.whatif) return `<div class="h2">What if?</div><div class="card"><p class="sm" style="margin:0 0 10px">One match is mostly chance. Replay the rest of it ten times from each of your decisions, with and without it, to see what it really did.</p><button class="btn ghost" data-act="whatIf" ${p.wiBusy ? 'disabled' : ''}>${p.wiBusy ? `Replaying… ${p.wiDone || 0}/${D.length}` : `Replay my ${D.length === 1 ? 'decision' : `${D.length} decisions`}`}</button></div>`;
+  return `<div class="h2">What if? <small>10 replays each</small></div>${p.whatif.map((w, i) => { const tone = Math.abs(w.dPts) > 2 * w.se && Math.abs(w.dPts) >= 0.1 ? (w.dPts > 0 ? 'good' : 'bad') : 'neutral'; return `<div class="rv ${tone}"><div class="t"><span class="dot"></span>${w.min}': ${esc(label(D[i]))}</div><p>${esc(whatIfText(w, 'It'))}</p></div>`; }).join('')}`;
 }

@@ -512,3 +512,121 @@ something. Home advantage (+0.39) is close to real (about +0.45).
 7. Big-moment and Leader traits are too rare in play to measure; Flair is a slight net cost.
 8. Carried over: possession spread narrower than real; a squad does not lean measurably more on its style's key attribute.
 
+
+## 24. Projection check and what-if replays (5a)
+
+**The Phase 4 projection failure was a weak test, not a wrong model.** The old check compared the projection's
+predicted change with the actual change in one noisy match. A study of 2,560 replays with common random numbers (the
+same match replayed from the decision minute with and without the change, same random stream) gives a slope of
+0.87 ± 0.10: the model gets the size of a change about right and oversells it by about an eighth. `test/analysis.mjs`
+now fits a regression through the origin that pools xG for and against (over 1,000 points), and passes when the slope
+is clearly positive and under 2.
+
+**What-if replays** (`src/core/whatif.js`). After a match the manager can ask what each of his in-match decisions
+(substitution, shape, tactics; the last ten minutes are skipped) was worth. The match is replayed from the decision's
+segment, with and without it, 10–12 times each, reseeding the random stream at that segment so both arms see the same
+luck; later decisions are left out of both arms. The original match is reproduced exactly when nothing changes (12/12).
+The verdict uses points if significant, otherwise net xG, otherwise says it made no clear difference. About 1 second per
+decision on a desktop; at most three decisions are offered.
+
+Known bias, recorded not fixed: the projection overstates Attacking mentality's xG for (about ×2), and a mid-match
+switch to an unfamiliar style concedes more than it predicts.
+
+## 25. Match load and substitutions (5a)
+
+Season fitness drains slowly and recovers between matches. Phase 5 adds **match load** (`pl.load`), the acute tiredness
+built up in this match only: each segment adds what it drained. It costs effective attributes and decision quality as
+a square (`0.25 × (load/20)²`), so it is small for 60 minutes and real late on, most of all for pressers. A substitute
+starts fresh at load 0.
+
+AI managers and the assistant now pick substitutions on load as well as fitness (a starter's value is discounted by
+its load), and the assistant warns about a booked defender or holding midfielder when the player is hot-headed or the
+referee is strict, from 30 to 80 minutes, if there is a bench option of similar quality.
+
+**High press and match load (one pass).** The first verification run showed match load double-charging a high press:
+its drain (×2.1) went into fitness as in Phase 4 *and* into the squared load, so high press fell to −0.20 points
+(net xG −0.30) against low press, a dominated option. Match load now builds at the medium-press rate (`dMed` in
+`endSegment`); the press still costs through fitness. After: −0.09 points (n.s.), xG for +0.28*, against +0.31*,
+and the cost shows late (xG against after 70' +0.09*).
+
+Gegenpressing drains fitness faster (×1.5, was ×1.35): one tuning pass, after a balance sweep showed the top five
+combinations against a random field were all Gegenpressing. Season check (16 careers each, about 600 matches, same
+club): Gegenpressing vs Balanced was +0.11 points a game before (1.467 vs 1.359), +0.05 after (1.283 vs 1.234; the
+standard error of the difference is about 0.07). Recorded; not tuned further.
+
+## 26. Management integration (5b)
+
+- **Training:** two new focuses. *Finishing* raises the hidden finishing and composure attributes (training bonus capped
+  at +8). *Tactics* speeds up learning the formation and style (a third more each round) and helps unsettled players
+  gel. Both cost the usual fitness and give nothing else.
+- **Recruitment by fit** (`src/core/scouting.js`): every player outside your squad is judged against your side: the
+  role he would play, whether he would start (2+ better than your current player there), rotate or be depth, whether he
+  suits your style's key attributes, and his personality. Shown in market rows and on the player page.
+- **Referees are known before the match**: the referee's strictness comes from the fixture's seed, so the opponent
+  sheet can name a strict or lenient referee in advance.
+- **Attendance follows the table:** a ground fills from 62% (bottom) to 92% (top) of capacity, and the crowd's lift
+  scales with it.
+- **Opponent sheet** lists personality strengths and weaknesses (hot-headed defenders, erratic players, leaders,
+  big-moment players).
+- The assistant stops suggesting a playing style the squad knows less than 60%.
+
+## 27. Phase 5 final: calibration, experiments, still wrong (engine 5.0)
+
+Baseline, 1,600 matches (engine / real; 400 a division, so ±0.17 goals):
+
+| | Premier | Championship | League One | League Two |
+|---|---|---|---|---|
+| Goals | 3.28 / 2.94 | 2.60 / 2.55 | 3.06 / 2.62 | 2.59 / 2.57 |
+| Draws | 29.0% / 22.2% | 34.3% / 26.6% | 27.8% / 25.4% | 33.0% / 27.1% |
+| Fouls | 18.6 / 21.3 | 17.8 / 22.3 | 19.2 / 22.9 | 21.7 / 22.4 |
+| Yellows | 3.66 / 3.68 | 3.58 / 3.69 | 3.55 / 3.60 | 4.09 / 3.54 |
+| First-half goal share | 48.1% / 44.7% | 45.0% / 43.9% | 50.0% / 44.6% | 46.9% / 45.2% |
+
+Fairness (4,000 mirror matches): first side 34.1% vs second 33.5%, goal difference 0.02 ± 0.05; home vs away
+40.9% / 27.3%. No sign of scripting (conceding within 5 minutes of scoring 6.4% vs 7.8% base rate).
+
+Paired experiments, 800 pairs (points; * = significant at 95%). The first four rows are from the verification run after the high-press pass; the rest are from the run before it (the pass changes only how a high press builds match load):
+
+| Decision | Points | xG for | xG against |
+|---|---|---|---|
+| High vs low press | −0.09 | +0.28* | +0.31* |
+| Gegenpressing vs Balanced | +0.07 | +0.19* | +0.15* |
+| Substitutions vs none (Phase 4: −0.01, xG +0.00) | +0.05 | +0.07* | −0.04 |
+| Fit XI vs tired (72) | +0.52* | +0.38* | −0.32* |
+| Possession / Tiki-taka vs Balanced | −0.09 / −0.19* | −0.18* / −0.09* | −0.12* / −0.06 |
+| Counter-attacking / Direct vs Balanced | +0.05 / +0.05 | +0.13* / +0.15* | −0.05 / +0.03 |
+| Wing play / Low block vs Balanced | −0.13* / −0.12* | −0.07* / −0.17* | −0.02 / −0.15* |
+| Attacking / Defensive mentality | +0.04 / +0.04 | +0.28* / −0.25* | +0.34* / −0.22* |
+| Natural positions vs out of position | +0.49* | +0.49* | −0.19* |
+| Familiarity settled vs new | +0.17* | +0.11* | −0.01 |
+| Home vs away | +0.37* | +0.32* | −0.31* |
+| Passers +8 vs −8: Balanced / Tiki-taka / Possession | +0.56* / +0.61* / +0.55* | | |
+| Forwards' pace +10 vs −10: Balanced / Counter-attacking | +0.17* / +0.22* | | |
+| Big home crowd vs small | +0.09 | +0.13* | −0.02 |
+| Traits (Flair, Hot-head, Tireless, Big-moment, Leader, Erratic) | all within ±0.06, n.s. | | |
+
+Three styles land just past the 95% line below Balanced (Tiki-taka, Wing play, Low block), but their xG changes are
+small and nearly balanced, and with 34 tests one or two such results are expected by chance. Phase 4 had every style
+within ±0.11. Recorded as the first thing to re-check in Phase 6 with more pairs; not tuned.
+
+**Test suite (once, engine 5.0):** all 22 test files pass. Two checks were at the edge of their noise and now use
+bigger samples: `assistant` (tactical advice cases were 34 of the 60 needed, since the assistant no longer suggests
+styles the squad barely knows; with six replays per fixture: 68 cases, +0.088 ± 0.136 xG, passes) and `shape`
+(centre-back/striker swap at 240 matches cost 10.2 xG against a 12 threshold; at 480 matches it costs 57 against 24).
+`test/calibrate.mjs` 20,000 matches: two known failures. Draws 29.2% (band 22–28%). Tactical balance: the best
+combination is +0.30 ppg over the average of all combinations against a random field (Phase 4: +0.32); the top five
+are now spread over Counter-attacking, Gegenpressing and Direct (Phase 4: all Gegenpressing), and the best one has
+weak matchups (1.35 against Gegenpressing).
+
+**Still wrong, in priority order (input for Phase 6):**
+1. **Draws 28–34%** (real 22–27%); favourites lose 27–30% (real 20–27%). The largest remaining gap.
+2. **Goals high in two divisions:** League One +17% (3.06 vs 2.62), Premier +12% (3.28 vs 2.94, home goals 1.91 vs
+   1.61 since crowds fill with league position). Within the sanity band at this sample size; check with 2,400 matches.
+3. **Styles vs Balanced:** Tiki-taka −0.19*, Wing play −0.13*, Low block −0.12*: re-check with 2,000 pairs. Related:
+   the calibrate balance sweep's best combination is +0.30 ppg over the field (threshold 0.3).
+4. **Fouls about 15% low** in the top three divisions; cards right.
+5. **First-half goal share** 45–50% (real 44–45%).
+6. **Projection bias:** Attacking mentality's xG for is overstated (about ×2); an unfamiliar mid-match style concedes
+   more than predicted. What-if replays measure the real effect, so the manager can see it.
+7. **Traits** too rare in play to measure (all n.s.).
+8. Carried over: possession spread narrower than real.

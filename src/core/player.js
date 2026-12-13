@@ -147,7 +147,8 @@ function exOffsets(p) {
 const cl99 = v => Math.max(5, Math.min(97, v));
 /** A player's internal attributes now (from his current visible attributes). */
 export function exAttr(p) {
-  const a = p.attr || { att: 40, def: 40, pas: 40, pac: 40, sta: 40 }, o = exOffsets(p);
+  const a = p.attr || { att: 40, def: 40, pas: 40, pac: 40, sta: 40 }, o0 = exOffsets(p), b = p.exb; // exb: what training has added (development.js)
+  const o = b ? Object.fromEntries(Object.keys(o0).map(k => [k, o0[k] + (b[k] || 0)])) : o0;
   return {
     fin: cl99(a.att + o.fin), dri: cl99(0.6 * a.att + 0.4 * a.pac + o.dri), hea: cl99(0.5 * a.att + 0.5 * a.def + o.hea),
     str: cl99(0.5 * a.def + 0.5 * a.sta + o.str), com: cl99((p.pos === 'GK' ? 0.6 * (p.gk || 60) + 0.4 * a.pas : 0.4 * a.pas + 0.3 * a.att + 0.3 * a.def) + o.com),

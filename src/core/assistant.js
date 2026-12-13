@@ -4,8 +4,8 @@
 //   model (tactics.projectXg) over the minutes left; substitution advice uses the same effectiveness
 //   measure the AI managers use. Nothing here changes the match: the manager decides.
 // - pauseReason: which moments Smart Pause stops for.
-import { teamRatings, projectXg, fatigueDrain, OPTIONS } from './tactics.js';
-import { roleRating, familiarity, conditionMult, formIndex } from './player.js';
+import { teamRatings, projectXg, fatigueDrain, OPTIONS, tacticFam } from './tactics.js';
+import { roleRating, familiarity, conditionMult, formIndex, hasTrait } from './player.js';
 import { baseRating, shapeRating } from './engine.js';
 import { indexEvents, momentumAt } from './momentum.js';
 import { phases, impacts, changeWords } from './analysis.js';
@@ -67,7 +67,7 @@ export function expectedPoints(score, xa, xb, knockout = false) {
   return ep;
 }
 
-const effOf = (p, role, fit) => roleRating(p, role) * familiarity(p.pos, role) * conditionMult(fit, p.morale, formIndex(p));
+const effOf = (p, role, fit, load = 0) => roleRating(p, role) * familiarity(p.pos, role) * conditionMult(fit, p.morale, formIndex(p)) * (1 - 0.18 * 0.25 * (load / 20) ** 2); // load: match fatigue (sim.js acute)
 const last = n => n.split(' ').slice(-1)[0];
 const pct = v => `${Math.round(v * 100)}%`;
 const DIM = { mentality: 'mentality', style: 'style', press: 'pressing', width: 'width' };
@@ -88,7 +88,11 @@ export function tacticalAdvice(st, u, minute, score, knockout = false) {
   for (const k of Object.keys(DIM)) for (const v of OPTIONS[k]) {
     if (v === cur[k]) continue;
     if (k === 'press' && v === 'High' && rem > 30) continue; // the projection ignores fatigue, so only late on
-    const t = { ...cur, [k]: v }, pr = project(st, u, t, op.tactics, rem), ep = expectedPoints(sc, pr.xf, pr.xa, knockout);
+    const t = { ...cur, [k]: v }, pr = project(st, u, t, op.tactics, rem);
+    // A style the squad has barely played costs organisation the projection does not see (Phase 5 study: switching to
+    // an unfamiliar style mid-match concedes more than projected), so the assistant only suggests styles it knows.
+    if (k === 'style' && v !== 'Balanced' && tacticFam(me.club, t)[1] < 0.6) continue;
+    const ep = expectedPoints(sc, pr.xf, pr.xa, knockout);
     if (!best || ep > best.ep) best = { k, v, t, ep, pr };
   }
   if (!best || best.ep - ep0 < 0.1) return null;
@@ -107,7 +111,7 @@ export function subAdvice(st, u, minute, used = new Set()) {
       const v = effOf(p, pl.role, p.fitness); if (v > bv) { bv = v; best = p; }
     }
     if (!best) continue;
-    const gain = bv / effOf(pl.p, pl.role, pl.fit);
+    const gain = bv / effOf(pl.p, pl.role, pl.fit, pl.load);
     if (gain < 1.03) continue;
     used.add(best.id);
     out.push({ out: pl, in: best, gain });
@@ -130,6 +134,21 @@ export function insights(ctx) {
     list.push({ id: `sub:${a.out.p.id}`, tone: a.out.fit < 75 ? 'warn' : 'tip', score: (a.gain - 1) * 8 + Math.max(0, 85 - a.out.fit) / 40,
       title: a.out.fit < 85 ? `${last(a.out.p.name)} is tiring` : `Fresh legs for ${last(a.out.p.name)}`, text: `Fitness ${Math.round(a.out.fit)}. ${a.in.name} would be about ${pct(a.gain - 1)} more effective as ${a.out.role} right now.`,
       act: { type: 'sub', out: a.out.p.id, in: a.in.id } });
+  }
+  // A booked player at risk: a strict referee or a hot head, in a role that has to make challenges.
+  if (!me.auto.subs && me.subsUsed < 5 && minute >= 30 && minute <= 80) {
+    for (const pl of me.onPitch) {
+      if (!pl.yellow || !['CB', 'FB', 'WB', 'DM'].includes(pl.role)) continue;
+      const hot = hasTrait(pl.p, 'hothead'), strict = (st.ref ?? 1) >= 1.12;
+      if (!hot && !strict) continue;
+      let best = null, bv = 0;
+      for (const p of me.bench) { if (me.usedBench.has(p.id) || p.injury) continue; const v = effOf(p, pl.role, p.fitness); if (v > bv) { bv = v; best = p; } }
+      if (!best || bv / effOf(pl.p, pl.role, pl.fit, pl.load) < 0.9) continue;
+      list.push({ id: `card:${pl.p.id}`, tone: 'warn', score: 0.9 + (hot && strict ? 0.4 : 0),
+        title: `${last(pl.p.name)} is on a yellow`, text: `${hot && strict ? 'Hot-headed, and the referee is strict' : hot ? 'He is hot-headed' : 'The referee is strict'}: one more foul could leave you with ten men. ${best.name} could take his place as ${pl.role}.`,
+        act: { type: 'sub', out: pl.p.id, in: best.id } });
+      break;
+    }
   }
   // Tactics, from the engine's projection.
   const adv = tacticalAdvice(st, u, minute, score, knockout);

@@ -136,13 +136,13 @@ export function inMatchPolicy(side, opp, minute, rng, { tactics = true } = {}) {
   // Substitutions: only when the fresh player is genuinely better right now.
   if (minute >= 55 && side.subsUsed < 5) {
     const eff = (p, role, fit) => roleRating(p, role) * familiarity(p.pos, role) * conditionMult(fit, p.morale, 0);
-    const cands = side.onPitch.filter(s => s.role !== 'GK' && s.fit < 82).sort((a, b) => a.fit - b.fit);
+    const cands = side.onPitch.filter(s => s.role !== 'GK' && (s.fit < 82 || (s.load || 0) > 12)).sort((a, b) => (a.fit - 2 * (a.load || 0)) - (b.fit - 2 * (b.load || 0)));
     let made = 0;
     for (const s of cands) {
       if (side.subsUsed + made >= 5 || made >= 2) break;
       const inP = bestBench(side, s.role);
       if (!inP) continue;
-      const gain = eff(inP, s.role, inP.fitness) / eff(s.p, s.role, s.fit);
+      const gain = eff(inP, s.role, inP.fitness) / (eff(s.p, s.role, s.fit) * (1 - 0.045 * ((s.load || 0) / 20) ** 2)); // match fatigue counts too (sim.js acute)
       const booked = s.yellow && ['CB', 'FB', 'WB', 'DM'].includes(s.role) && minute < 80;
       if (gain > (minute >= 75 ? 0.97 : 1.0) || (booked && gain > 0.95)) {
         acts.push({ type: 'sub', outId: s.p.id, inId: inP.id, reason: booked && gain <= 1.01 ? 'booked' : 'tired', role: s.role }); made++;
