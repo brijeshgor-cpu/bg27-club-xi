@@ -126,6 +126,13 @@ Every check in the suite passes. Known weaknesses:
 
 ## Changelog
 
+- **Finances, phase F2: matchday (save version 8; old saves upgrade).** Details in `docs/FINANCE.md` section 5.
+  - Ticket prices: set a default price and a price for any single home match on the new Finance → Matchday tab, with the expected crowd and money at each price.
+  - Crowds come from a demand model for every club: fanbase, league position, form, the visitors, derbies, what is at stake, supporter mood and price, capped by capacity. The real crowd now drives the home-crowd effect in matches.
+  - Matchday money adds food, drink and shop income and the cost of staging each game. Play-off semi-finals now earn a gate.
+  - Supporters: a mood score that follows results against expectations (derbies count double), ticket prices and league position; a fanbase that grows or shrinks each summer.
+  - Rivals from real geography (same-city derbies, Merseyside, London, the Midlands); derby crowds are bigger.
+
 - **Finances, phase F1: foundations (save version 7; old saves upgrade).** Details in `docs/FINANCE.md`.
   - A new Finance screen (wallet icon on Home): bank balance and financial health, transfer and wage budgets, an end-of-season forecast, insights from your club's figures, income and spending by category for this or last month or season, a chart of the bank balance after every round, club history and records.
   - Every pound in or out of every club now goes through one ledger: your club's transactions are itemised and dated, every club's books balance every season, and nothing can be counted twice.

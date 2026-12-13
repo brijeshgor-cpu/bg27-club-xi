@@ -5,8 +5,8 @@ The finance system is built in six phases (F1–F6), in the order agreed in the 
 | Phase | Contents | Status |
 |---|---|---|
 | F1 Foundations | Season calendar, ledger, finance engine, Finance screen (Overview), history and records, diagnostics tool and baseline, save migration | **Done** |
-| F2 Matchday | Rivals, attendance demand model for all clubs, ticket pricing, secondary matchday revenue, supporter satisfaction, fanbase, real attendance feeding the crowd effect | Next |
-| F3 Commercial | Season tickets, sponsorship offers, commercial deals, broadcasting, finance news | |
+| F2 Matchday | Rivals, attendance demand model for all clubs, ticket pricing, secondary matchday revenue, supporter satisfaction, fanbase, real attendance feeding the crowd effect | **Done** |
+| F3 Commercial | Season tickets, sponsorship offers, commercial deals, broadcasting, finance news | Next |
 | F4 Infrastructure | Stadium expansion with build times; training, academy, medical, scouting, commercial and hospitality facilities | |
 | F5 Strategy | Transfer/wage budget slider, forecasts with scenarios, financial health consequences, AI financial decisions, borrowing | |
 | F6 Calibration | 10–20-season multi-career runs, exploit tests, then engine Phase 6 on the finished game | |
@@ -104,3 +104,89 @@ World cash per career: £983m → £2,838m over ten seasons; Gini of balances 0.
    largest stream). F3's broadcasting payments will change the mix; matchday stays most important in League Two.
 4. A pre-F1 rule pays an AI club 20 weeks of a player's wages when it releases him to cut debt. Booked as "other
    income" and kept unchanged for the baseline; F5 replaces it.
+
+## 5. Matchday (F2, `src/core/matchday.js`)
+
+Every club now has supporters, rivals and a ticket price, and every home crowd comes from one demand model. The
+crowd sets the gate money and is the crowd the match engine plays in front of (`cfg.fill`), so the existing
+home-crowd effect (engine.js: home lift, referee lean, the roar behind a chasing side) now responds to real crowds.
+There is no second home-advantage mechanism.
+
+**Supporters** (`club.supp`, every club):
+
+| Field | Meaning |
+|---|---|
+| `fans` | Fanbase: how many would come to an ordinary game at a normal price. Starts at capacity × 1.05 / 0.95 / 0.88 / 0.82 (Premier → League Two) × 0.85–1.15 |
+| `sat` | Supporter mood, 0–100 (starts at 55) |
+| `price` | Default ticket price. `over` holds per-match prices (your club), keyed `l<season>:<round>` or `c<season>:<cup stage>` |
+| `exp` | Expected league finish from squad strength, set each season: what results are measured against |
+| `rivals` | Up to two nearest clubs within 45 km (else the nearest within 100 km), from approximate town positions; derby factor 1.3 under 20 km, 1.18 under 45 km, 1.08 beyond |
+
+**Demand.** `demand = fans × 0.8 × position × form × visitors × derby × mood × stakes × day × price × luck`, and
+`crowd = min(capacity, demand)`.
+
+| Factor | Range | Source |
+|---|---|---|
+| League position | 0.88–1.12 | Table before the round (expected finish until 3 games played) |
+| Form | 0.94–1.06 | Points per game over the last five |
+| Visitors | about 0.9–1.12 | log of the visitors' fanbase against the division's typical ground |
+| Derby | 1.08–1.3 | Rivals |
+| Mood | 0.85–1.12 | `0.85 + 0.27 × sat/100` |
+| Stakes | 1.06 / 1.15 | Last ten rounds in the top six or bottom four; play-off semi-final |
+| Day | 0.8 + 8% per cup round | Midweek cup ties |
+| Price | `e^(−0.9 × (price/normal − 1))` | Normal price = the division's old fixed price (£38 / £29 / £23 / £19) |
+| Luck | 0.95–1.06 | Seeded per club and round; forecasts leave it out |
+
+The crowd is worked out from the table as it stood before the round, both when the match is set up and when the
+round is processed, so the crowd in the match and the crowd on the books are always the same.
+
+**Money per home match.** Tickets (crowd × price) + food, drink and shop (£8 / £6 / £5 / £4.50 a head) − matchday
+costs (£3 / £2 / £1.50 / £1.20 a head plus £50k / £15k / £5k / £2k a game). New ledger categories `extras` and
+`ops`; `gate` is now labelled Tickets. Play-off semi-finals now earn a gate (they did not before); neutral cup
+semi-finals and finals, and the play-off final, still do not.
+
+**Prices.** AI clubs re-price each season to fill about 93% of the ground at their expected demand, between 0.8 and
+1.4 times the normal price. Your club starts at the price the AI would have set, and you change it (default and per
+match) between 0.5 and 2.5 times normal. On promotion or relegation your prices scale to the new division's level.
+Revenue alone is fairly flat around the normal price (the elasticity of 0.9 puts the short-run optimum close to
+it); the real trade-off is crowd and goodwill against money per seat.
+
+**Mood.** After each match, for both clubs: results against expectations (points − expected points from the two
+clubs' expected finishes and venue, × 1.6, doubled in a derby); at home, `−3 × (price/normal − 1)` plus 0.4 for a
+full house; and a pull of 6% toward a target set by league position against expectation (35–75). The three
+drivers are kept as decaying sums for the "why" lines on the Matchday tab.
+
+**Fanbase.** Each summer: `growth = 5% × (mood − 55)/45 + 6% promoted / −5% relegated + 3% champions +
+10% × ln(division norm / fans)`, clamped to −10%..+12%. The pull toward the division's norm means a promoted club
+gains fans over a few seasons and a relegated one loses them, and a club with a small ground fills it more often as
+it grows (stadium expansion arrives in F4). Mood then moves 30% of the way back to 55, ±8/6 for a change of division.
+
+**Screen.** Finance → Matchday: the next six home matches with expected crowd and price (tap one to set a price for
+that match, with its expected crowd and money), the default price with a table of nearby prices (crowd, net money
+per match, fan reaction), and the supporters' mood, its reasons, the fanbase and the club's rivals. News reports
+the first sell-out of each season, derby crowds and big swings in mood.
+
+**Save version 8.** Older saves gain supporters, rivals and AI prices on loading; your club starts at the AI price.
+
+**Tests.** `test/matchday.mjs`: rivals (including same-city and Merseyside derbies), demand falls with price, the
+crowd is capped by capacity, derbies and happy supporters draw more, the engine gets the real crowd, the posted gate
+matches the crowd and the per-match price, cheap against dear tickets over eight rounds (mood and crowds), forecasts,
+fanbase changes with promotion and relegation, balanced books, and the v7 → v8 upgrade.
+
+**F2 economy** (`node tools/econ.mjs run 10 4 F2-baseline`, compared with F1; ledger clean every season):
+
+| Division | Revenue F1 → F2 | Net F1 → F2 | Wages / revenue | Full | Price / normal | Mood < 30 |
+|---|---|---|---|---|---|---|
+| Premier | £40m → £47m | +£10m → +£14m | 69% → 60% | 92% | 0.91–0.95 | 6% |
+| Championship | £13m → £15m | +£2.0m → +£2.8m | 83% → 73% | 89% | 0.83–0.92 | 9–12% |
+| League One | £6.4m → £6.9m | +£0.4m → +£0.5m | 89% → 83% | 86% | 0.79–0.86 | 6–11% |
+| League Two | £3.8m → £3.9m | +£0.2m → +£0.2m | 90% → 87% | 80% | 0.79–0.83 | 8–12% |
+
+- Promotion now lifts revenue 34% the next season, relegation cuts it 22% (F1: +37% / −23%).
+- Fanbases are stable (growth 0–2% a year on average) and supporter mood averages 58–60.
+- **Known issue, for F5:** the Premier Division gets richer (median balance after ten seasons £72m → £110m; Gini
+  0.65 → 0.67). Fuller top-flight grounds and food and shop money add income that AI clubs never spend. The fix
+  belongs to F5 (AI financial decisions), not to matchday tuning: one tuning pass was made (food and shop spend per
+  head cut in the top two divisions) and recorded here.
+- Lower-league debt after ten seasons is 11% (League One) and 16% (League Two), against 10% and 9% in F1, from four
+  careers: within run-to-run noise but to watch in F5.

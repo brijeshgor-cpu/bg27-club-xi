@@ -1,7 +1,9 @@
 // Finance read-outs for the Finance screen: forecast, financial health, insights, season history and records.
 // Everything is computed from the ledger (ledger.js) and the fixture list; nothing is stored here.
-import { userClub, divTable, strengthRank, LEAGUE_ROUNDS } from './career.js';
-import { prizeMoney, weeklyWages, SPONSOR, TICKET } from './finance.js';
+import { userClub, clubById, divTable, strengthRank, LEAGUE_ROUNDS, PLAYOFF_SEMI } from './career.js';
+import { prizeMoney, weeklyWages, SPONSOR } from './finance.js';
+import { crowdFor, gateMoney, typicalGame, priceFor, fixtureKey } from './matchday.js';
+import { CUP_ROUNDS } from './cup.js';
 import { seasonBooks, totals, byMonth, CATS } from './ledger.js';
 import { monthOf, monthLabel, seasonLabel } from './calendar.js';
 import { DIVISIONS } from './gen.js';
@@ -29,8 +31,7 @@ function homeLeft(c, club) {
 export function forecast(c) {
   const club = userClub(c), f = club.fin, d = club.division, P = c.world.players;
   const wages = weeklyWages(club, P), sponsor = SPONSOR[d];
-  const att = f.att && f.s === c.season && f.att.n ? f.att.sum / f.att.n : club.capacity * 0.77;
-  const gatePer = Math.round(att * TICKET[d]);
+  const gatePer = club.supp ? typicalGame(c, club, club.supp.price, divTable).net : 0; // net matchday money, ordinary game
   const weeksLeft = Math.max(0, LEAGUE_ROUNDS - c.round), homes = homeLeft(c, club);
   const tbl = divTable(c, d), played = tbl.find(r => r.id === club.id)?.p || 0;
   const pos = played >= 6 ? tbl.findIndex(r => r.id === club.id) + 1 : strengthRank(c);
@@ -88,15 +89,37 @@ export function insights(c) {
     const d = (att.sum / att.n) / (pAtt.sum / pAtt.n) - 1;
     if (Math.abs(d) >= 0.05) crowds = out.push(`Average home crowds are ${d > 0 ? 'up' : 'down'} ${Math.round(Math.abs(d) * 100)}% on last season.`);
   }
-  if (prev && att?.n >= 3 && !crowds) { // per-match income moves with crowds while ticket prices are fixed
-    const g = (cur.gate || 0) / att.n, pg = (prev.gate || 0) / Math.max(1, pAtt?.n || 19), d = g / pg - 1;
+  if (prev && att?.n >= 3 && !crowds) { // net matchday money per home match: crowds, prices, food and shop, less costs
+    const md = x => (x.gate || 0) + (x.extras || 0) + (x.ops || 0);
+    const g = md(cur) / att.n, pg = md(prev) / Math.max(1, pAtt?.n || 19), d = g / pg - 1;
     if (pg > 0 && Math.abs(d) >= 0.08) out.push(`Matchday income per home match is ${d > 0 ? 'up' : 'down'} ${Math.round(Math.abs(d) * 100)}% on last season.`);
   }
   if (c.round < LEAGUE_ROUNDS) out.push(fc.end >= club.balance ? `On current income and wages the season should end about ${money(fc.end - club.balance)} better off.` : `On current income and wages the season is heading for a ${money(club.balance - fc.end)} fall in the bank balance.`);
   const cr = (f.crowds || []).filter(x => x.s === c.season);
   let streak = 0; for (let i = cr.length - 1; i >= 0 && cr[i].att >= cr[i].cap * 0.9; i--) streak++;
   if (streak >= 3) out.push(`The ground has been at least 90% full for ${streak} home matches in a row: demand may support more seats.`);
+  const s = club.supp;
+  if (s && s.sat < 35) out.push(`Supporters are unhappy (${Math.round(s.sat)}/100): crowds fall as mood sours. Results and ticket prices both count.`);
   return out.slice(0, 4);
+}
+
+/**
+ * Your coming home matches with the expected crowd and money at the price set for each: the next drawn home cup
+ * tie, league games and a home play-off semi-final. Forecasts leave out the luck of the day.
+ */
+export function homeMatches(c, n = 6) {
+  const club = userClub(c), d = club.division, out = [];
+  const add = (fx, round, cup, stage) => {
+    const opp = clubById(c, fx.a), key = cup ? fixtureKey(c.season, stage, true) : fixtureKey(c.season, round), price = priceFor(club, key);
+    const g = crowdFor(c, club, opp, { divTable, cup, stage, playoff: !cup && round === PLAYOFF_SEMI, price, est: true });
+    const m = gateMoney(club, g.att, price);
+    out.push({ key, round, cup, mid: cup, opp, price, custom: club.supp.over?.[key] != null, g, m, net: m.tickets + m.extras - m.ops });
+  };
+  const cup = c.cup?.rounds?.[c.cup.stage], tie = cup?.ties?.find(f => f.h === club.id && !f.neutral);
+  if (tie && c.cup.rounds[c.cup.stage].ties.every(f => f.hg == null)) add(tie, CUP_ROUNDS[c.cup.stage].at, true, c.cup.stage);
+  if (c.round < LEAGUE_ROUNDS) for (let r = c.round; r < LEAGUE_ROUNDS && out.length < n; r++) { const fx = c.fixtures[d][r].find(f => f.h === club.id && f.hg == null); if (fx) add(fx, r, false, 0); }
+  else if (c.round === PLAYOFF_SEMI) { const fx = (c.playoffs[d]?.semi || []).find(f => f.h === club.id && f.hg == null); if (fx) add(fx, PLAYOFF_SEMI, false, 0); }
+  return out.sort((a, b) => a.round - b.round || b.mid - a.mid).slice(0, n);
 }
 
 /** Season-by-season history for the club, oldest first, including the season in progress. */

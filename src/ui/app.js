@@ -11,6 +11,7 @@ import { askingPrice, potentialRange, willJoin, fmtMoney, WINDOW, MAX_SQUAD, MIN
 import * as N from '../core/negotiation.js';
 import * as R from '../core/reports.js';
 import * as L from '../core/ledger.js';
+import * as MD from '../core/matchday.js';
 import * as WI from '../core/whatif.js';
 import { fitFor } from '../core/scouting.js';
 import { refereeOf, refereeLabel } from '../core/engine.js';
@@ -865,6 +866,21 @@ const A = {
   finBack: () => { S.view = 'home'; },
   finTab: d => { (S.ui.fin ||= {}).tab = d.k; },
   finPeriod: d => { (S.ui.fin ||= {}).period = d.k; },
+  finMatch: d => { (S.ui.fin ||= {}).mk = d.k; },
+  finPrice: d => { // a price for one home match; back to the default when it matches it
+    const cl = C.userClub(S.career), s = cl.supp, ref = MD.refPrice(cl), cur = MD.priceFor(cl, d.k);
+    const p = Math.max(Math.ceil(ref * MD.PRICE_MIN), Math.min(Math.floor(ref * MD.PRICE_MAX), cur + +d.d));
+    s.over ||= {}; if (p === s.price) delete s.over[d.k]; else s.over[d.k] = p;
+    (S.ui.fin ||= {}).mk = d.k; autosave();
+  },
+  finPriceReset: d => { const s = C.userClub(S.career).supp; if (s.over) delete s.over[d.k]; autosave(); },
+  finDefault: d => {
+    const cl = C.userClub(S.career), s = cl.supp, ref = MD.refPrice(cl);
+    const p = d.v != null ? +d.v : s.price + +d.d;
+    s.price = Math.max(Math.ceil(ref * MD.PRICE_MIN), Math.min(Math.floor(ref * MD.PRICE_MAX), p));
+    if (s.over) for (const k of Object.keys(s.over)) if (s.over[k] === s.price) delete s.over[k];
+    autosave();
+  },
   menu: () => { S.sheet = { type: 'settings' }; },
   sheet: d => { S.sheet = { type: d.s, ...d }; },
   help: d => { const prev = S.sheet && S.sheet.type !== 'help' ? S.sheet : S.sheet?.prev; S.sheet = { type: 'help', t: d.t, prev }; },
