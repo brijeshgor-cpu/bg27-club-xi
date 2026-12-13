@@ -197,7 +197,7 @@ function endSegment(st) {
       const rf = pl.run ? runOf(pl.role, pl.run)?.fat ?? 1 : 1;
       const d = fatigueDrain(pl.p, pl.role, s.tactics) * rf * (hasTrait(pl.p, 'tireless') ? 0.85 : 1);
       const dMed = fatigueDrain(pl.p, pl.role, { ...s.tactics, press: 'Medium' }) * rf * (hasTrait(pl.p, 'tireless') ? 0.85 : 1);
-      pl.fit = Math.max(20, pl.fit - d); pl.load += d; refreshCond(pl); // load: what this match has taken out of him (a substitute starts fresh)
+      pl.fit = Math.max(20, pl.fit - d); pl.load += dMed; refreshCond(pl); // load: what this match has taken out of him (a substitute starts fresh); a high press costs through fitness, not twice
       s.fatigueSpent += d; s.pressFatigue += d - dMed;
     }
   }
