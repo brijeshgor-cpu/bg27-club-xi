@@ -1,7 +1,7 @@
 // Reputation, board and job market over long careers played by the assistant (auto-pick, no transfers).
 import { previewWorld, newCareer, quickRound, endSeason, SEASON_END, userClub, squad, takeJob, strengthRank, divTable, clubById } from '../src/core/career.js';
 import { seasonRepChange, sackLine, pickOffers, clubNeed, repTier } from '../src/core/manager.js';
-import { requestState, makeRequest, driverList } from '../src/core/board.js';
+import { requestState, makeRequest, driverList, boardRound } from '../src/core/board.js';
 import { migrate } from '../src/core/save.js';
 
 let fails = 0;
@@ -49,7 +49,17 @@ check(tot.reviews >= tot.seasons * 1.5, `mid-season board reviews happen (${tot.
 // The assistant never signs players, so its squads decay over time; judge the board on the first four seasons.
 // 32 manager-seasons: one sacking moves the rate by 3 points, so the band allows for that.
 check(earlyRate >= 0.05 && earlyRate <= 0.35, `auto-manager sacked in ${(earlyRate * 100).toFixed(0)}% of its first four seasons (expected 5–35%; ${(sackRate * 100).toFixed(0)}% over all ${tot.seasons})`);
-check(tot.ult > 0 && tot.ultPass > 0, `ultimatums issued ${tot.ult}, passed ${tot.ultPass}`);
+check(tot.ult > 0, `ultimatums are issued in long careers (${tot.ult}, ${tot.ultPass} passed)`);
+// Whether one is passed in these careers is down to a handful of cases, so check both outcomes directly.
+{
+  const mk = () => { const w = previewWorld('ult-unit'), c = newCareer(w, w.clubs.find(x => x.division === 2).id, 'U'); c.board.confidence = 5; return c; };
+  const x = (c, round, leaguePts) => ({ round, rank: 10, div: 2, rep: c.rep, leaguePts, pos: 18, target: 10, played: round + 1, points: round, balance: 1 });
+  const a = mk(), issued = boardRound(a, x(a, 10, null)).ultimatum;
+  let r = {}; for (let k = 11; k < 17 && !r.ultimatum?.passed && !r.sacked; k++) r = boardRound(a, x(a, k, 3));
+  const b = mk(); boardRound(b, x(b, 10, null));
+  let q = {}; for (let k = 11; k < 17 && !q.sacked; k++) q = boardRound(b, x(b, k, 0));
+  check(issued?.issued && r.ultimatum?.passed && !r.sacked && !!q.sacked, `ultimatum: issued at low confidence (${issued?.need} points from ${issued?.matches}), wins pass it, defeats end in the sack`);
+}
 
 // Reputation rules.
 const base = { division: 2, pos: 5, target: 6, met: true, promoted: false, relegated: false, champion: false, cup: null, sacked: false };
