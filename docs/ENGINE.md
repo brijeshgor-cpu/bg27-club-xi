@@ -609,11 +609,21 @@ Three styles land just past the 95% line below Balanced (Tiki-taka, Wing play, L
 small and nearly balanced, and with 34 tests one or two such results are expected by chance. Phase 4 had every style
 within ±0.11. Recorded as the first thing to re-check in Phase 6 with more pairs; not tuned.
 
+**Test suite (once, engine 5.0):** all 22 test files pass. Two checks were at the edge of their noise and now use
+bigger samples: `assistant` (tactical advice cases were 34 of the 60 needed, since the assistant no longer suggests
+styles the squad barely knows; with six replays per fixture: 68 cases, +0.088 ± 0.136 xG, passes) and `shape`
+(centre-back/striker swap at 240 matches cost 10.2 xG against a 12 threshold; at 480 matches it costs 57 against 24).
+`test/calibrate.mjs` 20,000 matches: two known failures. Draws 29.2% (band 22–28%). Tactical balance: the best
+combination is +0.30 ppg over the average of all combinations against a random field (Phase 4: +0.32); the top five
+are now spread over Counter-attacking, Gegenpressing and Direct (Phase 4: all Gegenpressing), and the best one has
+weak matchups (1.35 against Gegenpressing).
+
 **Still wrong, in priority order (input for Phase 6):**
 1. **Draws 28–34%** (real 22–27%); favourites lose 27–30% (real 20–27%). The largest remaining gap.
 2. **Goals high in two divisions:** League One +17% (3.06 vs 2.62), Premier +12% (3.28 vs 2.94, home goals 1.91 vs
    1.61 since crowds fill with league position). Within the sanity band at this sample size; check with 2,400 matches.
-3. **Styles vs Balanced:** Tiki-taka −0.19*, Wing play −0.13*, Low block −0.12*: re-check with 2,000 pairs.
+3. **Styles vs Balanced:** Tiki-taka −0.19*, Wing play −0.13*, Low block −0.12*: re-check with 2,000 pairs. Related:
+   the calibrate balance sweep's best combination is +0.30 ppg over the field (threshold 0.3).
 4. **Fouls about 15% low** in the top three divisions; cards right.
 5. **First-half goal share** 45–50% (real 44–45%).
 6. **Projection bias:** Attacking mentality's xG for is overstated (about ×2); an unfamiliar mid-match style concedes
