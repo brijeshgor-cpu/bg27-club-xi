@@ -625,3 +625,29 @@ table.halves { width: 100%; border-collapse: collapse; font-size: 15px; }
 .oppnotes { margin: 8px 2px 2px; padding-left: 18px; font-size: 13px; line-height: 1.45; }
 .oppnotes li { margin: 3px 0; }
 p.oppnotes { padding-left: 0; }
+
+/* Finance screen */
+.fhero .big { font-size: 30px; font-weight: 800; letter-spacing: -.02em; font-variant-numeric: tabular-nums; }
+.fhealth { font-weight: 700; display: inline-flex; align-items: center; gap: 6px; }
+.fhealth .dots { display: inline-flex; gap: 3px; }
+.fhealth .dots i { width: 7px; height: 7px; border-radius: 50%; background: var(--line); }
+.fhealth .dots i.on { background: var(--ink); }
+.fhealth.red .dots i.on { background: var(--red); }
+.seg.sm2 button { font-size: 13px; }
+.fsec { display: flex; justify-content: space-between; font-size: 12px; font-weight: 700; color: var(--ink2); text-transform: uppercase; letter-spacing: .04em; margin: 12px 0 4px; }
+.fsec b { color: var(--ink); text-transform: none; letter-spacing: 0; font-size: 14px; }
+.fbar { padding: 6px 0; font-size: 15px; }
+.fbar i { display: block; height: 6px; margin-top: 5px; border-radius: 0 4px 4px 0; background: var(--ink); }
+.fbar .num, .fnet .num { font-variant-numeric: tabular-nums; }
+.out .fbar i { background: var(--ink2); }
+.fnet { border-top: 1px solid var(--line); margin-top: 10px; padding-top: 10px; font-weight: 700; }
+.fchart svg { width: 100%; height: auto; display: block; touch-action: pan-y; }
+.fchart .ln { fill: none; stroke: var(--ink); stroke-width: 2; stroke-linejoin: round; stroke-linecap: round; }
+.fchart .axis { stroke: var(--line); stroke-width: 1; }
+.fchart .zero { stroke: var(--red); stroke-width: 1; stroke-dasharray: 3 3; }
+.fchart .dot { fill: var(--ink); stroke: var(--card); stroke-width: 2; }
+.fchart .xh { stroke: var(--ink2); stroke-width: 1; }
+.fchart .tk { font-size: 10px; fill: var(--ink2); }
+.fchart .fread { color: var(--ink); font-weight: 600; }
+.fhist td, .fhist th { padding-left: 10px; }
+.fhist td:first-child { padding-left: 0; }

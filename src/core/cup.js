@@ -1,6 +1,7 @@
 // National Cup: a knockout for all 80 clubs. League Two and the bottom 12 of League One
 // play a qualifying round; the 16 winners join the other 48 clubs in the first round.
 // Ties are single matches (penalties if level), drawn at random; the semi-finals and final are at a neutral venue.
+import { post } from './ledger.js';
 
 export const CUP_NAME = 'National Cup';
 export const CUP_ROUNDS = [
@@ -45,8 +46,8 @@ export function advanceCup(c, rng, clubById) {
   for (const f of ties) {
     const w = tieWinner(f), l = w === f.h ? f.a : f.h;
     winners.push(w); cup.exit[l] = i;
-    const wc = clubById(w); wc.balance += R.prize; wc.budget += Math.round(R.prize * 0.5);
-    if (R.runnerUp) { const lc = clubById(l); lc.balance += R.runnerUp; lc.budget += Math.round(R.runnerUp * 0.5); }
+    const wc = clubById(w); post(c.world, wc, 'cup', R.prize, `${CUP_NAME}: through the ${R.name.toLowerCase()}`, `cup:${c.season}:${i}`); wc.budget += Math.round(R.prize * 0.5);
+    if (R.runnerUp) { const lc = clubById(l); post(c.world, lc, 'cup', R.runnerUp, `${CUP_NAME}: runners-up`, `cupru:${c.season}`); lc.budget += Math.round(R.runnerUp * 0.5); }
   }
   cup.stage++;
   if (cup.stage === CUP_ROUNDS.length) { cup.winner = winners[0]; cup.exit[winners[0]] = CUP_ROUNDS.length; return news; }

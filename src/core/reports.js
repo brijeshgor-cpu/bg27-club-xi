@@ -2,22 +2,16 @@
 // Everything here reads engine data (minutes, results, attribute changes, money movements); nothing is invented.
 import { ageGrowth } from './development.js';
 import { bestXI } from './ai.js';
+import { CATS, INCOME, SPEND, seasonBooks } from './ledger.js';
 
 // ---------- finance ledger ----------
+// The ledger itself is ledger.js; this is the season summary the Club screen and the season review read.
 export const LEDGER_KEYS = {
-  income: [['gate', 'Matchday'], ['sponsor', 'Sponsorship'], ['prize', 'League prize money'], ['cup', 'Cup prize money'], ['sales', 'Player sales'], ['loanIn', 'Loan fees received']],
-  spend: [['wages', 'Wages'], ['buys', 'Transfer fees'], ['loanOut', 'Loan fees paid'], ['invest', 'Investment']],
+  income: INCOME.map(k => [k, CATS[k][0]]),
+  spend: SPEND.map(k => [k, CATS[k][0]]),
 };
-/** Record money for the user's club in this season's ledger (positive = income, negative = spending). */
-export function book(c, key, amount) {
-  if (!amount) return;
-  c.ledger ||= {};
-  const L = (c.ledger[c.season] ||= {});
-  L[key] = (L[key] || 0) + Math.round(amount);
-  for (const s of Object.keys(c.ledger)) if (+s < c.season - 4) delete c.ledger[s];
-}
 export function ledgerSummary(c, season = c.season) {
-  const L = c.ledger?.[season] || {};
+  const club = c.world.clubs.find(x => x.id === c.userClubId), B = club && seasonBooks(club, season), L = B?.cur || {};
   const income = LEDGER_KEYS.income.map(([k, l]) => ({ k, l, v: L[k] || 0 }));
   const spend = LEDGER_KEYS.spend.map(([k, l]) => ({ k, l, v: -(L[k] || 0) }));
   const tin = income.reduce((t, x) => t + x.v, 0), tout = spend.reduce((t, x) => t + x.v, 0);
