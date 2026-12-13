@@ -314,6 +314,19 @@ function supportersReact(c, fixtures, gates) {
   }
 }
 
+/** News for your club: sell-outs, derby crowds and big swings in supporter mood. */
+function matchdayNews(c, club, g, satBefore) {
+  const s = club.supp;
+  if (!s) return;
+  if (g && g.fill >= 0.98) { if (s.soldS !== c.season) { s.soldS = c.season; addNews(c, `Sold out: ${g.att.toLocaleString('en-GB')} at \u00a3${g.price}, a full house.${g.demand > g.cap * 1.1 ? ' Demand was well above capacity.' : ''}`, 'good'); } }
+  else if (g && g.derby) addNews(c, `Derby day: a crowd of ${g.att.toLocaleString('en-GB')} (${Math.round(g.fill * 100)}% full).`);
+  const band = x => (x < 30 ? 0 : x < 70 ? 1 : 2);
+  if (satBefore != null && band(s.sat) !== band(satBefore)) {
+    if (band(s.sat) === 0) addNews(c, `Supporters are turning on the club (mood ${Math.round(s.sat)}/100). Crowds will fall unless results or prices improve.`, 'bad');
+    else if (band(s.sat) === 2) addNews(c, `The supporters are delighted (mood ${Math.round(s.sat)}/100): expect bigger crowds.`, 'good');
+  }
+}
+
 /** Process a full round. `userRes` is the result of the user's match (if any). Idempotent per round. */
 export function processRound(c, userRes) {
   if (c.sacked || c.round >= SEASON_END) return null;
@@ -353,7 +366,9 @@ export function processRound(c, userRes) {
     const led = roundFinance(c.world, cl, c.world.players, g || null, hfx ? clubById(c, hfx.a)?.name : '');
     if (cl.id === club.id) summary.finance = led;
   }
+  const satBefore = club.supp?.sat;
   supportersReact(c, lists.filter(fx => fx.hg != null), gates);
+  matchdayNews(c, club, gates.get(club.id), satBefore);
   // Training (user squad).
   const mins = {}; if (summary.user) for (const r of summary.user.res.players) if (r.side === (summary.user.fx.h === club.id ? 0 : 1)) mins[r.id] = r.mins;
   const sq = squad(c), fitBefore = sq.reduce((t, p) => t + p.fitness, 0) / Math.max(1, sq.length), injBefore = new Set(sq.filter(p => p.injury).map(p => p.id)), tlog = [];
