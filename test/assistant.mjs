@@ -64,8 +64,9 @@ const se = a => Math.sqrt(mean(a.map(x => (x - mean(a)) ** 2)) / Math.max(1, a.l
 // 4. Following the advice helps on average (same seeds, with and without the change).
 {
   const tac = [], tacX = [], sub = [], pred = []; let tips = 0, highEarly = 0;
-  // Three replays of each fixture (different seeds) to get enough advised matches for a stable average.
-  for (const cfg of cfgs.flatMap(c => [c, { ...c, seed: c.seed + ':r1' }, { ...c, seed: c.seed + ':r2' }])) {
+  // Six replays of each fixture (different seeds) to get enough advised matches (advice is rarer since engine 5.0:
+  // no style suggestion the squad barely knows).
+  for (const cfg of cfgs.flatMap(c => [c, ...['r1', 'r2', 'r3', 'r4', 'r5'].map(r => ({ ...c, seed: c.seed + ':' + r }))])) {
     const u = cfg.userSide, st = fresh(cfg); let k = 0, tookT = false, tookS = false;
     while (!st.done) {
       step(st); k++; if (st.done) break;
