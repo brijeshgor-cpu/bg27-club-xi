@@ -72,7 +72,7 @@ const T = {
     ['Invest', '<ul><li><b>Stadium</b>: +15% capacity per level; worth it when crowds are near capacity.</li><li><b>Training</b>: faster development in training and over the summer.</li><li><b>Academy</b>: better prospects each summer.</li><li>Costs come out of both the balance and the transfer budget. Maximum level 5.</li></ul>'],
   ] },
   training: { title: 'Training', sections: [
-    ['Focus', '<ul><li><b>Attack, Defence, Passing, Fitness</b>: each week players can gain +1 in that area. Young players, players who played that week and better facilities improve fastest. Players at their potential do not improve.</li><li><b>Recovery</b>: restores extra fitness, no development.</li><li><b>Bonding</b>: lifts morale, no development.</li></ul>'],
+    ['Focus', '<ul><li><b>Attack, Defence, Passing, Fitness</b>: each week players can gain +1 in that area. Young players, players who played that week and better facilities improve fastest. Players at their potential do not improve.</li><li><b>Finishing</b>: sharper finishing and composure in front of goal (hidden attributes, so OVR does not change). Not for keepers.</li><li><b>Tactics</b>: the squad learns your current formation and style faster, and new signings settle in quicker. No development.</li><li><b>Recovery</b>: restores extra fitness, no development.</li><li><b>Bonding</b>: lifts morale, no development.</li></ul>'],
     ['Intensity', '<p>Low halves development and costs no fitness. High gives 1.6 times the development but costs more fitness and nearly doubles the injury risk.</p>'],
   ] },
   board: { title: 'The board', sections: [

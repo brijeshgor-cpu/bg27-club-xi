@@ -18,7 +18,7 @@ const TYPICAL_CROWD = [40000, 19000, 11000, 6500]; // a typical ground in each d
 const BIG_CHANCE = 0.3; // xG at or above this counts as a big chance
 
 /** A player on the pitch. Every field exists from the start so the hot loops see one object shape. */
-const mkPl = (p, role, slotI, slot, run) => ({ p, role, fit: p.fitness, yellow: false, slotI, slot, run, side: 0, h: 0, day: 1, cond: 1, e: null, x: 0.5, y: 0.5, tx: null, ty: 0, tk: 1, _fam: 1, _famR: null, pr: false, mk: null, spT: -1 });
+const mkPl = (p, role, slotI, slot, run) => ({ p, role, fit: p.fitness, load: 0, yellow: false, slotI, slot, run, side: 0, h: 0, day: 1, cond: 1, e: null, x: 0.5, y: 0.5, tx: null, ty: 0, tk: 1, _fam: 1, _famR: null, pr: false, mk: null, spT: -1 });
 
 function mkSide(cfg, idx) {
   const byId = new Map(cfg.players.map(p => [p.id, p]));
@@ -50,9 +50,10 @@ export function createMatch(cfg) {
   st.sides = [mkSide(cfg.home, 0), mkSide(cfg.away, 1)];
   st.lvl = levelOf([cfg.home.club?.division, cfg.away.club?.division]); // competition level (see sim.js)
   // The referee: how readily he gives fouls and cards (0.7 lenient .. 1.4 strict), fixed for the match.
-  const rr = new RNG(`${cfg.seed}|ref`); st.ref = Math.max(0.7, Math.min(1.4, Math.exp(rr.normal(0, 0.17))));
+  st.ref = refereeOf(cfg.seed);
   // The crowd: a bigger ground (for its division) lifts the home side more and leans on the referee more.
-  const hc = cfg.home.club; st.crowd = st.neutral ? 0 : Math.max(0.75, Math.min(1.3, Math.sqrt((hc?.capacity || TYPICAL_CROWD[hc?.division ?? 1]) / TYPICAL_CROWD[hc?.division ?? 1])));
+  // cfg.fill: how full the ground is expected to be (a winning side draws bigger crowds; see finance.js); 0.77 typical.
+  const hc = cfg.home.club; st.crowd = st.neutral ? 0 : Math.max(0.75, Math.min(1.3, Math.sqrt((hc?.capacity || TYPICAL_CROWD[hc?.division ?? 1]) * (cfg.fill ?? 0.77) / (TYPICAL_CROWD[hc?.division ?? 1] * 0.77))));
   st.homeK = 1 + (HOME_K - 1) * st.crowd;
   for (const s of st.sides) { for (const pl of s.onPitch) initPl(st, s, pl); ensureSlots(s); }
   st.pre = st.sides.map(s => ratingsOf(st, s));
@@ -61,6 +62,10 @@ export function createMatch(cfg) {
   scheduleInjuries(st);
   return st;
 }
+
+/** The referee for a match (0.7 lenient .. 1.4 strict): fixed by the fixture, so it can be named before kick-off. */
+export const refereeOf = seed => Math.max(0.7, Math.min(1.4, Math.exp(new RNG(`${seed}|ref`).normal(0, 0.17))));
+export const refereeLabel = r => (r >= 1.12 ? 'strict, quick to book' : r <= 0.9 ? 'lenient, lets the game flow' : 'average');
 
 /** A side's confidence now (-1..1): set by goals, fading with a half-life of about seven minutes. */
 export const confNow = (st, s) => (s.conf ? s.conf * Math.pow(0.5, (st.t - s.confT) / 420) : 0);
@@ -192,7 +197,7 @@ function endSegment(st) {
       const rf = pl.run ? runOf(pl.role, pl.run)?.fat ?? 1 : 1;
       const d = fatigueDrain(pl.p, pl.role, s.tactics) * rf * (hasTrait(pl.p, 'tireless') ? 0.85 : 1);
       const dMed = fatigueDrain(pl.p, pl.role, { ...s.tactics, press: 'Medium' }) * rf * (hasTrait(pl.p, 'tireless') ? 0.85 : 1);
-      pl.fit = Math.max(20, pl.fit - d); refreshCond(pl);
+      pl.fit = Math.max(20, pl.fit - d); pl.load += d; refreshCond(pl); // load: what this match has taken out of him (a substitute starts fresh)
       s.fatigueSpent += d; s.pressFatigue += d - dMed;
     }
   }

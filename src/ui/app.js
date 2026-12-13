@@ -11,6 +11,8 @@ import { askingPrice, potentialRange, willJoin, fmtMoney, WINDOW, MAX_SQUAD, MIN
 import * as N from '../core/negotiation.js';
 import * as R from '../core/reports.js';
 import * as WI from '../core/whatif.js';
+import { fitFor } from '../core/scouting.js';
+import { refereeOf, refereeLabel } from '../core/engine.js';
 import * as M from '../core/manager.js';
 import * as B from '../core/board.js';
 const { joinMargin } = M;
@@ -151,6 +153,13 @@ function sheetOpp(c) {
   if (oR.stamina < 60) weak.push(`Low stamina (${oR.stamina.toFixed(0)}): they may tire late on`);
   if (row && row.p >= 3 && row.ga / row.p >= 1.7) weak.push(`Leaky: ${row.ga} conceded in ${row.p} games`);
   if (row && row.p >= 3 && row.gf / row.p >= 1.8) str.push(`Free-scoring: ${row.gf} goals in ${row.p} games`);
+  // Personalities in their likely XI (Phase 4 traits).
+  const withT = k => xi.filter(p => traitsOf(p).includes(k));
+  const hot = withT('hothead').filter(p => ['CB', 'FB', 'DM', 'WB'].includes(p.pos)), fr = withT('erratic'), lead = withT('leader'), clutch = withT('clutch');
+  if (hot.length) weak.push(`${hot.map(p => p.name).join(', ')} ${hot.length > 1 ? 'are' : 'is'} hot-headed: run at ${hot.length > 1 ? 'them' : 'him'} to draw fouls and cards`);
+  if (fr.length) weak.push(`${fr.map(p => p.name).join(', ')}: erratic, can go missing`);
+  if (lead.length) str.push(`${lead.map(p => p.name).join(', ')}: ${lead.length > 1 ? 'leaders' : 'a leader'}, so they rarely fold after conceding`);
+  if (clutch.length) str.push(`${clutch.map(p => p.name).join(', ')}: at ${clutch.length > 1 ? 'their' : 'his'} best late in close games`);
   const A2 = assess(myR, c.tactics, oR, t);
   const meet = (c.results || []).filter(r => r.season === c.season && r.opp === opp.id);
   const resChip = x => `<span class="${x}">${x}</span>`;
@@ -164,6 +173,7 @@ function sheetOpp(c) {
   <div class="card stack"><div><b>${formationLabel(t.formation)}</b> · ${t.mentality} · ${t.style} · ${t.press} press · ${t.width} width</div>
   <div class="sm">They ${STYLE_TXT.mentality[t.mentality]}, ${STYLE_TXT.style[t.style]}, ${STYLE_TXT.press[t.press]} and ${STYLE_TXT.width[t.width]}.</div>
   <div class="sm">Against your current setup, most of their chances should come from <b>${ATYPE_TXT[threat[0][0]]}</b> (${Math.round(threat[0][1] / totX * 100)}%), then ${ATYPE_TXT[threat[1][0]]} (${Math.round(threat[1][1] / totX * 100)}%). Expected xG: ${proj.xg.toFixed(2)}.</div></div>
+  <p class="note">Referee: ${refereeLabel(refereeOf(C.fixtureSeed(c, fx)))}.${refereeOf(C.fixtureSeed(c, fx)) >= 1.12 ? ' Booked defenders will be at risk.' : ''}</p>
   <div class="h3">Key players</div>
   <div class="list wrap">${keyRows.map(({ p, why }) => `<button class="li" data-act="player" data-id="${p.id}"><span class="pos">${p.pos}</span><div class="grow"><div class="t">${esc(p.name)}</div><div class="s">${esc(why)} · age ${p.age}</div></div><span class="ovr num">${p.ovr}</span></button>`).join('')}</div>
   <div class="h3">Strengths</div>
@@ -631,13 +641,18 @@ function talksList(c) {
   return `<div class="list">${open.map(row).join('') || '<div class="empty">No talks in progress. Open a player to make an offer, ask about a loan or renew a contract.</div>'}</div>
   ${past.length ? `<div class="h2">Recent</div><div class="list">${past.map(row).join('')}</div>` : ''}`;
 }
+/** One line on how a target would fit your side (scouting.js). */
+function fitLine(p) {
+  const c = S.career, f = fitFor(C.squad(c), c.tactics, p); if (!f) return '';
+  return `<div class="s">${esc(f.status)} (${f.role})${f.style ? ` · <span class="${f.style.tone === 'bad' ? 'red' : ''}" style="font-weight:600">${esc(f.style.text)}</span>` : ''}${f.traits.length ? ` · ${esc(f.traits.join(', '))}` : ''}</div>`;
+}
 function tfRow(p, own) {
   const c = S.career, sc = c.scouted.includes(p.id), [lo, hi] = potentialRange(p, sc);
   const from = p.clubId ? C.clubById(c, p.clubId) : null;
   const price = own ? p.value : askingPrice(p, c.world), talk = N.talkFor(c, p.id);
   const ownNote = p.loan ? (p.loan.from === c.userClubId ? `On loan at ${esc(from?.name || '')}` : `On loan from ${esc(C.clubById(c, p.loan.from)?.name || '')}`) : `Contract S${p.contract}${p.contract <= c.season ? ' · expiring' : ''}${p.listed ? ' · Listed' : ''}`;
   return `<button class="li" data-act="player" data-id="${p.id}">${posTag(p)}<div class="grow"><div class="t">${esc(p.name)}${c.shortlist.includes(p.id) ? ` <span class="red">${icon('starFill', 'sm').replace('class="ic', 'style="width:14px;height:14px;vertical-align:-2px" class="ic')}</span>` : ''}${talk ? ' <span class="tag xi">TALKS</span>' : ''}${p.loan && !own ? ' <span class="tag">LOAN</span>' : ''}</div>
-  <div class="s">${p.age} yrs · Pot ${lo === hi ? lo : `${lo}–${hi}`} · ${own ? ownNote : from ? esc(from.name) : 'Free agent'} · ${fmtMoney(p.wage)}/wk</div></div>
+  <div class="s">${p.age} yrs · Pot ${lo === hi ? lo : `${lo}–${hi}`} · ${own ? ownNote : from ? esc(from.name) : 'Free agent'} · ${fmtMoney(p.wage)}/wk</div>${own ? '' : fitLine(p)}</div>
   <div style="text-align:right;flex:none"><div class="ovr num" style="width:auto">${p.ovr}</div><div class="sm ${own ? 'muted' : 'red'}" style="font-weight:600">${fmtMoney(price)}</div></div></button>`;
 }
 
@@ -839,6 +854,7 @@ function sheetPlayer(p) {
   <div class="kv" style="margin-top:14px"><div><span>Potential</span><b>${lo === hi ? lo : `${lo}–${hi}`}</b></div><div><span>Value</span><b>${fmtMoney(p.value)}</b></div><div><span>Wage</span><b>${fmtMoney(p.wage)}/wk</b></div>
   <div><span>Fitness</span><b>${p.fitness}%</b></div><div><span>Morale</span><b>${Math.round(p.morale)}</b></div><div><span>Form</span><b>${p.form.toFixed(1)}</b></div>
   <div><span>Apps</span><b>${p.apps}</b></div><div><span>Goals</span><b>${p.goals}</b></div><div><span>Contract</span><b>S${p.contract}</b></div></div>
+  ${!mine && p.clubId !== c.userClubId ? (f => f ? `<div class="h2" style="margin-top:16px">Fit for your side</div><div class="list"><div class="li"><div class="grow"><div class="t">${esc(f.text)}</div>${f.style ? `<div class="s ${f.style.tone === 'bad' ? 'red' : ''}">${esc(f.style.text)}</div>` : ''}</div></div></div>` : '')(fitFor(C.squad(c), c.tactics, p)) : ''}
   ${traitsOf(p).length ? `<div class="h2" style="margin-top:16px">Personality</div><div class="list">${traitsOf(p).map(k => `<div class="li"><div class="grow"><div class="t">${TRAITS[k].label}</div><div class="s">${TRAITS[k].desc}</div></div></div>`).join('')}</div>` : ''}
   ${mine ? playerReport(c, p) : ''}
   ${mine && (p.injury || p.suspended) ? (a => `<div class="unavcard"><b>${a.why}</b>: ${a.miss}.<div>${esc(a.backText)}.</div>${a.missing.length ? `<div class="sm">Misses: ${a.missing.map(x => esc(matchLabel(c, x))).join('; ')}</div>` : ''}</div>`)(absence(c, p)) : `${p.injury ? `<p class="red" style="font-weight:600">Injured: out for ${p.injury} match${p.injury > 1 ? 'es' : ''}.</p>` : ''}${p.suspended ? `<p class="red" style="font-weight:600">Suspended for ${p.suspended} match${p.suspended > 1 ? 'es' : ''}.</p>` : ''}`}
