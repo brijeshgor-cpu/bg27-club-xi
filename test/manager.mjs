@@ -108,7 +108,7 @@ check(pickOffers([], 10, { id: 'x', division: 3, need: 12 }, true, [{ id: 'f1', 
   const w = previewWorld('mgr-up'), c = newCareer(w, w.clubs.find(x => x.division === 1).id, 'Old');
   delete c.rep; delete c.repLog; delete c.spells; delete c.offers; delete c.board.drivers; c.version = 5; c.history = [{ season: 1, div: 1, pos: 2, met: true, promoted: true }];
   const m = migrate(c);
-  check(m.version === 6 && m.rep > 44 && m.spells.length === 1 && m.offers === null, `v5 → v6 estimates reputation from history (${m.rep})`);
+  check(m.version >= 6 && m.rep > 44 && m.spells.length === 1 && m.offers === null, `v5 → v6 estimates reputation from history (${m.rep})`);
   const s = JSON.parse(JSON.stringify(c)); s.version = 5; delete s.rep; s.sacked = true; delete s.offers;
   check(migrate(s).offers.list.length >= 1, 'a sacked v5 career gets job offers on upgrade');
 }
