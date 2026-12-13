@@ -172,3 +172,21 @@ the first sell-out of each season, derby crowds and big swings in mood.
 crowd is capped by capacity, derbies and happy supporters draw more, the engine gets the real crowd, the posted gate
 matches the crowd and the per-match price, cheap against dear tickets over eight rounds (mood and crowds), forecasts,
 fanbase changes with promotion and relegation, balanced books, and the v7 → v8 upgrade.
+
+**F2 economy** (`node tools/econ.mjs run 10 4 F2-baseline`, compared with F1; ledger clean every season):
+
+| Division | Revenue F1 → F2 | Net F1 → F2 | Wages / revenue | Full | Price / normal | Mood < 30 |
+|---|---|---|---|---|---|---|
+| Premier | £40m → £47m | +£10m → +£14m | 69% → 60% | 92% | 0.91–0.95 | 6% |
+| Championship | £13m → £15m | +£2.0m → +£2.8m | 83% → 73% | 89% | 0.83–0.92 | 9–12% |
+| League One | £6.4m → £6.9m | +£0.4m → +£0.5m | 89% → 83% | 86% | 0.79–0.86 | 6–11% |
+| League Two | £3.8m → £3.9m | +£0.2m → +£0.2m | 90% → 87% | 80% | 0.79–0.83 | 8–12% |
+
+- Promotion now lifts revenue 34% the next season, relegation cuts it 22% (F1: +37% / −23%).
+- Fanbases are stable (growth 0–2% a year on average) and supporter mood averages 58–60.
+- **Known issue, for F5:** the Premier Division gets richer (median balance after ten seasons £72m → £110m; Gini
+  0.65 → 0.67). Fuller top-flight grounds and food and shop money add income that AI clubs never spend. The fix
+  belongs to F5 (AI financial decisions), not to matchday tuning: one tuning pass was made (food and shop spend per
+  head cut in the top two divisions) and recorded here.
+- Lower-league debt after ten seasons is 11% (League One) and 16% (League Two), against 10% and 9% in F1, from four
+  careers: within run-to-run noise but to watch in F5.
