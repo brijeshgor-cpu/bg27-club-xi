@@ -544,7 +544,9 @@ its load), and the assistant warns about a booked defender or holding midfielder
 referee is strict, from 30 to 80 minutes, if there is a bench option of similar quality.
 
 Gegenpressing drains fitness faster (×1.5, was ×1.35): one tuning pass, after a balance sweep showed the top five
-combinations against a random field were all Gegenpressing.
+combinations against a random field were all Gegenpressing. Season check (16 careers each, about 600 matches, same
+club): Gegenpressing vs Balanced was +0.11 points a game before (1.467 vs 1.359), +0.05 after (1.283 vs 1.234; the
+standard error of the difference is about 0.07). Recorded; not tuned further.
 
 ## 26. Management integration (5b)
 
