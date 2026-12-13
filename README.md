@@ -126,6 +126,13 @@ Every check in the suite passes. Known weaknesses:
 
 ## Changelog
 
+- **Match engine, Phase 4a: contextual play (engine 4.0; results change).** Details in `docs/ENGINE.md` sections 16–20.
+  - Box defending: a hopeless ball in behind (keeper and defenders there first) is no longer worth trying for a tap-in, so a deep, compact side now concedes fewer big chances and makes the opponent shoot from distance.
+  - Fast breaks: after winning the ball in open play a side moves it quicker and carries it at speed for a few seconds, most of all Counter-attacking and Gegenpressing sides. Counter-attacking now creates more chances on the break than Balanced.
+  - Score and clock: from about 55 minutes a side behind takes more risks and gets bodies forward; a side a goal up sits deeper, keeps the ball more safely and slows the game. This is the players' own reaction, on top of anything the manager changes.
+  - Tired players make worse decisions, not only slower runs, so late-game fitness and fresh legs count for more.
+  - The projection model used by previews, the assistant and AI managers was refitted.
+
 - **Match engine, Phase 3: tactical realism (engine 3.0; results change).** Details in `docs/ENGINE.md` sections 12–15.
   - Eight playing styles: Balanced, Possession, Tiki-taka, Gegenpressing, Counter-attacking, Direct, Wing play, Low block. Each changes only how players behave (passing choices, tempo, positions, what happens when the ball is lost), never how good they are, so whether a style works depends on your players and the opponent. Each has a cost.
   - Tactical familiarity and chemistry: a squad learns a formation and style over about ten matches, and new signings take time to settle. Small effects on organisation; shown in the Tactics assessment, no new screens.
