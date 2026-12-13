@@ -1,7 +1,7 @@
 // BG27 Club XI: UI controller. All game rules live in src/core; this file only renders and dispatches.
 import * as C from '../core/career.js';
 import * as Save from '../core/save.js';
-import { FORMATIONS, FORMATION_NAMES, POS_LABEL, familiarity, roleRating, formIndex, CUSTOM, ZONE_OF, ZONES, placeIn, setCustomFormation, formationLabel } from '../core/player.js';
+import { FORMATIONS, FORMATION_NAMES, POS_LABEL, familiarity, roleRating, formIndex, CUSTOM, ZONE_OF, ZONES, placeIn, setCustomFormation, formationLabel, traitsOf, TRAITS } from '../core/player.js';
 import { OPTIONS, assess, projectXg, RUNS, RUN_FOR, runOf, tacticFam } from '../core/tactics.js';
 import { lineupRatings, available } from '../core/ai.js';
 import { outcomeProbs } from '../core/review.js';
@@ -838,6 +838,7 @@ function sheetPlayer(p) {
   <div class="kv" style="margin-top:14px"><div><span>Potential</span><b>${lo === hi ? lo : `${lo}–${hi}`}</b></div><div><span>Value</span><b>${fmtMoney(p.value)}</b></div><div><span>Wage</span><b>${fmtMoney(p.wage)}/wk</b></div>
   <div><span>Fitness</span><b>${p.fitness}%</b></div><div><span>Morale</span><b>${Math.round(p.morale)}</b></div><div><span>Form</span><b>${p.form.toFixed(1)}</b></div>
   <div><span>Apps</span><b>${p.apps}</b></div><div><span>Goals</span><b>${p.goals}</b></div><div><span>Contract</span><b>S${p.contract}</b></div></div>
+  ${traitsOf(p).length ? `<div class="h2" style="margin-top:16px">Personality</div><div class="list">${traitsOf(p).map(k => `<div class="li"><div class="grow"><div class="t">${TRAITS[k].label}</div><div class="s">${TRAITS[k].desc}</div></div></div>`).join('')}</div>` : ''}
   ${mine ? playerReport(c, p) : ''}
   ${mine && (p.injury || p.suspended) ? (a => `<div class="unavcard"><b>${a.why}</b>: ${a.miss}.<div>${esc(a.backText)}.</div>${a.missing.length ? `<div class="sm">Misses: ${a.missing.map(x => esc(matchLabel(c, x))).join('; ')}</div>` : ''}</div>`)(absence(c, p)) : `${p.injury ? `<p class="red" style="font-weight:600">Injured: out for ${p.injury} match${p.injury > 1 ? 'es' : ''}.</p>` : ''}${p.suspended ? `<p class="red" style="font-weight:600">Suspended for ${p.suspended} match${p.suspended > 1 ? 'es' : ''}.</p>` : ''}`}
   ${actions}`;

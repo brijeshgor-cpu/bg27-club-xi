@@ -154,3 +154,37 @@ export function exAttr(p) {
     ant: cl99(0.5 * a.def + 0.25 * a.pas + 0.25 * a.att + o.ant), wor: cl99(a.sta + o.wor),
   };
 }
+
+// ---------- personality traits (Phase 4b) ----------
+// Persistent match traits. Most change how a player plays or how reliable he is, not how good he is, so each has a
+// cost or only shows in some situations. Fixed per player (derived from his id, so old saves get them too) unless
+// `p.traits` is set explicitly. About four players in ten have one, one in twelve has two.
+export const TRAITS = {
+  consistent: { label: 'Consistent', desc: 'Rarely has an off day, rarely a great one.' },
+  erratic: { label: 'Erratic', desc: 'Brilliant one week, anonymous the next.' },
+  clutch: { label: 'Big-moment player', desc: 'Sharper decisions late in close games.' },
+  flair: { label: 'Flair', desc: 'Takes players on and tries the unexpected: more magic, more lost balls.' },
+  hothead: { label: 'Hot-headed', desc: 'Dives in: more fouls and cards.' },
+  fragile: { label: 'Injury-prone', desc: 'Picks up knocks more often.' },
+  tireless: { label: 'Tireless', desc: 'Tires more slowly.' },
+  leader: { label: 'Leader', desc: 'Steadies the side after a setback.' },
+};
+const TRAIT_KEYS = Object.keys(TRAITS);
+const EXCLUSIVE = { consistent: 'erratic', erratic: 'consistent' };
+const traitCache = new Map();
+/** A player's traits (array of keys). */
+export function traitsOf(p) {
+  if (!p) return [];
+  if (Array.isArray(p.traits)) return p.traits;
+  let t = traitCache.get(p.id);
+  if (t) return t;
+  const r = stream('trait', p.id); t = [];
+  const n = r.chance(0.42) ? (r.chance(0.2) ? 2 : 1) : 0;
+  while (t.length < n) {
+    const k = r.pick(p.pos === 'GK' ? ['consistent', 'erratic', 'leader', 'fragile', 'clutch'] : TRAIT_KEYS);
+    if (!t.includes(k) && !t.includes(EXCLUSIVE[k])) t.push(k);
+  }
+  traitCache.set(p.id, t);
+  return t;
+}
+export const hasTrait = (p, k) => traitsOf(p).includes(k);

@@ -1,7 +1,7 @@
 # BG27 Club XI match engine: audit, baseline and realism work
 
-Engine version **3.0** (`ENGINE_VERSION` in `src/core/engine.js`). Bump it with any change meant to move results.
-Phase 3 (engine 3.0, tactical realism) is at the end of this file, after Phase 2 (engine 2.0); sections 1–6 are the
+Engine version **4.0** (`ENGINE_VERSION` in `src/core/engine.js`). Bump it with any change meant to move results.
+Phase 4 (engine 4.0, contextual play: 4a sections 16–20, 4b sections 21–23) is at the end of this file, after Phase 3 (engine 3.0, tactical realism) and Phase 2 (engine 2.0); sections 1–6 are the
 Phase 1 audit of engine 1.0, kept as the baseline.
 
 ## How to reproduce every number here
@@ -335,3 +335,180 @@ rerun (two hours); the projection model was refitted before this last pass.
 7. Familiarity effects are deliberately small: a fully new side vs a settled one is +0.14 xG for the settled side,
    not significant in points over 1,000 pairs.
 8. Leadership, adaptability and teamwork from the spec do not exist as player attributes; chemistry is time at the club only.
+
+# Phase 4: contextual play (engine 4.0)
+
+Phase 4 shipped as one release in two parts. 4a (sections 16–20) covers box defending, fast breaks, the score and the clock, and fatigue in decisions. 4b (sections 21–23) covers traits, referees and discipline, injuries, confidence and the crowd. Section 19's numbers are interim (after 4a); section 23 has the final ones.
+
+Four mechanisms, each with one tuning pass and one verification run (CLAUDE.md). All live in `src/core/sim.js`.
+
+## 16. Box defending and fast breaks
+
+**Box defending.** Phase 3's "deep defending does not protect the goal" had one cause, found by tracing big chances
+against a low block: a through ball into a crowded box had its success chance clamped at a 4% floor, and a success
+means a 0.85 xG tap-in, so a hopeless ball in behind was still the best option on the pitch. The floor for through
+balls is now 0.3%. A deep line was not the problem (the deepest defender sits a realistic 15 m out with the ball
+17–35 m out) and a keeper-wins race changed nothing; both were tried and reverted.
+Result (400 matches each): Low block concedes 0.92 xG (was 1.09) and 0.40 big chances (was 0.66), and opponents take
+3.7 shots a match from outside the box against it (2.6 against Balanced).
+
+**Fast breaks.** For up to 9 seconds after an open-play turnover (not a restart), a side moves the ball quicker and
+runs with it faster, scaled by the style's `trans` (Counter-attacking most, then Gegenpressing). The first pass at this
+added 0.45 goals a match across the game, so its strength was halved. Counter-attacking now creates 0.095 xG a match
+on the break against Balanced's 0.063 (+50%), and forwards' pace is worth more on the break under it (+0.025 counter xG),
+though not more in points (+0.14 vs +0.19 under Balanced, both within noise of each other).
+
+## 17. Score and clock
+
+`gameState(st, s)` gives `chase` and `protect` (0..1), rising from 55 minutes to full time. A side one goal behind
+chases fully (two or more, 70%). A side one goal up protects fully (two or more, half). These are the players'
+reactions and apply to every side, on top of any manager change (AI managers still switch mentality as before).
+- Chasing: fewer safe passes (loss aversion −24%), shoots a little sooner, outfield players 6% of the pitch further
+  forward (backs 70% of that), and the defensive line 5% higher.
+- Protecting: safer passing (+10%), 2.5% deeper, line 2% deeper, and up to 0.9 s more on every pass (time-wasting).
+
+Verification (2,000 AI matches, games one goal apart at 65'): the trailing side now has 54% of the xG after 65'
+(52% before), and the leader still makes 0.46 xG a match on the break. A stronger first pass (58%) raised the draw rate
+to 32%, so the chase was scaled back once. Draws are now about 30% across the divisions (real 25%, engine 3.0 about 27%),
+recorded under item 3 below.
+
+## 18. Fatigue in decisions
+
+A tired player's choices get worse, not only his running: the decision temperature rises by `2.2 × t²`, where
+`t = 1 − fitness/100` (+5% at 85, +14% at 75, +35% at 60). Paired experiment: Fit XI (100) vs tired XI (72) is now
++0.39 points and +0.18 xG after 70 minutes (engine 3.0: +0.04 after 70). Goals after 75 minutes are 19.2% of all goals
+(18.3%); second-half share 51.5% (real about 55%).
+
+## 19. Calibration and experiments (engine 4.0)
+
+Baseline (1,600 matches): goals per match 3.19 / 2.67 / 3.04 / 2.50 against real 2.94 / 2.55 / 2.62 / 2.57 (League One
+16% high, inside the 20% band); first-half goal share 47–50% (real 44–45%).
+
+Paired experiments, 800 pairs, points (± 95% CI; * = significant):
+
+| Decision | Points | xG for | xG against |
+|---|---|---|---|
+| Possession vs Balanced | +0.02 | −0.17* | −0.14* |
+| Tiki-taka | −0.00 | −0.14* | −0.07* |
+| Gegenpressing | +0.07 | +0.18* | +0.12* |
+| Counter-attacking | +0.04 | +0.09* | −0.03 |
+| Direct | +0.08 | +0.11* | +0.02 |
+| Wing play | +0.03 | −0.05 | −0.04 |
+| Low block | −0.08 (Phase 3: −0.21*) | −0.17* | −0.13* |
+| Underdog: Low block | +0.00 (Phase 3: −0.13) | −0.11* | −0.16* |
+| Underdog: Counter-attacking | +0.04 | +0.06* | +0.05 |
+| Attacking vs Balanced mentality | +0.08 | +0.28* | +0.33* |
+| Defensive vs Balanced mentality | −0.05 | −0.29* | −0.22* |
+| High vs low press | +0.02 | +0.36* | +0.29* |
+| Fit XI (100) vs tired (72) | +0.39* | +0.31* | −0.30* |
+| Substitutions made vs none | +0.06 | −0.01 | +0.01 |
+| Familiarity settled vs new | +0.13* | +0.16* | +0.01 |
+| Home vs away | +0.53* | +0.35* | −0.34* |
+
+No style is significantly better or worse than Balanced and every one trades something. Each style row is "this style
+instead of Balanced, same match".
+
+## 20. Still wrong after 4a (interim; see section 23 for the final list)
+
+1. **Substitutions are worth about +0.06 points (not significant).** Three subs a match lift team fitness at full time
+   from 73 to 79. The arithmetic says this is the right size: three players for 20 minutes, against a fitness gap that
+   costs a whole XI 0.39 points over 90 minutes, is worth about 0.03. Subs will matter more once players tire faster
+   from pressing and sprinting individually (Phase 4b traits) and when a booked or injured player is replaced.
+2. **The model's projection of a half-time change** now has a slope of 0.60 ± 0.32 against the same match replayed
+   without it (`test/analysis.mjs`, needs the lower bound above 0; it is −0.04). The new score-and-clock reactions add
+   second-half noise to each replay, and the projection does not model them. The only failing check this phase; at noise level.
+3. **Draws about 30%** (real 25%), up from about 27%: chasing sides equalise. Leading sides do not yet score the killer
+   second goal often enough on the break.
+4. **Forwards' pace is not worth more under Counter-attacking in points**, though it is in counter xG.
+5. **First-half goal share 47–50%** (real 44–45%); late fatigue moved it only a little.
+6. Gegenpressing against a random field: check the tactical-balance sweep in `test/calibrate.mjs` section 2 (see the
+   Phase 4a report for the number).
+7. Carried over: possession spread narrower than real; Tiki-taka's edge with good passers (+0.68 vs +0.59 under
+   Balanced) is within noise; leadership, adaptability and teamwork are not attributes.
+
+## 21. Player traits (4b)
+
+`traitsOf(p)` in `player.js`: about 42% of players have a trait, 8% two. They are fixed per player and derived from the
+id, so old saves get them with no migration; a `p.traits` array overrides this (for Phase 5 training). Shown on the player page.
+
+| Trait | Mechanism | Paired result (800 pairs, everyone else on the side trait-free) |
+|---|---|---|
+| Consistent / Erratic | on-the-day form spread ×0.5 / ×1.9, same average | Erratic XI vs Consistent XI: +0.05 pts (n.s.), same average as intended |
+| Big-moment player | decisions 20% sharper after 75' with the score within a goal | −0.01 pts (n.s.): situational, too rare to show |
+| Flair | values taking a man on much more; decisions 8% more varied | −0.03 pts, −0.03 xG (n.s.); first pass (−0.07) was softened once |
+| Hot-headed | fouls ×1.35, cards ×1.4, cynical fouls ×1.4 | +0.17 yellows a match*, no points effect |
+| Injury-prone | knocks and foul injuries ×1.8 | +0.08 injuries a match* |
+| Tireless | fatigue drain ×0.85 | +1.6 fitness at full time*, +0.03 xG |
+| Leader | halves the confidence knock when his side concedes | one CB leader: +0.07 pts* (marginal) |
+
+## 22. Referees, discipline, injuries, confidence, crowd (4b)
+
+- **Referee** (`st.ref`, 0.7–1.4, log-normal, own seed stream): scales card chances fully and foul calls by 15%. Shown
+  after the match ("strict, quick to book" / "lenient").
+- **Cynical fouls:** a defender who fails to win the ball while the other side breaks (sim `breakK`) between the two
+  boxes may foul to stop it (chance 0.2 × break strength, never when already booked); 55% of these are yellows.
+  This is the counter to Phase 4a's fast breaks: Counter-attacking still creates more on the break than Balanced, but
+  its edge in points is gone (+0.01).
+- **Discipline totals:** base foul rate +33%, card chances per foul lowered; booked players tackle 8% less often.
+  Fouls 18–21 a match (real 21–23), yellows 3.6–3.9 (3.5–3.7), reds 0.13–0.19 (0.12–0.15).
+- **Injuries from challenges:** 0.45% of fouls injure the fouled player (×2 with a yellow, ×12 with a red, ×1.8 if
+  injury-prone); a red-card injury lasts longer. Background knocks cut from 0.042% to 0.03% a player-segment.
+  Injuries per match 0.25–0.28 (was 0.15–0.24). Commentary says when a foul caused it.
+- **Confidence** (`s.conf`, −1..1, half-life 7 minutes): a goal adds 0.45 to the scorers and takes 0.45 (×1.3 after
+  70', halved with a leader on the pitch) from the side that conceded. It scales decision temperature by up to ±12%.
+  Fairness check: a side concedes within 5 minutes of scoring 6.9% of the time against 7.9% for any 5-minute window,
+  so there is no artificial equaliser. Persistent morale still acts through `conditionMult` (±3%), unchanged.
+- **Crowd** (`st.crowd`, 0.75–1.3 = √(capacity ÷ typical ground in the division)): scales the home lift (`homeK`), adds
+  up to 25% to a chasing home side's push, and books the away side a little more (+10% × crowd; home −7% × crowd).
+  Big home crowd (1.6× typical) vs small (0.6×): +0.13 xG*, −0.16 yellows*, +0.04 to +0.11 pts (n.s.).
+
+## 23. Phase 4 final: calibration, experiments, still wrong
+
+Baseline, 2,400 matches (engine / real):
+
+| | Premier | Championship | League One | League Two |
+|---|---|---|---|---|
+| Goals | 3.06 / 2.94 | 2.62 / 2.55 | 3.16 / 2.62 | 2.72 / 2.57 |
+| Draws | 28.7% / 22.2% | 30.7% / 26.6% | 27.3% / 25.4% | 28.5% / 27.1% |
+| Fouls | 18.7 / 21.3 | 17.6 / 22.3 | 19.1 / 22.9 | 21.2 / 22.4 |
+| Yellows | 3.61 / 3.68 | 3.56 / 3.69 | 3.61 / 3.60 | 3.90 / 3.54 |
+| First-half goal share | 48.9% / 44.7% | 46.0% / 43.9% | 49.3% / 44.6% | 45.6% / 45.2% |
+| Favourite loses | 27.1% / 20.3% | 26.3% / 26.4% | 30.4% / 24.4% | 26.9% / 27.4% |
+
+Paired experiments, 800 pairs (points; * = significant at 95%):
+
+| Decision | Points | xG for | xG against |
+|---|---|---|---|
+| Possession / Tiki-taka / Gegenpressing vs Balanced | −0.04 / +0.01 / +0.05 | −0.15* / −0.08* / +0.28* | −0.16* / −0.05 / +0.12* |
+| Counter-attacking / Direct / Wing play / Low block | +0.01 / +0.07 / −0.11 / −0.02 | +0.07* / +0.14* / −0.07* / −0.18* | −0.00 / +0.03 / −0.03 / −0.14* |
+| Underdog: Low block / Counter-attacking | −0.04 / +0.04 | −0.15* / +0.08* | −0.21* / −0.06 |
+| Attacking / Defensive mentality | −0.06 / −0.02 | +0.31* / −0.22* | +0.39* / −0.21* |
+| High vs low press | +0.08 | +0.27* | +0.28* |
+| Fit XI vs tired (72) | +0.39* | +0.35* | −0.28* |
+| Natural positions vs out of position | +0.47* | +0.47* | −0.23* |
+| Familiarity settled vs new | +0.17* | +0.15* | −0.01 |
+| Substitutions vs none | −0.01 | +0.00 | +0.02 |
+| Home vs away | +0.39* | +0.34* | −0.29* |
+| Passers +8 vs −8: Balanced / Possession / Tiki-taka | +0.68* / +0.50* / +0.62* | | |
+| Forwards' pace +10 vs −10: Balanced / Counter-attacking | +0.15* / +0.19* | | |
+
+Every style and setting is within ±0.11 points of Balanced and none is significant: no dominant tactic, each trades
+something. Home advantage (+0.39) is close to real (about +0.45).
+
+**Still wrong, in priority order (input for Phase 5 and the Phase 6 calibration pass):**
+1. **League One scores 21% too many goals** (3.16 vs 2.62; it was about 10% high at engine 3.0). It is one division
+   only, so it points at its competition level (`DIV_LEVEL`). First item for Phase 6.
+2. **The projection model overstates what an in-match change does** (`test/analysis.mjs`: slope 0.36 ± 0.36 against
+   the same match replayed without the change; needs a clearly positive slope). This is the only failing check.
+   Players now chase or protect a lead on their own from 55', so a manager's mentality change does less than the
+   model, which knows nothing of the score, expects. The assistant and previews therefore oversell late tactical
+   changes a little. Fix in Phase 5 (assistant insights): give the projection the score and the clock.
+3. **Substitutions are still worth nothing measurable** (−0.01). The arithmetic in section 20 says this is about the
+   right size for three fresh players for 20 minutes. Phase 5's substitution work should give the manager reasons
+   that matter: tired pressers, a booked defender against a quick winger, an impact player with a trait.
+4. **Draws 27–31%** (real 22–27%), and favourites lose a little too often in two divisions.
+5. **Fouls about 15% low** in the top three divisions; cards are right.
+6. First-half goal share 46–49% (real 44–45%).
+7. Big-moment and Leader traits are too rare in play to measure; Flair is a slight net cost.
+8. Carried over: possession spread narrower than real; a squad does not lean measurably more on its style's key attribute.
+
