@@ -13,3 +13,28 @@
 ## "Make it live" means GitHub
 - Live = committed and pushed to `main` on GitHub (brijeshgor-cpu/bg27-club-xi), which deploys GitHub Pages: https://brijeshgor-cpu.github.io/bg27-club-xi/
 - Always do that first. Publishing to the Claude artifact is secondary and never a substitute.
+
+## Model use: Sonnet by default, Opus for hard work (standing permission)
+Sessions run on Sonnet. The main agent hands a task to an Opus subagent (Agent tool, `model: "opus"`) on its own,
+without asking, when any trigger below applies. The user has asked for this; they will not judge difficulty themselves.
+
+Use Opus for:
+1. **Designing or changing a match-engine mechanism** in `sim.js`, `engine.js` or `tactics.js` that moves results
+   (new behaviour, a new effect, changing how an existing one works). Not for renames, comments or text.
+2. **A failed or surprising experiment**: a decision with no effect, a free gain, a reversed sign, a check in
+   `test/calibrate.mjs` or `tools/diag.mjs` outside its band, or results that contradict the intended trade-off.
+3. **Balance rules**: playing styles, mentality/press/width, AI manager behaviour, board, finances, transfers.
+4. **Architecture**: saves and sync, iOS/app packaging, accounts, anything touching more than three core modules.
+5. **A bug not fixed after two attempts**, or one whose cause spans several systems.
+6. **Phase plans and phase reports** for the engine roadmap.
+
+Stay on Sonnet for: UI, CSS, layout, help and docs text, routine features that copy an existing pattern, running
+tests and experiments, fixing a failing test with a clear error, commits, pushes and artifact publishing.
+
+How to hand over (the subagent starts with no memory of the conversation):
+- Give it a self-contained brief: the goal, the files involved, what was tried and the numbers so far, the
+  constraints (this file's rules: one tuning pass, paired experiments, no stat-chasing), and what to return.
+- Prefer asking Opus for a design, diagnosis or code change plus its reasoning; Sonnet then runs the tests and
+  experiments, which need no Opus.
+- Tell the user in one line when Opus is used and why, e.g. "Opus: designing box defending (trigger 1)".
+- If the session is already running on Opus, do the work directly; do not spawn a subagent.
