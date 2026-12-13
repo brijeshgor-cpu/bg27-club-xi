@@ -126,6 +126,17 @@ Every check in the suite passes. Known weaknesses:
 
 ## Changelog
 
+- **Match engine, Phase 5: management integration (engine 5.0; results change).** Details in `docs/ENGINE.md` sections 24–27.
+  - What if? After a match, ask what each of your substitutions and tactical changes was worth: the match is replayed from that minute with and without it, with the same luck, and the card says whether it gained or cost you.
+  - Match load: players tire within a match, most of all pressers late on, so a fresh substitute for a tired starter now pays off measurably. AI managers and the assistant pick substitutions on it.
+  - The assistant warns when a booked defender is at risk (hot-headed player or strict referee) and no longer suggests a style your squad hardly knows.
+  - Training: new Finishing focus (finishing and composure) and Tactics focus (learn the formation and style faster, help new signings settle).
+  - Transfers: every player is judged against your side: would he start, rotate or be depth, does he suit your style, what is his personality. Shown in the market and on the player page.
+  - Pre-match: the opponent sheet names the referee's strictness and the opponent's personality strengths and weaknesses.
+  - Crowds fill with league position (62% at the bottom to 92% at the top), and the home lift follows.
+  - Gegenpressing tires players faster.
+  - The projection model was refitted; its in-match test now uses a stronger method and passes.
+
 - **Match engine, Phase 4: contextual play (engine 4.0; results change).** Details in `docs/ENGINE.md` sections 16–23.
   - Box defending: a hopeless ball in behind (keeper and defenders there first) is no longer worth trying for a tap-in, so a deep, compact side now concedes fewer big chances and makes the opponent shoot from distance.
   - Fast breaks: after winning the ball in open play a side moves it quicker and carries it at speed for a few seconds, most of all Counter-attacking and Gegenpressing sides. Counter-attacking now creates more chances on the break than Balanced.

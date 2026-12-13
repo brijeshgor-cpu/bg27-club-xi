@@ -512,3 +512,52 @@ something. Home advantage (+0.39) is close to real (about +0.45).
 7. Big-moment and Leader traits are too rare in play to measure; Flair is a slight net cost.
 8. Carried over: possession spread narrower than real; a squad does not lean measurably more on its style's key attribute.
 
+
+## 24. Projection check and what-if replays (5a)
+
+**The Phase 4 projection failure was a weak test, not a wrong model.** The old check compared the projection's
+predicted change with the actual change in one noisy match. A study of 2,560 replays with common random numbers (the
+same match replayed from the decision minute with and without the change, same random stream) gives a slope of
+0.87 ± 0.10: the model gets the size of a change about right and oversells it by about an eighth. `test/analysis.mjs`
+now fits a regression through the origin that pools xG for and against (over 1,000 points), and passes when the slope
+is clearly positive and under 2.
+
+**What-if replays** (`src/core/whatif.js`). After a match the manager can ask what each of his in-match decisions
+(substitution, shape, tactics; the last ten minutes are skipped) was worth. The match is replayed from the decision's
+segment, with and without it, 10–12 times each, reseeding the random stream at that segment so both arms see the same
+luck; later decisions are left out of both arms. The original match is reproduced exactly when nothing changes (12/12).
+The verdict uses points if significant, otherwise net xG, otherwise says it made no clear difference. About 1 second per
+decision on a desktop; at most three decisions are offered.
+
+Known bias, recorded not fixed: the projection overstates Attacking mentality's xG for (about ×2), and a mid-match
+switch to an unfamiliar style concedes more than it predicts.
+
+## 25. Match load and substitutions (5a)
+
+Season fitness drains slowly and recovers between matches. Phase 5 adds **match load** (`pl.load`), the acute tiredness
+built up in this match only: each segment adds what it drained. It costs effective attributes and decision quality as
+a square (`0.25 × (load/20)²`), so it is small for 60 minutes and real late on, most of all for pressers. A substitute
+starts fresh at load 0.
+
+AI managers and the assistant now pick substitutions on load as well as fitness (a starter's value is discounted by
+its load), and the assistant warns about a booked defender or holding midfielder when the player is hot-headed or the
+referee is strict, from 30 to 80 minutes, if there is a bench option of similar quality.
+
+Gegenpressing drains fitness faster (×1.5, was ×1.35): one tuning pass, after a balance sweep showed the top five
+combinations against a random field were all Gegenpressing.
+
+## 26. Management integration (5b)
+
+- **Training:** two new focuses. *Finishing* raises the hidden finishing and composure attributes (training bonus capped
+  at +8). *Tactics* speeds up learning the formation and style (a third more each round) and helps unsettled players
+  gel. Both cost the usual fitness and give nothing else.
+- **Recruitment by fit** (`src/core/scouting.js`): every player outside your squad is judged against your side: the
+  role he would play, whether he would start (2+ better than your current player there), rotate or be depth, whether he
+  suits your style's key attributes, and his personality. Shown in market rows and on the player page.
+- **Referees are known before the match**: the referee's strictness comes from the fixture's seed, so the opponent
+  sheet can name a strict or lenient referee in advance.
+- **Attendance follows the table:** a ground fills from 62% (bottom) to 92% (top) of capacity, and the crowd's lift
+  scales with it.
+- **Opponent sheet** lists personality strengths and weaknesses (hot-headed defenders, erratic players, leaders,
+  big-moment players).
+- The assistant stops suggesting a playing style the squad knows less than 60%.
