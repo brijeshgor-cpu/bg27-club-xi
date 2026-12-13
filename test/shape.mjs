@@ -5,7 +5,7 @@ import { createMatch, step, finish, userShape } from '../src/core/engine.js';
 let fails = 0;
 const check = (ok, msg) => { console.log(`${ok ? 'PASS' : 'FAIL'} ${msg}`); if (!ok) fails++; };
 const w = previewWorld('shape-test'), c = newCareer(w, w.clubs.find(x => x.division === 1).id, 'S');
-const N = 240, cfgs = [];
+const N = 480, cfgs = []; // 480: at 240 the swap check sat within one standard error of its threshold (engine 5.0)
 while (cfgs.length < N) { const cfg = matchConfig(c, 'interactive'); if (cfg) cfgs.push(cfg); quickRound(c); if (c.round >= SEASON_END || c.sacked) { c.round = 0; c.sacked = false; } }
 const key = e => [e.t, e.type, e.side, e.pid, e.xg].join();
 let pastSame = 0, futureDiff = 0, gkKept = 0, badRun = 0, noop = 0, logged = 0, xgBase = 0, xgSwap = 0, gBase = 0, gSwap = 0, xaBase = 0, xaSwap = 0;
