@@ -27,7 +27,7 @@ function invariants(c, label) {
     if (p.loan && !c.world.clubs.some(x => x.id === p.loan.from)) bad.push(`${p.name} loan from unknown club`);
   }
   for (const t of c.talks || []) if (!P[t.pid]) bad.push(`talk ${t.id} for missing player`);
-  if (!Array.isArray(c.talks) || typeof c.ledger !== 'object' || !Array.isArray(c.reviews)) bad.push('missing v2+ fields');
+  if (!Array.isArray(c.talks) || !c.world.clubs.every(cl => cl.fin) || !Array.isArray(c.reviews)) bad.push('missing v2+ fields');
   if (typeof user.wageBudget !== 'number') bad.push('no wage budget');
   check(!bad.length, `${label}: world is consistent${bad.length ? ' — ' + bad.slice(0, 4).join('; ') : ''}`);
 }

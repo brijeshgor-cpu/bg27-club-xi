@@ -1,5 +1,6 @@
 // Transfer market: asking prices and AI-to-AI trading. User deals are negotiated in negotiation.js.
 import { hashStr } from './rng.js';
+import { transfer } from './ledger.js';
 import { overall } from './player.js';
 
 export const WINDOW = r => r <= 4 || (r >= 19 && r <= 22);
@@ -31,8 +32,8 @@ export function willJoin(p, buyer, world, margin = 5) {
 export function buy(world, buyer, p, price) {
   const seller = world.clubs.find(c => c.id === p.clubId);
   if (buyer.budget < price || buyer.squad.length >= MAX_SQUAD) return false;
-  buyer.budget -= price; buyer.balance -= price;
-  if (seller) { seller.squad = seller.squad.filter(id => id !== p.id); seller.balance += price; seller.budget += Math.round(price * 0.6); }
+  buyer.budget -= price; transfer(world, buyer, seller, price, 'buys', 'sales', `${p.name}${seller ? ` from ${seller.name}` : ''} to ${buyer.name}`);
+  if (seller) { seller.squad = seller.squad.filter(id => id !== p.id); seller.budget += Math.round(price * 0.6); }
   else world.freeAgents = world.freeAgents.filter(id => id !== p.id);
   p.clubId = buyer.id; buyer.squad.push(p.id); p.listed = false; p.morale = Math.min(90, p.morale + 8);
   return true;

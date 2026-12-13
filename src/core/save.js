@@ -1,5 +1,6 @@
 // Versioned saves: IndexedDB, falling back to localStorage, then memory.
 import { SAVE_VERSION, setupCup, jobOffers } from './career.js';
+import { setClock, finOf, itemise } from './ledger.js';
 import { startRep, clamp } from './manager.js';
 import { stream } from './rng.js';
 import { upgradeV2 } from './negotiation.js';
@@ -96,6 +97,17 @@ export function migrate(data) {
     data.board.drivers ||= {};
     data.offers ??= data.sacked ? { season: data.season, round: data.round, sacked: true, list: jobOffers(data, true, stream(data.seed, data.season, data.round, 'jobs')) } : null;
     data.version = 6;
+  }
+  if (data.version < 7) { // v6 → v7: the finance ledger (ledger.js) replaces the per-season totals in data.ledger
+    const W = data.world, me = W.clubs.find(x => x.id === data.userClubId), old = data.ledger || {};
+    setClock(W, data.season, data.round);
+    for (const cl of W.clubs) { cl.balance = Math.round(cl.balance); finOf(cl, data.season); }
+    const cur = old[data.season] || {}, sum = Object.values(cur).reduce((t, v) => t + v, 0);
+    Object.assign(me.fin, { cur: { ...cur }, open: me.balance - sum });
+    me.fin.hist = Object.keys(old).map(Number).filter(s => s < data.season).sort((a, b) => a - b).map(s => ({ s, open: null, close: null, cur: { ...old[s] }, att: null }));
+    itemise(me, true, data.season);
+    delete data.ledger;
+    data.version = 7;
   }
   if (data.tactics?.style === 'Counter') data.tactics.style = 'Counter-attacking'; // engine 3.0 named the eight playing styles
   return data;

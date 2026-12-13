@@ -10,6 +10,7 @@ import { INVEST } from '../core/finance.js';
 import { askingPrice, potentialRange, willJoin, fmtMoney, WINDOW, MAX_SQUAD, MIN_SQUAD } from '../core/transfers.js';
 import * as N from '../core/negotiation.js';
 import * as R from '../core/reports.js';
+import * as L from '../core/ledger.js';
 import * as WI from '../core/whatif.js';
 import { fitFor } from '../core/scouting.js';
 import { refereeOf, refereeLabel } from '../core/engine.js';
@@ -24,6 +25,7 @@ import { esc, surname, roundDate, ratingCls } from './util.js';
 import { startMatch, renderMatch, matchAction, playerSheet, hlSettings } from './match.js';
 import { seasonBlock } from './analysis.js';
 import { renderPost } from './post.js';
+import { viewFinance, mountFinance } from './finance.js';
 
 export { absence };
 export const S = { career: null, slot: 1, view: 'start', sheet: null, match: null, post: null, prefs: { theme: 'auto', speed: 'interactive', smartPause: 'key', highlights: 'key', hlSpeed: 'normal' }, ui: { squadTab: 'all', tf: { tab: 'market', pos: 'ALL', sort: 'ovr', maxAge: 40, maxPrice: 0 }, lg: { tab: 'table', div: null, round: null } }, newc: null, busy: false };
@@ -52,7 +54,7 @@ const bar = (v, max = 100, low = 70) => `<div class="mbar"><i class="${v < low ?
 const posTag = p => `<span class="pos ${p.pos}">${p.pos}</span>`;
 const formTo100 = f => Math.max(0, Math.min(100, (f - 5) / 3 * 100));
 
-const HELP_FOR = { home: 'home', squad: 'squad', tactics: 'tactics', transfers: 'transfers', league: 'league', review: 'review' };
+const HELP_FOR = { home: 'home', squad: 'squad', tactics: 'tactics', transfers: 'transfers', league: 'league', review: 'review', finance: 'finance' };
 const helpBtn = t => `<button class="iconbtn" data-act="help" data-t="${t}" aria-label="Help">${icon('help')}</button>`;
 function header({ title, back, right = '', help } = {}) {
   const left = back ? `<button class="iconbtn" data-act="${back}" aria-label="Back">${icon('back')}</button>` : `<button class="iconbtn" data-act="menu" aria-label="Menu">${icon('menu')}</button>`;
@@ -73,12 +75,13 @@ export function render() {
   else if (S.view === 'post') html = renderPost(S);
   else if (!S.career || S.view === 'start') html = viewStart();
   else {
-    const v = { home: viewHome, squad: viewSquad, tactics: viewTactics, transfers: viewTransfers, league: viewLeague, review: viewReview }[S.view] || viewHome;
+    const v = { home: viewHome, squad: viewSquad, tactics: viewTactics, transfers: viewTransfers, league: viewLeague, review: viewReview, finance: () => viewFinance(S, { header, nav }) }[S.view] || viewHome;
     html = v() + (S.view === 'review' ? '' : nav());
   }
   if (S.sheet) html += `<div class="scrim" data-act="closeSheet"><div class="sheet" data-stop="1"><div class="grab"></div>${sheetHtml()}</div></div>`;
   $app.innerHTML = html;
   if (S.view === 'match') renderMatch.mount?.(S);
+  if (S.view === 'finance') mountFinance($app);
   if (render._last === S.view) window.scrollTo(0, keepScroll); else window.scrollTo(0, 0);
   render._last = S.view;
 }
@@ -256,7 +259,7 @@ function viewHome() {
   }
   const t = c.training;
   const news = c.news.slice(0, 5);
-  return `${header({ right: `<button class="iconbtn" data-act="sheet" data-s="finance" aria-label="Club finances">${icon('wallet')}</button>` })}<main>
+  return `${header({ right: `<button class="iconbtn" data-act="go" data-v="finance" aria-label="Finance">${icon('wallet')}</button>` })}<main>
   <div class="wide2"><div>
   <div class="clubhead">${badge(cl, 64, { user: true })}<div class="grow" style="flex:1"><div class="name">${esc(cl.name)}</div><div class="sub">${divName(d)} · ${tbl[0].p ? C.ordinal(pos) : 'Pre-season'}</div></div><span class="pill">S${c.season}</span></div>
   <div class="form">${last5.length ? last5.map(r => `<span class="${r}">${r}</span>`).join('') : '<span class="D">–</span>'.repeat(5)}</div>
@@ -472,20 +475,6 @@ function viewSquad() {
 
 // ---------- reports ----------
 const ATTR_NAME = { att: 'Attacking', def: 'Defending', pas: 'Passing', pac: 'Pace', sta: 'Stamina', gk: 'Goalkeeping' };
-function financeSummary(c) {
-  const cur = R.ledgerSummary(c), prev = R.ledgerSummary(c, c.season - 1);
-  const rows = (list, plist) => list.map((x, i) => (x.v || plist[i].v) ? `<tr><td>${esc(x.l)}</td><td class="num">${fmtMoney(x.v)}</td>${prev.any ? `<td class="num muted">${fmtMoney(plist[i].v)}</td>` : ''}</tr>` : '').join('');
-  const weeks = Math.max(1, Math.min(c.round, C.LEAGUE_ROUNDS)), led = c.ledger?.[c.season] || {};
-  const weekly = ((led.gate || 0) + (led.sponsor || 0) + (led.wages || 0)) / weeks;
-  const left = Math.max(0, C.LEAGUE_ROUNDS - c.round);
-  if (!cur.any && !prev.any) return '<p class="note">The season ledger fills in as matches are played.</p>';
-  return `<div class="h2">Season ${c.season} so far</div>
-  <table class="ledger"><thead><tr><th></th><th>S${c.season}</th>${prev.any ? `<th>S${c.season - 1}</th>` : ''}</tr></thead><tbody>
-  <tr class="sec"><td colspan="3">Income</td></tr>${rows(cur.income, prev.income)}<tr class="tot"><td>Total income</td><td class="num">${fmtMoney(cur.tin)}</td>${prev.any ? `<td class="num muted">${fmtMoney(prev.tin)}</td>` : ''}</tr>
-  <tr class="sec"><td colspan="3">Spending</td></tr>${rows(cur.spend, prev.spend)}<tr class="tot"><td>Total spending</td><td class="num">${fmtMoney(cur.tout)}</td>${prev.any ? `<td class="num muted">${fmtMoney(prev.tout)}</td>` : ''}</tr>
-  <tr class="net"><td>Net</td><td class="num ${cur.net < 0 ? 'red' : ''}">${cur.net >= 0 ? '+' : ''}${fmtMoney(cur.net)}</td>${prev.any ? `<td class="num muted">${prev.net >= 0 ? '+' : ''}${fmtMoney(prev.net)}</td>` : ''}</tr></tbody></table>
-  ${c.round > 0 && left ? `<p class="note">Day-to-day running (gate + sponsor − wages) averages <b class="${weekly < 0 ? 'red' : ''}">${weekly >= 0 ? '+' : ''}${fmtMoney(Math.round(weekly))}</b> a week. Over the ${left} remaining league weeks that is about ${weekly >= 0 ? '+' : ''}${fmtMoney(Math.round(weekly * left))}, before prize money, cup runs and transfers. The summer costs 14 weeks of wages.</p>` : ''}`;
-}
 function trainingSummary(c) {
   const t = c.trainReport, sq = C.squad(c);
   let out = '';
@@ -781,13 +770,6 @@ function sheetHtml() {
       <p class="note">Higher intensity speeds up development but costs fitness and raises injury risk.</p>
       ${trainingSummary(c)}`;
     }
-    case 'finance': {
-      const cl = club(), wages = N.wageBill(c);
-      return `<h3 class="hrow">Finances<button class="iconbtn hq" data-act="help" data-t="finance" aria-label="Help">${icon('help')}</button></h3><div class="kv"><div><span>Balance</span><b class="${cl.balance < 0 ? 'red' : ''}">${fmtMoney(cl.balance)}</b></div><div><span>Budget</span><b>${fmtMoney(cl.budget)}</b></div><div><span>Wages/wk</span><b class="${wages > cl.wageBudget ? 'red' : ''}">${fmtMoney(wages)}</b><span>of ${fmtMoney(cl.wageBudget || 0)}</span></div><div><span>Capacity</span><b>${cl.capacity.toLocaleString('en-GB')}</b></div><div><span>Training</span><b>Lv ${cl.facilities.training}</b></div><div><span>Academy</span><b>Lv ${cl.facilities.academy}</b></div></div>
-      ${financeSummary(c)}
-      <div class="h2">Invest</div><div class="list">${Object.entries(INVEST).map(([k, v]) => { const lvl = k === 'stadium' ? Math.round(Math.log(cl.capacity / cl.capacity0 || 1) / Math.log(1.15)) + 1 : cl.facilities[k]; const cost = v.cost(lvl); return `<button class="opt" data-act="invest" data-k="${k}" ${cl.balance < cost || lvl >= 5 ? 'disabled' : ''}>${icon(k === 'stadium' ? 'building' : k === 'training' ? 'dumbbell' : 'star')}<div class="grow"><div>${v.label}</div><div class="sm muted" style="font-weight:400">${v.effect}</div></div><span class="val">${lvl >= 5 ? 'Max' : fmtMoney(cost)}</span></button>`; }).join('')}</div>
-      <p class="note">Investments come out of the club balance and the transfer budget.</p>`;
-    }
     case 'settings': return `<h3>Settings</h3><div class="sm muted" style="margin-bottom:8px">Appearance</div><div class="seg">${[['auto', 'Auto'], ['light', 'Light'], ['dark', 'Dark']].map(([k, l]) => `<button class="${S.prefs.theme === k ? 'on' : ''}" data-act="theme" data-v="${k}">${l}</button>`).join('')}</div>
       <div class="sm muted" style="margin:18px 0 8px">Default match speed</div><div class="seg">${[['interactive', 'Interactive'], ['quick', 'Quick'], ['instant', 'Instant']].map(([k, l]) => `<button class="${S.prefs.speed === k ? 'on' : ''}" data-act="prefSpeed" data-v="${k}">${l}</button>`).join('')}</div>
       <div class="sm muted" style="margin:18px 0 8px">Smart Pause</div><div class="seg">${[['off', 'Off'], ['key', 'Key moments'], ['all', 'Plus advice']].map(([k, l]) => `<button class="${S.prefs.smartPause === k ? 'on' : ''}" data-act="prefSmart" data-v="${k}">${l}</button>`).join('')}</div>
@@ -880,6 +862,9 @@ function sheetSlot(i) {
 // ---------- actions ----------
 const A = {
   go: d => { S.view = d.v; S.sheet = null; },
+  finBack: () => { S.view = 'home'; },
+  finTab: d => { (S.ui.fin ||= {}).tab = d.k; },
+  finPeriod: d => { (S.ui.fin ||= {}).period = d.k; },
   menu: () => { S.sheet = { type: 'settings' }; },
   sheet: d => { S.sheet = { type: d.s, ...d }; },
   help: d => { const prev = S.sheet && S.sheet.type !== 'help' ? S.sheet : S.sheet?.prev; S.sheet = { type: 'help', t: d.t, prev }; },
@@ -969,7 +954,7 @@ const A = {
     cl.capacity0 ||= cl.capacity;
     const lvl = d.k === 'stadium' ? Math.round(Math.log(cl.capacity / cl.capacity0) / Math.log(1.15)) + 1 : cl.facilities[d.k], cost = v.cost(lvl);
     if (cl.balance < cost || lvl >= 5) return;
-    cl.balance -= cost; cl.budget = Math.max(0, cl.budget - cost); R.book(S.career, 'invest', -cost);
+    L.post(S.career.world, cl, 'invest', -cost, `${INVEST[d.k].label}: level ${lvl + 1}`); cl.budget = Math.max(0, cl.budget - cost);
     if (d.k === 'stadium') cl.capacity = Math.round(cl.capacity * 1.15 / 100) * 100; else cl.facilities[d.k]++;
     C.addNews(S.career, `Board approves investment: ${v.label.toLowerCase()} upgraded.`, 'good'); toast('Investment complete'); autosave();
   },

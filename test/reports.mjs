@@ -53,6 +53,6 @@ ok(c.trainReport && c.trainReport.season === c.season - 1 || c.trainReport?.seas
 
 // Save upgrade v3 → v4.
 const v3 = JSON.parse(JSON.stringify(c)); v3.version = 3; delete v3.ledger;
-const up = migrate(v3); ok(up.version === SAVE_VERSION && up.ledger && typeof up.ledger === 'object', 'v3 save upgrades to v4');
+const up = migrate(v3); ok(up.version === SAVE_VERSION && !up.ledger && userClub(up).fin && Array.isArray(userClub(up).tx), 'v3 save upgrades to the current ledger');
 console.log(fails ? `${fails} FAILED` : 'ALL PASS');
 process.exit(fails ? 1 : 0);

@@ -5,7 +5,8 @@ import { weeklyWage } from './player.js';
 import { joinMargin } from './manager.js';
 import { askingPrice, willJoin, fmtMoney, WINDOW, MAX_SQUAD, MIN_SQUAD } from './transfers.js';
 import { weeklyWages, SPONSOR, TICKET } from './finance.js';
-import { book, blockedMove } from './reports.js';
+import { blockedMove } from './reports.js';
+import { transfer, post } from './ledger.js';
 
 export const HALF_SEASON = 19, SEASON_OVER = 40;
 export const DEADLINE = r => r === 4 || r === 22;
@@ -259,8 +260,8 @@ function terms(c, t, p, action, offer, rng) {
   }
   const seller = t.other && clubOf(c, t.other);
   if (cl.budget < t.fee || cl.squad.length >= MAX_SQUAD) { close(t, 'failed', 'The deal could not be completed.'); return { failed: true, message: 'Deal could not be completed' }; }
-  cl.budget -= t.fee; cl.balance -= t.fee; book(c, 'buys', -t.fee);
-  if (seller) { seller.squad = seller.squad.filter(id => id !== p.id); seller.balance += t.fee; seller.budget += Math.round(t.fee * 0.6); }
+  cl.budget -= t.fee; transfer(c.world, cl, seller, t.fee, 'buys', 'sales', `${p.name}${seller ? ` from ${seller.name}` : ' (free)'}`, `buy:${t.id}`);
+  if (seller) { seller.squad = seller.squad.filter(id => id !== p.id); seller.budget += Math.round(t.fee * 0.6); }
   else c.world.freeAgents = c.world.freeAgents.filter(id => id !== p.id);
   p.clubId = cl.id; cl.squad.push(p.id); p.listed = false; p.wage = wage; p.contract = c.season + years; p.morale = Math.min(90, p.morale + 8);
   c.shortlist = (c.shortlist || []).filter(x => x !== p.id);
@@ -281,7 +282,7 @@ function feeSell(c, t, p, action, offer, rng) {
   const fee = r.agree;
   removeFromLineup(c, p.id);
   cl.squad = cl.squad.filter(id => id !== p.id); b.squad.push(p.id); p.clubId = b.id; p.listed = false;
-  b.balance -= fee; b.budget = Math.max(0, b.budget - fee); cl.balance += fee; cl.budget += fee; book(c, 'sales', fee);
+  b.budget = Math.max(0, b.budget - fee); transfer(c.world, b, cl, fee, 'buys', 'sales', `${p.name} to ${b.name}`, `sell:${t.id}`); cl.budget += fee;
   if (p.wage < weeklyWage(p)) p.wage = weeklyWage(p);
   close(t, 'done', `${p.name} joins ${b.name} for ${fmtMoney(fee)}.`);
   news(c, `${p.name} sold to ${b.name} for ${fmtMoney(fee)}.`, 'good');
@@ -320,7 +321,7 @@ function loanIn(c, t, p, action, offer, rng) {
     }
   }
   if (cl.squad.length >= MAX_SQUAD) return { message: 'Your squad is full (32).' };
-  cl.budget -= fee; cl.balance -= fee; parent.balance += fee; book(c, 'loanOut', -fee);
+  cl.budget -= fee; transfer(c.world, cl, parent, fee, 'loanOut', 'loanIn', `${p.name} on loan from ${parent.name}`, `loanin:${t.id}`);
   parent.squad = parent.squad.filter(id => id !== p.id); (parent.loanedOut ||= []).push(p.id);
   cl.squad.push(p.id); p.clubId = cl.id; p.listed = false;
   p.loan = { from: parent.id, share, until: t.until };
@@ -353,7 +354,7 @@ function loanOut(c, t, p, action, offer, rng) {
   }
   removeFromLineup(c, p.id);
   cl.squad = cl.squad.filter(id => id !== p.id); (cl.loanedOut ||= []).push(p.id);
-  x.squad.push(p.id); p.clubId = x.id; p.listed = false; x.balance -= fee; cl.balance += fee; cl.budget += fee; book(c, 'loanIn', fee);
+  x.squad.push(p.id); p.clubId = x.id; p.listed = false; transfer(c.world, x, cl, fee, 'loanOut', 'loanIn', `${p.name} on loan to ${x.name}`, `loanout:${t.id || p.id + ':' + c.season}`); cl.budget += fee;
   p.loan = { from: cl.id, share, until: t.until };
   close(t, 'done', `${p.name} goes on loan to ${x.name}.`);
   news(c, `${p.name} loaned to ${x.name} ${t.until === HALF_SEASON ? 'until January' : 'for the season'} (${fmtMoney(fee)}, they pay ${Math.round(share * 100)}% of wages).`, 'good');

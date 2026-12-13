@@ -16,12 +16,13 @@ import { wageBudgetFor, windowTick, closeWindow, loanReturns, contractExpiries, 
 
 import { createCup, cupPending, userTie, advanceCup, tieWinner, cupFinish, CUP_ROUNDS, CUP_NAME } from './cup.js';
 
-import { book, moraleRound, trainingReport, devStart } from './reports.js';
+import { moraleRound, trainingReport, devStart } from './reports.js';
+import { post, transfer, setClock, snapshot, itemise, finOf, noteCrowd } from './ledger.js';
 import { startReview, finishReview, storeReview, cupBoardBonus } from './season.js';
 import { startRep, seasonRepChange, sackLine, clubNeed, pickOffers, repTier, clamp } from './manager.js';
 import { adjust, boardRound } from './board.js';
 
-export const SAVE_VERSION = 6;
+export const SAVE_VERSION = 7;
 export { DIVISIONS };
 
 export function previewWorld(seed) { return generateWorld(seed); }
@@ -37,6 +38,9 @@ export function newCareer(world, clubId, manager) {
   };
   setupSeason(c);
   const club = userClub(c);
+  setClock(world, 1, 0);
+  for (const cl of world.clubs) finOf(cl, 1);
+  itemise(club, true, 1);
   const auto = chooseSetup(club, squad(c), null, true);
   c.tactics = { ...auto.tactics, mentality: 'Balanced', press: 'Medium' };
   c.lineup = { xi: auto.xi, subs: auto.subs, captain: auto.xi[[...auto.xi].map(id => c.world.players[id]).reduce((bi, p, i, arr) => (p.ovr > arr[bi].ovr ? i : bi), 0)] };
@@ -297,11 +301,13 @@ export function processRound(c, userRes) {
   if (c.sacked || c.round >= SEASON_END) return null;
   if (userRes && (userRes.round !== c.round || userRes.season !== c.season)) return null; // stale or duplicate
   const rng = stream(c.seed, c.season, c.round, 'round');
+  setClock(c.world, c.season, c.round);
   if (cupPending(c)) {
     if (userTie(c)) return userRes && userRes.phase === 'cup' ? playCupRound(c, userRes) : null;
     playCupRound(c, null); // AI-only cup round, then carry on with the league round
   }
   if (userRes && userRes.phase === 'cup') return null; // stale cup result
+  setClock(c.world, c.season, c.round); // a cup round played above sets the midweek clock
   const ufx = userFixture(c);
   if (ufx && !userRes) return null; // user must play their match first
   if (c.offers && !c.sacked) c.offers = null; // unanswered offers lapse once the season is under way
@@ -323,10 +329,10 @@ export function processRound(c, userRes) {
   // Finances (all clubs, simple).
   const tbl = divTable(c, d), pos = tbl.findIndex(r => r.id === club.id) + 1;
   for (const cl of c.world.clubs) {
-    const isHome = lists.some(f => f.h === cl.id);
+    const hfx = lists.find(f => f.h === cl.id);
     const t = cl.id === club.id ? tbl : null;
-    const led = roundFinance(cl, c.world.players, isHome && c.round < LEAGUE_ROUNDS, t ? (pos - 1) / 19 : 0.5, rng);
-    if (cl.id === club.id) { summary.finance = led; book(c, 'gate', led.gate); book(c, 'sponsor', led.sponsor); book(c, 'wages', -led.wages); }
+    const led = roundFinance(c.world, cl, c.world.players, !!hfx && c.round < LEAGUE_ROUNDS, t ? (pos - 1) / 19 : 0.5, rng, hfx ? clubById(c, hfx.a)?.name : '');
+    if (cl.id === club.id) summary.finance = led;
   }
   // Training (user squad).
   const mins = {}; if (summary.user) for (const r of summary.user.res.players) if (r.side === (summary.user.fx.h === club.id ? 0 : 1)) mins[r.id] = r.mins;
@@ -375,8 +381,10 @@ export function processRound(c, userRes) {
   }
 
   summary.pos = pos;
+  snapshot(c.world, club);
   const wasOpen = WINDOW(c.round);
   c.round++;
+  setClock(c.world, c.season, c.round); // business done between rounds is dated with the coming round
   if (wasOpen && !WINDOW(c.round)) closeWindow(c);
   if (DEADLINE(c.round)) addNews(c, 'Deadline day: the transfer window closes after this round.', 'bad');
   if (c.round === HALF_SEASON) loanReturns(c, HALF_SEASON);
@@ -390,6 +398,7 @@ export function processRound(c, userRes) {
 /** Play a midweek cup round. The league round number does not advance. */
 function playCupRound(c, userRes) {
   const rng = stream(c.seed, c.season, c.round, 'cup'), i = c.cup.stage, R = CUP_ROUNDS[i], club = userClub(c);
+  setClock(c.world, c.season, c.round, true);
   const summary = { user: null, round: c.round, cup: true, stage: i };
   const playedIds = new Set();
   for (const fx of c.cup.rounds[i].ties) {
@@ -398,7 +407,7 @@ function playCupRound(c, userRes) {
     if (isUser) recordMatch(c, fx, res);
     if (res.score[0] === res.score[1]) res.shootout = shootout(rng);
     for (const id of applyResult(c, fx, res, rng)) playedIds.add(id);
-    if (!R.neutral) { const hc = clubById(c, fx.h), g = Math.round(hc.capacity * 0.8) * TICKET[hc.division]; hc.balance += g; if (hc.id === club.id) book(c, 'gate', g); }
+    if (!R.neutral) { const hc = clubById(c, fx.h), att = Math.round(hc.capacity * 0.8), g = att * TICKET[hc.division], opp = clubById(c, fx.a).name; post(c.world, hc, 'gate', g, `${CUP_NAME} crowd of ${att.toLocaleString('en-GB')} v ${opp}`, `cupgate:${c.season}:${i}`); noteCrowd(c.world, hc, att, g, `${opp} (${CUP_NAME})`); }
     if (isUser) summary.user = { fx, res };
   }
   // Only clubs that played a tie this round recover and count down injuries and suspensions;
@@ -416,9 +425,7 @@ function playCupRound(c, userRes) {
     summary.cupResult = { won, next: won && i + 1 < CUP_ROUNDS.length ? CUP_ROUNDS[i + 1].name : null, trophy: won && i === CUP_ROUNDS.length - 1 };
     c.lastMatch = { round: c.round, season: c.season, cup: true };
   }
-  const balBefore = club.balance;
   for (const n of advanceCup(c, rng, id => clubById(c, id))) addNews(c, n);
-  book(c, 'cup', club.balance - balBefore);
   if (c.cup.winner) {
     const w = clubById(c, c.cup.winner);
     if (w.id === club.id) { c.stats.trophies.push(`${CUP_NAME} ${c.season}`); addNews(c, `${club.name} win the ${CUP_NAME}!`, 'good'); }
@@ -448,16 +455,17 @@ export const ordinal = n => n + (['th', 'st', 'nd', 'rd'][(n % 100 - 20) % 10] |
 export function endSeason(c) {
   if (c.round < SEASON_END) return null;
   const rng = stream(c.seed, c.season, 'season-end');
+  setClock(c.world, c.season, SEASON_END);
   const moves = [], tables = {};
   for (let d = 0; d < 4; d++) tables[d] = divTable(c, d);
   const club = userClub(c), ud = club.division, upos = tables[ud].findIndex(r => r.id === club.id) + 1;
   for (let d = 0; d < 4; d++) {
-    tables[d].forEach((r, i) => { const cl = clubById(c, r.id); cl.balance += prizeMoney(d, i + 1) - weeklyWages(cl, c.world.players) * 14; if (cl.id === club.id) { book(c, 'prize', prizeMoney(d, i + 1)); book(c, 'wages', -weeklyWages(cl, c.world.players) * 14); } cl.history.push({ season: c.season, div: d, pos: i + 1, pts: r.pts }); });
+    tables[d].forEach((r, i) => { const cl = clubById(c, r.id); post(c.world, cl, 'prize', prizeMoney(d, i + 1), `League prize money: ${ordinal(i + 1)} in the ${DIVISIONS[d]}`, `prize:${c.season}`); post(c.world, cl, 'wages', -weeklyWages(cl, c.world.players) * 14, 'Summer wages (14 weeks)', `summer:${c.season}`); cl.history.push({ season: c.season, div: d, pos: i + 1, pts: r.pts }); });
     if (d > 0) {
       const up = [tables[d][0].id, tables[d][1].id, playoffWinner(c.playoffs[d]?.final)].filter(Boolean);
       const down = tables[d - 1].slice(-3).map(r => r.id);
       up.forEach(id => { clubById(c, id).division = d - 1; moves.push({ id, from: d, to: d - 1 }); });
-      down.forEach(id => { const cl = clubById(c, id); cl.division = d; moves.push({ id, from: d - 1, to: d }); for (const pid of cl.squad) c.world.players[pid].wage = Math.round(c.world.players[pid].wage * 0.7 / 100) * 100; cl.balance += prizeMoney(d - 1, 18) * 0.5; if (cl.id === club.id) book(c, 'prize', prizeMoney(d - 1, 18) * 0.5); });
+      down.forEach(id => { const cl = clubById(c, id); cl.division = d; moves.push({ id, from: d - 1, to: d }); for (const pid of cl.squad) c.world.players[pid].wage = Math.round(c.world.players[pid].wage * 0.7 / 100) * 100; post(c.world, cl, 'prize', prizeMoney(d - 1, 18) * 0.5, 'Relegation payment', `relpay:${c.season}`); });
     }
   }
   const me = moves.find(m => m.id === club.id);
@@ -497,6 +505,7 @@ export function endSeason(c) {
     delete c.world.players[id];
   }
   c.season++;
+  setClock(c.world, c.season, 0);
   for (const cl of c.world.clubs) {
     if (cl.id === club.id) continue;
     // Clubs in debt cut their highest earners.
@@ -504,8 +513,8 @@ export function endSeason(c) {
       const top = cl.squad.map(id => c.world.players[id]).sort((a, b) => b.wage - a.wage)[0];
       const buyer = c.world.clubs.filter(x => x.id !== cl.id && x.id !== club.id && x.balance > top.value * 2 && x.division <= cl.division).sort((a, b) => b.balance - a.balance)[0];
       cl.squad = cl.squad.filter(id => id !== top.id);
-      if (buyer) { buyer.squad.push(top.id); top.clubId = buyer.id; buyer.balance -= top.value; cl.balance += top.value; }
-      else { top.clubId = null; c.world.freeAgents.push(top.id); cl.balance += top.wage * 20; }
+      if (buyer) { buyer.squad.push(top.id); top.clubId = buyer.id; transfer(c.world, buyer, cl, top.value, 'buys', 'sales', `${top.name} (debt sale)`); }
+      else { top.clubId = null; c.world.freeAgents.push(top.id); post(c.world, cl, 'otherIn', top.wage * 20, `${top.name} released: wages saved`); } // pre-F5 rule, kept for now
     }
     const need = Math.max(0, 24 - cl.squad.length);
     const level = DIV_LEVEL[cl.division] + (cl.strength - DIV_LEVEL[cl.division]) * 0.5;
@@ -514,7 +523,7 @@ export function endSeason(c) {
       const counts = {}; for (const id of cl.squad) { const q = c.world.players[id]; counts[q.pos] = (counts[q.pos] || 0) + 1; }
       const pos = Object.entries(MIX).sort((x, y) => (counts[x[0]] || 0) / x[1] - (counts[y[0]] || 0) / y[1])[0][0];
       const p = makePlayer(rng, { pos, target: level + 0.5 + Math.min(2.5, Math.max(0, cl.balance) / 25e6) + rng.normal(0, 3), age: rng.int(21, 29), season: c.season, clubId: cl.id });
-      c.world.players[p.id] = p; cl.squad.push(p.id); cl.balance -= Math.round(p.value * 0.25);
+      c.world.players[p.id] = p; cl.squad.push(p.id); post(c.world, cl, 'buys', -Math.round(p.value * 0.25), `${p.name} signed`);
     }
     cl.budget = Math.max(0, Math.round(cl.balance * 0.35 / 1e5) * 1e5);
   }
@@ -608,7 +617,7 @@ export function takeJob(c, clubId) {
   const spell = c.spells?.at(-1); if (spell) Object.assign(spell, { endSeason: c.season, endRound: c.round });
   c.academy = []; c.userClubId = nw.id; c.sacked = false; c.offers = null;
   c.results = []; c.lastSummer = null; c.trainReport = null; c.lineup = { xi: [], subs: [], captain: null };
-  c.ledger = { ...(c.ledger || {}), [c.season]: {} };
+  setClock(c.world, c.season, c.round); itemise(old, false, c.season); itemise(nw, true, c.season);
   c.board = { confidence: clamp(58 + (c.rep - offer.need) * 0.6, 45, 75), drivers: {}, reviews: [], asked: {} };
   c.board.objective = boardObjective(c);
   (c.spells ||= []).push({ clubId: nw.id, name: nw.name, season: c.season, round: c.round });

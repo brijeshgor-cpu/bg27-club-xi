@@ -1,4 +1,5 @@
-// Club finances: simple income and expenditure.
+// Club finances: simple income and expenditure. Every cash movement is posted through the ledger (ledger.js).
+import { post, noteCrowd } from './ledger.js';
 export const TICKET = [38, 29, 23, 19], SPONSOR = [110000, 58000, 42000, 39000], PRIZE_TOP = [15e6, 2e6, 7e5, 3e5];
 
 /** Weekly wage bill. Loanees cost their agreed share; players out on loan cost the remainder. */
@@ -9,13 +10,16 @@ export function weeklyWages(club, players) {
   return Math.round(t);
 }
 
-/** Per-round finances. Returns a ledger entry. */
-export function roundFinance(club, players, homeGame, posRatio, rng) {
+/** Per-round finances: a home gate, the weekly sponsorship payment and the weekly wage bill. Returns what was posted. */
+export function roundFinance(world, club, players, homeGame, posRatio, rng, opp = '') {
   const att = homeGame ? Math.round(club.capacity * Math.min(1, 0.62 + 0.3 * (1 - posRatio) + rng.range(-0.05, 0.08))) : 0;
   const gate = att * TICKET[club.division];
   const sponsor = SPONSOR[club.division];
   const wages = weeklyWages(club, players);
-  club.balance += gate + sponsor - wages;
+  const { season: s, round: r } = world.clock || { season: 0, round: 0 };
+  if (gate) { post(world, club, 'gate', gate, `Home crowd of ${att.toLocaleString('en-GB')}${opp ? ` v ${opp}` : ''}`, `gate:${s}:${r}`); noteCrowd(world, club, att, gate, opp); }
+  post(world, club, 'sponsor', sponsor, 'Weekly sponsorship', `spon:${s}:${r}`);
+  post(world, club, 'wages', -wages, 'Weekly wages', `wage:${s}:${r}`);
   return { gate, sponsor, wages, attendance: att };
 }
 

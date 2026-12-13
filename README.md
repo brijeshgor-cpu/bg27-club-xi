@@ -126,6 +126,12 @@ Every check in the suite passes. Known weaknesses:
 
 ## Changelog
 
+- **Finances, phase F1: foundations (save version 7; old saves upgrade).** Details in `docs/FINANCE.md`.
+  - A new Finance screen (wallet icon on Home): bank balance and financial health, transfer and wage budgets, an end-of-season forecast, insights from your club's figures, income and spending by category for this or last month or season, a chart of the bank balance after every round, club history and records.
+  - Every pound in or out of every club now goes through one ledger: your club's transactions are itemised and dated, every club's books balance every season, and nothing can be counted twice.
+  - Developer tool `tools/econ.mjs`: simulates many careers over many seasons and reports the economy by division (revenue, wages, attendance, balances, debt, wealth distribution, promotion and relegation effects), with JSON and CSV export.
+  - The economy itself is unchanged in this phase; the baseline it measured shapes the next phases.
+
 - **Match engine, Phase 5: management integration (engine 5.0; results change).** Details in `docs/ENGINE.md` sections 24–27.
   - What if? After a match, ask what each of your substitutions and tactical changes was worth: the match is replayed from that minute with and without it, with the same luck, and the card says whether it gained or cost you.
   - Match load: players tire within a match, most of all pressers late on, so a fresh substitute for a tired starter now pays off measurably. AI managers and the assistant pick substitutions on it.
