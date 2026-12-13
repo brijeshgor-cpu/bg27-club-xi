@@ -15,8 +15,15 @@
 - Always do that first. Publishing to the Claude artifact is secondary and never a substitute.
 
 ## Model use: Sonnet by default, Opus for hard work (standing permission)
+The user's instruction, which applies to every development session:
+> Use Sonnet for all routine development. Automatically delegate complex reasoning, architectural decisions,
+> advanced simulations and difficult debugging tasks to an Opus subagent when necessary. Make this decision
+> independently based on task complexity, without requiring my approval each time. Return to Sonnet for routine
+> implementation and testing. Avoid unnecessarily invoking Opus for straightforward tasks.
+
 Sessions run on Sonnet. The main agent hands a task to an Opus subagent (Agent tool, `model: "opus"`) on its own,
-without asking, when any trigger below applies. The user has asked for this; they will not judge difficulty themselves.
+without asking, when any trigger below applies. The user will not judge difficulty themselves. When in doubt
+between the two, a task that only needs carrying out goes to Sonnet; a task that needs deciding what is right goes to Opus.
 
 Use Opus for:
 1. **Designing or changing a match-engine mechanism** in `sim.js`, `engine.js` or `tactics.js` that moves results
@@ -27,6 +34,8 @@ Use Opus for:
 4. **Architecture**: saves and sync, iOS/app packaging, accounts, anything touching more than three core modules.
 5. **A bug not fixed after two attempts**, or one whose cause spans several systems.
 6. **Phase plans and phase reports** for the engine roadmap.
+7. **Advanced simulations**: designing a new experiment, season or calibration study, or interpreting results that
+   are mixed or near the noise level. (Running an existing experiment and reporting its table stays on Sonnet.)
 
 Stay on Sonnet for: UI, CSS, layout, help and docs text, routine features that copy an existing pattern, running
 tests and experiments, fixing a failing test with a clear error, commits, pushes and artifact publishing.
