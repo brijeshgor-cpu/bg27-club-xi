@@ -651,3 +651,15 @@ p.oppnotes { padding-left: 0; }
 .fchart .fread { color: var(--ink); font-weight: 600; }
 .fhist td, .fhist th { padding-left: 10px; }
 .fhist td:first-child { padding-left: 0; }
+/* Finance: Matchday (F2) */
+.fstep { display: flex; align-items: center; gap: 8px; flex: none; }
+.fstep .pill { min-width: 44px; height: 44px; font-size: 20px; padding: 0; }
+.fstep .pill:disabled { opacity: .35; }
+.fstep b { min-width: 46px; text-align: center; font-size: 18px; }
+.ffill { height: 8px; border-radius: 4px; background: var(--bg2); margin: 6px 0 4px; overflow: hidden; }
+.ffill i { display: block; height: 100%; border-radius: 4px; background: var(--ink); }
+.opt.on { background: var(--bg2); }
+.fprice tbody tr { cursor: pointer; }
+.fprice tbody tr.on td { font-weight: 700; }
+.fprice tbody tr.on td:first-child { box-shadow: inset 3px 0 0 var(--red); padding-left: 8px; }
+.fprice th:last-child, .fprice td:last-child { padding-left: 16px; text-align: left; }

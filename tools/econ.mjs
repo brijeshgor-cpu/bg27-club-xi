@@ -14,7 +14,7 @@ import { previewWorld, newCareer, quickRound, endSeason, SEASON_END, SAVE_VERSIO
 import { seasonBooks, totals, audit } from '../src/core/ledger.js';
 import { TICKET } from '../src/core/finance.js';
 
-export const ECON_VERSION = 'F1'; // bump when the economic model changes, so runs can be compared
+export const ECON_VERSION = 'F2'; // bump when the economic model changes, so runs can be compared
 const DIVS = ['Premier', 'Championship', 'League One', 'League Two'];
 
 /** One career: per season, one row per club. */
@@ -25,6 +25,7 @@ function career(seed, seasons) {
     const season = c.season, start = Object.fromEntries(c.world.clubs.map(cl => [cl.id, cl.division]));
     let guard = 0;
     while (c.round < SEASON_END && guard++ < 100) { if (c.sacked) { c.sacked = false; c.offers = null; } quickRound(c); } // a sacked manager's assistant carries on as caretaker
+    const sup = new Map(c.world.clubs.map(cl => [cl.id, { price: cl.supp.price, sat: cl.supp.sat, fans: cl.supp.fans }])); // before the summer
     endSeason(c);
     for (const cl of c.world.clubs) {
       const B = seasonBooks(cl, season); if (!B) continue;
@@ -32,7 +33,8 @@ function career(seed, seasons) {
       rows.push({ seed, season, club: cl.id, user: cl.id === c.userClubId, div: d, nextDiv: cl.division,
         tin: t.tin, tout: t.tout, net: t.net, close: B.close ?? Math.round(cl.balance), wages: -(B.cur.wages || 0), gate: B.cur.gate || 0, sponsor: B.cur.sponsor || 0,
         prize: (B.cur.prize || 0) + (B.cur.cup || 0), buys: -(B.cur.buys || 0), sales: B.cur.sales || 0,
-        att: att?.n ? att.sum / att.n : null, occ: att?.n ? att.sum / att.n / att.cap : null, cap: cl.capacity, price: TICKET[d] });
+        att: att?.n ? att.sum / att.n : null, occ: att?.n ? att.sum / att.n / att.cap : null, cap: cl.capacity, extras: B.cur.extras || 0, ops: -(B.cur.ops || 0),
+        price: sup.get(cl.id).price, priceRel: sup.get(cl.id).price / TICKET[d], sat: sup.get(cl.id).sat, fans: sup.get(cl.id).fans, fanGrowth: cl.supp.fg });
     }
     problems.push(...audit(c.world).map(p => `season ${season}: ${p}`));
   }
@@ -54,6 +56,8 @@ export function summarise(rows, seasons) {
       wageRatio: mean(R.filter(r => r.tin > 0).map(r => r.wages / r.tin)), gateShare: mean(R.filter(r => r.tin > 0).map(r => r.gate / r.tin)),
       price: mean(R.map(r => r.price)), att: mean(R.filter(r => r.att).map(r => r.att)), occ: mean(R.filter(r => r.occ).map(r => r.occ)),
       sponsor: mean(R.map(r => r.sponsor)), buys: mean(R.map(r => r.buys)),
+      matchday: mean(R.map(r => r.gate + (r.extras || 0) - (r.ops || 0))), priceRel: mean(R.map(r => r.priceRel ?? 1)), sat: mean(R.map(r => r.sat ?? 55)),
+      satLow: mean(R.map(r => ((r.sat ?? 55) < 30 ? 1 : 0))), fanGrowth: mean(R.map(r => r.fanGrowth ?? 0)), fansPerSeat: mean(R.map(r => (r.fans ?? r.cap) / r.cap)),
       balMed: q(R.map(r => r.close), 0.5), balP10: q(R.map(r => r.close), 0.1), balP90: q(R.map(r => r.close), 0.9), debt: mean(R.map(r => (r.close < 0 ? 1 : 0))) });
   }
   for (let s = 1; s <= last; s++) {
@@ -77,6 +81,8 @@ function print(S, label) {
   console.log(`\nEconomy ${label} (model ${S.version}, save v${SAVE_VERSION}): ${S.careers} careers × ${S.seasons} seasons, ${S.rows} club-seasons\n`);
   console.log('Division      phase   revenue   spend     net      wages/rev gate share price att     full  sponsor  fees out  bal p10 / median / p90       in debt');
   for (const r of S.sum.byDiv) console.log(`${r.div.padEnd(13)} ${r.phase.padEnd(7)} ${m(r.revenue).padStart(8)} ${m(r.spend).padStart(8)} ${m(r.net).padStart(8)}  ${pc(r.wageRatio).padStart(8)} ${pc(r.gateShare).padStart(9)}  £${r.price.toFixed(0).padStart(3)} ${String(Math.round(r.att || 0)).padStart(6)} ${pc(r.occ).padStart(5)} ${m(r.sponsor).padStart(8)} ${m(r.buys).padStart(8)}  ${m(r.balP10).padStart(7)} / ${m(r.balMed).padStart(7)} / ${m(r.balP90).padStart(7)}  ${pc(r.debt).padStart(6)}`);
+  console.log('\nMatchday (F2)  phase   net matchday  price/normal  mood  mood<30  fans/seat  fan growth');
+  for (const r of S.sum.byDiv) console.log(`${r.div.padEnd(13)}  ${r.phase.padEnd(6)} ${m(r.matchday).padStart(12)}  ${(r.priceRel ?? 1).toFixed(2).padStart(12)}  ${(r.sat ?? 55).toFixed(0).padStart(4)}  ${pc(r.satLow).padStart(7)}  ${(r.fansPerSeat ?? 1).toFixed(2).padStart(9)}  ${(r.fanGrowth >= 0 ? '+' : '') + pc(r.fanGrowth)}`);
   console.log('\nSeason  world cash per career  Gini   top 10% share  clubs in debt');
   for (const w of S.sum.world) console.log(`${String(w.season).padStart(6)}  ${m(w.total).padStart(20)}  ${w.gini.toFixed(2)}  ${pc(w.top10).padStart(13)}  ${pc(w.debt).padStart(13)}`);
   console.log('\nRevenue the season after:', Object.entries(S.sum.moves).map(([k, v]) => `${k} ${v.revenueChange >= 0 ? '+' : ''}${pc(v.revenueChange)} (n=${v.n})`).join(' · '));

@@ -1,5 +1,6 @@
 // Versioned saves: IndexedDB, falling back to localStorage, then memory.
-import { SAVE_VERSION, setupCup, jobOffers } from './career.js';
+import { SAVE_VERSION, setupCup, jobOffers, strengthRank } from './career.js';
+import { seasonStart } from './matchday.js';
 import { setClock, finOf, itemise } from './ledger.js';
 import { startRep, clamp } from './manager.js';
 import { stream } from './rng.js';
@@ -108,6 +109,10 @@ export function migrate(data) {
     itemise(me, true, data.season);
     delete data.ledger;
     data.version = 7;
+  }
+  if (data.version < 8) { // v7 → v8: supporters, rivals and ticket prices (matchday.js); prices start at each division's normal level
+    seasonStart(data, cl => strengthRank(data, cl.id));
+    data.version = 8;
   }
   if (data.tactics?.style === 'Counter') data.tactics.style = 'Counter-attacking'; // engine 3.0 named the eight playing styles
   return data;

@@ -10,7 +10,8 @@ import { FORMATIONS, setCustomFormation, CUSTOM } from './player.js';
 import { DEFAULT_TACTICS, projectXg, learnTactics, addChem } from './tactics.js';
 import { outcomeProbs } from './review.js';
 import { trainRound, seasonAgeing, academyIntake, refresh } from './development.js';
-import { roundFinance, prizeMoney, weeklyWages, TICKET } from './finance.js';
+import { roundFinance, postGate, prizeMoney, weeklyWages, TICKET } from './finance.js';
+import { crowdFor, priceFor, fixtureKey, seasonStart, afterMatch, seasonEnd } from './matchday.js';
 import { aiTransfers, WINDOW } from './transfers.js';
 import { wageBudgetFor, windowTick, closeWindow, loanReturns, contractExpiries, expiring, DEADLINE, HALF_SEASON, SEASON_OVER } from './negotiation.js';
 
@@ -22,7 +23,7 @@ import { startReview, finishReview, storeReview, cupBoardBonus } from './season.
 import { startRep, seasonRepChange, sackLine, clubNeed, pickOffers, repTier, clamp } from './manager.js';
 import { adjust, boardRound } from './board.js';
 
-export const SAVE_VERSION = 7;
+export const SAVE_VERSION = 8;
 export { DIVISIONS };
 
 export function previewWorld(seed) { return generateWorld(seed); }
@@ -66,6 +67,9 @@ function setupSeason(c) {
   for (let d = 0; d < 4; d++) c.fixtures[d] = roundRobin(divClubs(c, d).map(x => x.id), rng);
   c.playoffs = {};
   setupCup(c);
+  const ranks = new Map(); // expected finish from squad strength: what supporters measure the season against
+  for (let d = 0; d < 4; d++) divClubs(c, d).map(x => ({ id: x.id, s: clubStrength(c, x) })).sort((a, b) => b.s - a.s || a.id.localeCompare(b.id)).forEach((x, i) => ranks.set(x.id, i + 1));
+  seasonStart(c, cl => ranks.get(cl.id) || 10);
   const club = userClub(c);
   c.board.objective = boardObjective(c);
   devStart(c, squad(c));
@@ -205,7 +209,7 @@ export function matchConfig(c, mode) {
   const mine = { club: me, players: squad(c), xi: c.lineup.xi, subs: c.lineup.subs, tactics: { ...c.tactics }, auto: { subs: mode !== 'interactive', tactics: false } };
   const theirs = { club: opp.club, players: squad(c, opp.club.id), xi: opp.xi, subs: opp.subs, tactics: opp.tactics, auto: { subs: true, tactics: true } };
   const userHome = fx.h === c.userClubId;
-  return { seed: fixtureSeed(c, fx), fill: fillOf(c, fx.h), phase: fx.cup ? 'cup' : 'league', neutral: !!fx.neutral, home: userHome ? mine : theirs, away: userHome ? theirs : mine, userSide: userHome ? 0 : 1, round: c.round, season: c.season, fx };
+  return { seed: fixtureSeed(c, fx), fill: fillOf(c, fx), phase: fx.cup ? 'cup' : 'league', neutral: !!fx.neutral, home: userHome ? mine : theirs, away: userHome ? theirs : mine, userSide: userHome ? 0 : 1, round: c.round, season: c.season, fx };
 }
 
 // AI matches depend only on the two squads and their own seeded stream, so the live view can play them in the
@@ -213,21 +217,23 @@ export function matchConfig(c, mode) {
 /** The seed of the user's match: fixes the match, and with it the referee (engine.refereeOf). */
 export const fixtureSeed = (c, fx) => `${c.seed}|${c.season}|${c.round}|${fx.h}|${fx.a}${fx.cup ? '|cup' : ''}`;
 
-/** How full the home ground is expected to be: a side near the top draws bigger crowds (as in finance.js). */
-const fillCache = { k: null, m: null };
-function fillOf(c, clubId) {
-  const k = `${c.season}|${c.round}`;
-  if (fillCache.k !== k || fillCache.c !== c) {
-    fillCache.k = k; fillCache.c = c; fillCache.m = new Map();
-    for (let d = 0; d < 4; d++) { const t = divTable(c, d); if (t[0]?.p) t.forEach((r, i) => fillCache.m.set(r.id, Math.min(1, 0.62 + 0.3 * (1 - i / Math.max(1, t.length - 1))))); }
-  }
-  return fillCache.m.get(clubId) ?? 0.77;
+/**
+ * The crowd for a fixture (matchday.js): demand from the table before the round, form, the visitors, derbies,
+ * supporter mood and the ticket price. It sets the gate money and, through cfg.fill, the home-crowd effect.
+ */
+export function gateOf(c, fx, cup = !!fx.cup) {
+  if (fx.neutral) return null;
+  const h = clubById(c, fx.h), a = clubById(c, fx.a);
+  if (!h?.supp) return null;
+  const key = cup ? fixtureKey(c.season, c.cup.stage, true) : fixtureKey(c.season, c.round);
+  return crowdFor(c, h, a, { divTable, cup, stage: cup ? c.cup.stage : 0, playoff: !cup && c.round === PLAYOFF_SEMI, price: priceFor(h, key) });
 }
+const fillOf = (c, fx, cup) => gateOf(c, fx, cup)?.fill ?? 0.77;
 const aiKey = (c, fx, tag) => `${c.seed}|${c.season}|${c.round}|${fx.h}|${fx.a}${tag}`;
 function aiConfig(c, fx, tag) {
   const h = clubById(c, fx.h), a = clubById(c, fx.a);
   const [hs, as] = setupPair(h, squad(c, h.id), a, squad(c, a.id), stream(c.seed, c.season, c.round, 'setup', fx.h, fx.a, tag));
-  return { seed: aiKey(c, fx, tag), fill: fillOf(c, fx.h), neutral: !!fx.neutral, home: { club: h, players: squad(c, h.id), xi: hs.xi, subs: hs.subs, tactics: hs.tactics }, away: { club: a, players: squad(c, a.id), xi: as.xi, subs: as.subs, tactics: as.tactics } };
+  return { seed: aiKey(c, fx, tag), fill: fillOf(c, fx, tag === '|cup'), neutral: !!fx.neutral, home: { club: h, players: squad(c, h.id), xi: hs.xi, subs: hs.subs, tactics: hs.tactics }, away: { club: a, players: squad(c, a.id), xi: as.xi, subs: as.subs, tactics: as.tactics } };
 }
 const aiDone = new Map(); let aiRun = null;
 function aiMatch(c, fx, tag = '') {
@@ -296,6 +302,18 @@ function recover(p, playedNow) {
 
 function shootout(rng) { const hi = rng.int(4, 5), lo = hi === 5 ? rng.int(2, 4) : rng.int(2, 3); return rng.chance(0.5) ? [hi, lo] : [lo, hi]; }
 
+/** Supporters of both sides react to each result; home fans also to the price they paid and the atmosphere. */
+function supportersReact(c, fixtures, gates) {
+  const st = new Map();
+  for (let d = 0; d < 4; d++) divTable(c, d).forEach((r, i) => st.set(r.id, { pos: i + 1, p: r.p }));
+  for (const fx of fixtures) {
+    if (fx.hg == null) continue;
+    const h = clubById(c, fx.h), a = clubById(c, fx.a), g = gates.get(fx.h);
+    afterMatch(c, h, a, fx.hg, fx.ag, !fx.neutral, { price: g?.price, fill: g?.fill, pos: st.get(h.id) });
+    afterMatch(c, a, h, fx.ag, fx.hg, false, { pos: st.get(a.id) });
+  }
+}
+
 /** Process a full round. `userRes` is the result of the user's match (if any). Idempotent per round. */
 export function processRound(c, userRes) {
   if (c.sacked || c.round >= SEASON_END) return null;
@@ -315,6 +333,8 @@ export function processRound(c, userRes) {
   if (c.round < LEAGUE_ROUNDS) for (let d = 0; d < 4; d++) lists.push(...c.fixtures[d][c.round]);
   else for (const po of Object.values(c.playoffs)) { if (c.round === PLAYOFF_SEMI) lists.push(...po.semi); else if (po.final) lists.push(po.final); }
   const playedIds = new Set(), summary = { user: null, round: c.round };
+  const gates = new Map(); // crowds from the table as it stood before this round (as the matches were played)
+  for (const fx of lists) if (fx.hg == null) { const g = gateOf(c, fx, false); if (g) gates.set(fx.h, g); }
   for (const fx of lists) {
     if (fx.hg != null) continue;
     const isUser = fx.h === c.userClubId || fx.a === c.userClubId;
@@ -326,14 +346,14 @@ export function processRound(c, userRes) {
   for (const p of Object.values(c.world.players)) if (p.clubId) recover(p, playedIds.has(p.id));
 
   const club = userClub(c), d = club.division;
-  // Finances (all clubs, simple).
   const tbl = divTable(c, d), pos = tbl.findIndex(r => r.id === club.id) + 1;
+  // Finances (all clubs): home crowds, sponsorship, wages; then supporters react to the results.
   for (const cl of c.world.clubs) {
-    const hfx = lists.find(f => f.h === cl.id);
-    const t = cl.id === club.id ? tbl : null;
-    const led = roundFinance(c.world, cl, c.world.players, !!hfx && c.round < LEAGUE_ROUNDS, t ? (pos - 1) / 19 : 0.5, rng, hfx ? clubById(c, hfx.a)?.name : '');
+    const g = gates.get(cl.id), hfx = g && lists.find(f => f.h === cl.id);
+    const led = roundFinance(c.world, cl, c.world.players, g || null, hfx ? clubById(c, hfx.a)?.name : '');
     if (cl.id === club.id) summary.finance = led;
   }
+  supportersReact(c, lists.filter(fx => fx.hg != null), gates);
   // Training (user squad).
   const mins = {}; if (summary.user) for (const r of summary.user.res.players) if (r.side === (summary.user.fx.h === club.id ? 0 : 1)) mins[r.id] = r.mins;
   const sq = squad(c), fitBefore = sq.reduce((t, p) => t + p.fitness, 0) / Math.max(1, sq.length), injBefore = new Set(sq.filter(p => p.injury).map(p => p.id)), tlog = [];
@@ -400,18 +420,21 @@ function playCupRound(c, userRes) {
   const rng = stream(c.seed, c.season, c.round, 'cup'), i = c.cup.stage, R = CUP_ROUNDS[i], club = userClub(c);
   setClock(c.world, c.season, c.round, true);
   const summary = { user: null, round: c.round, cup: true, stage: i };
-  const playedIds = new Set();
+  const playedIds = new Set(), cupGates = new Map();
+  for (const fx of c.cup.rounds[i].ties) { const g = gateOf(c, fx, true); if (g) cupGates.set(fx.h, g); }
   for (const fx of c.cup.rounds[i].ties) {
     const isUser = fx.h === club.id || fx.a === club.id;
     const res = isUser ? userRes.result : aiMatch(c, fx, '|cup');
     if (isUser) recordMatch(c, fx, res);
     if (res.score[0] === res.score[1]) res.shootout = shootout(rng);
     for (const id of applyResult(c, fx, res, rng)) playedIds.add(id);
-    if (!R.neutral) { const hc = clubById(c, fx.h), att = Math.round(hc.capacity * 0.8), g = att * TICKET[hc.division], opp = clubById(c, fx.a).name; post(c.world, hc, 'gate', g, `${CUP_NAME} crowd of ${att.toLocaleString('en-GB')} v ${opp}`, `cupgate:${c.season}:${i}`); noteCrowd(c.world, hc, att, g, `${opp} (${CUP_NAME})`); }
+    const g = cupGates.get(fx.h);
+    if (g) postGate(c.world, clubById(c, fx.h), g, clubById(c, fx.a).name, `${c.season}:${i}`, CUP_NAME);
     if (isUser) summary.user = { fx, res };
   }
   // Only clubs that played a tie this round recover and count down injuries and suspensions;
   // everyone else does that once, in the league round of the same week.
+  supportersReact(c, c.cup.rounds[i].ties, cupGates);
   const inCup = new Set(c.cup.rounds[i].ties.flatMap(f => [f.h, f.a]));
   for (const p of Object.values(c.world.players)) if (p.clubId && inCup.has(p.clubId)) recover(p, playedIds.has(p.id));
   if (summary.user) {
@@ -469,6 +492,15 @@ export function endSeason(c) {
     }
   }
   const me = moves.find(m => m.id === club.id);
+  { // Supporters: the fanbase grows or shrinks with the season; your ticket price follows a change of division.
+    const champs = new Set(Object.values(tables).map(t => t[0].id));
+    for (const cl of c.world.clubs) { const m = moves.find(x => x.id === cl.id); seasonEnd(cl, m ? m.from - m.to : 0, champs.has(cl.id)); }
+    if (me && club.supp) {
+      const old = club.supp.price, ref = TICKET[me.to], nw = Math.max(1, Math.round(old * ref / TICKET[me.from]));
+      club.supp.price = nw; delete club.supp.over;
+      addNews(c, `Ticket prices move to the ${DIVISIONS[me.to]} level: \u00a3${old} \u2192 \u00a3${nw} (the division\u2019s normal price is \u00a3${ref}).`);
+    }
+  }
   const met = upos <= c.board.objective.target || !!(me && me.to < me.from);
   const summary = { season: c.season, division: ud, pos: upos, pts: tables[ud][upos - 1].pts, objective: c.board.objective, met, promoted: me && me.to < me.from, relegated: me && me.to > me.from, champion: upos === 1, moves, tables };
   c.history.push({ season: c.season, div: ud, pos: upos, pts: summary.pts, objective: c.board.objective.label, met, promoted: !!summary.promoted, relegated: !!summary.relegated, cup: cupFinish(c.cup, club.id), club: club.name, clubId: club.id });

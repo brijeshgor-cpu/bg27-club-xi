@@ -1,10 +1,12 @@
-// The Finance screen: Overview (balance, budgets, period totals, balance chart, insights, history, records) and
-// Infrastructure (facilities and investment). Later finance phases add Matchday, Commercial and Budgets tabs.
+// The Finance screen: Overview (balance, budgets, period totals, balance chart, insights, history, records),
+// Matchday (ticket prices, expected crowds, supporters) and Infrastructure (facilities and investment).
+// Later finance phases add Commercial and Budgets tabs.
 // All figures come from the ledger (core/ledger.js) via core/fininfo.js.
 import * as C from '../core/career.js';
 import * as F from '../core/fininfo.js';
 import { CATS, INCOME, SPEND } from '../core/ledger.js';
 import { INVEST } from '../core/finance.js';
+import * as M from '../core/matchday.js';
 import { seasonLabel, dayLabel } from '../core/calendar.js';
 import { fmtMoney } from '../core/transfers.js';
 import { wageBill } from '../core/negotiation.js';
@@ -12,13 +14,13 @@ import { icon } from './icons.js';
 import { esc } from './util.js';
 
 const sign = v => (v > 0 ? '+' : '') + fmtMoney(v);
-const TABS = [['overview', 'Overview'], ['infra', 'Infrastructure']];
+const TABS = [['overview', 'Overview'], ['matchday', 'Matchday'], ['infra', 'Infrastructure']];
 const PERIODS = [['month', 'This month'], ['lastMonth', 'Last month'], ['season', 'This season'], ['lastSeason', 'Last season']];
 
 export function viewFinance(S, { header, nav }) {
   const c = S.career, ui = (S.ui.fin ||= { tab: 'overview', period: 'season' });
   const seg = `<div class="seg" style="margin-bottom:12px">${TABS.map(([k, l]) => `<button class="${ui.tab === k ? 'on' : ''}" data-act="finTab" data-k="${k}">${l}</button>`).join('')}</div>`;
-  const body = ui.tab === 'infra' ? infra(c) : overview(c, ui);
+  const body = ui.tab === 'infra' ? infra(c) : ui.tab === 'matchday' ? matchday(c, ui) : overview(c, ui);
   return `${header({ title: 'Finance', back: 'finBack', help: 'finance' })}<main>${seg}${body}</main>${nav()}`;
 }
 
@@ -93,7 +95,7 @@ function forecastCard(fc) {
   const P = fc.parts, row = (l, v, note = '') => `<tr><td>${l}${note ? ` <span class="muted sm">${note}</span>` : ''}</td><td class="num ${v < 0 ? 'red' : ''}">${sign(v)}</td></tr>`;
   return `<div class="h2">Season forecast</div><div class="card"><table class="ledger"><tbody>
     <tr><td>Bank balance now</td><td class="num">${fmtMoney(fc.now)}</td></tr>
-    ${row('Home gates', P.gate, `${fc.homes} × ${fmtMoney(fc.gatePer)}`)}${row('Sponsorship', P.sponsor, `${fc.weeksLeft} weeks`)}${row('Wages', P.wages, `${fc.weeksLeft} weeks`)}
+    ${row('Home matchdays', P.gate, `${fc.homes} × ${fmtMoney(fc.gatePer)}`)}${row('Sponsorship', P.sponsor, `${fc.weeksLeft} weeks`)}${row('Wages', P.wages, `${fc.weeksLeft} weeks`)}
     ${row('League prize money', P.prize, `if you finish ${C.ordinal(fc.pos)}`)}${row('Summer wages', P.summer, '14 weeks')}
     <tr class="net"><td>End of season</td><td class="num ${fc.end < 0 ? 'red' : ''}">${fmtMoney(fc.end)}</td></tr></tbody></table>
     <p class="note" style="margin-bottom:0">Contracted and recurring money only: cup runs, player sales and signings are not included.</p></div>`;
@@ -117,3 +119,37 @@ function infra(c) {
   <div class="h2">Invest</div><div class="list">${Object.entries(INVEST).map(([k, v]) => { const lvl = k === 'stadium' ? Math.round(Math.log(cl.capacity / cl.capacity0 || 1) / Math.log(1.15)) + 1 : cl.facilities[k]; const cost = v.cost(lvl); return `<button class="opt" data-act="invest" data-k="${k}" ${cl.balance < cost || lvl >= 5 ? 'disabled' : ''}>${icon(k === 'stadium' ? 'building' : k === 'training' ? 'dumbbell' : 'star')}<div class="grow"><div>${v.label}</div><div class="sm muted" style="font-weight:400">${v.effect}</div></div><span class="val">${lvl >= 5 ? 'Max' : fmtMoney(cost)}</span></button>`; }).join('')}</div>
   <p class="note">Investments come out of the club balance and the transfer budget. Stadium expansion with build times, and four more facilities, come in a later update.</p>`;
 }
+
+const num = n => Math.round(n).toLocaleString('en-GB');
+const stepper = (act, k, price, ref) => `<div class="fstep"><button class="pill" data-act="${act}" data-k="${k}" data-d="-1" ${price <= Math.ceil(ref * M.PRICE_MIN) ? 'disabled' : ''} aria-label="Lower price">−</button><b class="num">£${price}</b><button class="pill" data-act="${act}" data-k="${k}" data-d="1" ${price >= Math.floor(ref * M.PRICE_MAX) ? 'disabled' : ''} aria-label="Raise price">+</button></div>`;
+const fillBar = f => `<div class="ffill"><i style="width:${Math.min(100, f * 100).toFixed(1)}%"></i></div>`;
+
+/** Matchday: the next home games (crowd and money at each price), the default price and what it does, the supporters. */
+function matchday(c, ui) {
+  const cl = C.userClub(c), s = cl.supp, ref = M.refPrice(cl), list = F.homeMatches(c);
+  if (!s) return '<p class="note">Matchday details appear once the season is under way.</p>';
+  const sel = list.find(x => x.key === ui.mk) || list[0];
+  const chips = x => `${x.g.derby ? ' <span class="tag xi">Derby</span>' : ''}${x.cup ? ' <span class="tag">Cup</span>' : ''}`;
+  const when = x => C.LEAGUE_ROUNDS > x.round || x.cup ? dayLabel(c.season, x.round, x.mid) : 'Play-off';
+  const games = list.length ? `<div class="list">${list.map(x => `<button class="opt ${x === sel ? 'on' : ''}" data-act="finMatch" data-k="${x.key}"><div class="grow"><div>${esc(x.opp.name)}${chips(x)}</div><div class="sm muted" style="font-weight:400">${when(x)} · ${Math.round(x.g.fill * 100)}% full expected</div></div><span class="val">£${x.price}${x.custom ? '<span class="sm muted"> set</span>' : ''}</span></button>`).join('')}</div>` : '<p class="note">No more home matches this season.</p>';
+  const detail = sel ? `<div class="card" style="margin-top:12px">
+    <div class="row between"><div><div class="sm muted">${when(sel)}${sel.cup ? ' · Cup' : ''}</div><b>v ${esc(sel.opp.name)}</b>${chips(sel)}</div>${stepper('finPrice', sel.key, sel.price, ref)}</div>
+    <div class="row between sm" style="margin-top:12px"><span>Expected crowd</span><b class="num">${num(sel.g.att)} <span class="muted">of ${num(cl.capacity)}</span></b></div>${fillBar(sel.g.fill)}
+    ${sel.g.demand > cl.capacity ? `<div class="sm muted">Demand is about ${num(sel.g.demand)}: the ground would sell out at a higher price.</div>` : ''}
+    <table class="ledger" style="margin-top:8px"><tbody><tr><td>Tickets</td><td class="num">${fmtMoney(sel.m.tickets)}</td></tr><tr><td>Food, drink & shop</td><td class="num">${fmtMoney(sel.m.extras)}</td></tr><tr><td>Matchday costs</td><td class="num red">${sign(-sel.m.ops)}</td></tr><tr class="net"><td>Net</td><td class="num">${fmtMoney(sel.net)}</td></tr></tbody></table>
+    <div class="row between sm muted"><span>${sel.custom ? 'Price set for this match' : 'Uses your default price'}</span>${sel.custom ? `<button class="link" data-act="finPriceReset" data-k="${sel.key}">Use default</button>` : ''}</div></div>` : '';
+  const opts = [...new Set([0.8, 0.9, 1, 1.1, 1.2].map(f => Math.max(1, Math.round(s.price * f))))];
+  const optRows = opts.map(p => { const t = typicalGame(c, cl, p); return `<tr class="${p === s.price ? 'on' : ''}" data-act="finDefault" data-v="${p}"><td>£${p}</td><td class="num">${Math.round(t.fill * 100)}%</td><td class="num">${fmtMoney(t.net)}</td><td>${M.priceMood(cl, p)}</td></tr>`; }).join('');
+  const price = `<div class="h2">Default ticket price</div><div class="card">
+    <div class="row between"><div><b>Ordinary home game</b><div class="sm muted">Normal ${C.DIVISIONS[cl.division]} price: £${ref}</div></div>${stepper('finDefault', 'base', s.price, ref)}</div>
+    <table class="ledger fprice" style="margin-top:10px"><thead><tr><th style="text-align:left">Price</th><th>Full</th><th>Net / match</th><th style="text-align:left">Fans</th></tr></thead><tbody>${optRows}</tbody></table>
+    <p class="note" style="margin-bottom:0">Cheaper tickets fill the ground: more food and shop money, happier supporters and a louder crowd behind the team. Dearer tickets earn more per seat until fans stay away. Derbies and big visitors draw more.</p></div>`;
+  const drv = M.satDrivers(cl), rivals = (s.rivals || []).map(r => C.clubById(c, r.id)).filter(Boolean);
+  const supp = `<div class="h2">Supporters</div><div class="kv">
+    <div><span>Mood</span><b>${M.satWord(s.sat)}</b><span>${Math.round(s.sat)}/100</span></div>
+    <div><span>Fanbase</span><b>${num(s.fans)}</b>${s.fg ? `<span>${s.fg > 0 ? '+' : ''}${Math.round(s.fg * 100)}% last summer</span>` : ''}</div>
+    </div>${rivals.length ? `<p class="sm" style="margin:10px 2px 0"><span class="muted">Rivals:</span> ${rivals.map(r => `<b>${esc(r.name)}</b> <span class="muted">(${C.DIVISIONS[r.division]})</span>`).join(', ')}. Derbies draw bigger crowds, and results against them count double with supporters.</p>` : ''}
+    ${drv.length ? `<div class="card stack" style="margin-top:10px">${drv.map(x => `<div class="row">${icon('pulse')}<span>${esc(x.t)}</span></div>`).join('')}</div>` : ''}`;
+  return `<div class="h2" style="margin-top:0">Home matches</div>${games}${detail}${price}${supp}`;
+}
+const typicalGame = (c, cl, p) => M.typicalGame(c, cl, p, C.divTable);
