@@ -5,7 +5,7 @@
 // Pitch coordinates: x 0..1 along the pitch (the home side attacks towards x = 1), y 0..1 across (top to
 // bottom). Each side also has its own frame: depth d (0 = own goal line, 1 = opponent's) and across u
 // (0 = the attacker's left). Distances are in metres on a 105 × 68 pitch.
-import { familiarity, conditionMult, formIndex, FORMATIONS, exAttr } from './player.js';
+import { familiarity, conditionMult, formIndex, FORMATIONS, exAttr, hasTrait } from './player.js';
 import { runOf, RUN_FOR, tacticFam, chemOf, FAM_NEW } from './tactics.js';
 
 export const LX = 105, LY = 68;
@@ -148,7 +148,8 @@ function lastLine(s) { let m = 1; for (const q of s.onPitch) if (q.role !== 'GK'
  */
 export function gameState(st, s) {
   const o = st.sides[1 - s.idx], gd = s.goals - o.goals, late = clamp((st.t - 3300) / 2100);
-  return { chase: gd < 0 ? late * (gd === -1 ? 1 : 0.7) : 0, protect: gd > 0 ? late * (gd === 1 ? 1 : 0.5) : 0 };
+  const roar = s.idx === 0 ? 1 + 0.25 * (st.crowd ?? 0) : 1; // the home crowd drives a chasing side on
+  return { chase: gd < 0 ? Math.min(1, late * (gd === -1 ? 1 : 0.7) * roar) : 0, protect: gd > 0 ? late * (gd === 1 ? 1 : 0.5) : 0 };
 }
 
 /** Where a player wants to be, in his side's frame. */
@@ -383,7 +384,7 @@ export function play(st) {
     const pWin = block ? (goalSide ? 0.75 : 1) * clamp(0.36 + (drib - (eff(st, block, 'def') * 0.5 + eff(st, block, 'pac') * 0.3 + eff(st, block, 'ant') * 0.2)) / 40 - 0.04 * crowd, 0.1, 0.68) : clamp(0.97 - 0.08 * crowd, 0.5, 0.97);
     const gain = threat(nd2, nu) * (block ? 0.7 : 1) * outnum(C, nd2);
     let ev = pWin * gain - (1 - pWin) * lossW * (0.02 + 0.8 * threat(1 - d, 1 - u));
-    if (block) ev = ev * 0.75 - 0.002; // taking a man on is a gamble most players avoid
+    if (block) ev = hasTrait(c.p, 'flair') ? ev * 0.95 : ev * 0.75 - 0.002; // taking a man on is a gamble most players avoid (not a flair player)
     ev *= style.carry;
     if (transition) ev += 0.004 * (nd2 - d) * 10 * style.trans;
     if (nd2 > d + 0.01 || d < 0.85) opts.push({ k: 'carry', ev, tx, ty, block: block || (crowd ? nq : null), pWin, len });
@@ -399,7 +400,8 @@ export function play(st) {
   if (!opts.length) { opts.push({ k: 'clear', ev: 0 }); }
   // Choose: better options are much more likely, but players are not perfect.
   const t0f = 1 - Math.min(100, c.fit) / 100; // a tired player's decisions go before his legs do: poorer choices, more so under pressure
-  const tau = 0.0034 * (1.35 - q) * (1 + 2.2 * t0f * t0f) * (nd < 2.5 ? 1 + (2.5 - nd) * 0.5 * (C.near > 1 ? 1.5 : 1) : 1); // rushed under pressure
+  const cf = s.conf ? s.conf * Math.pow(0.5, (st.t - s.confT) / 420) : 0, clutch = hasTrait(c.p, 'clutch') && st.t > 4500 && Math.abs(s.goals - o.goals) <= 1;
+  const tau = 0.0034 * (1.35 - q) * (1 + 2.2 * t0f * t0f) * (1 - 0.12 * cf) * (clutch ? 0.8 : 1) * (hasTrait(c.p, 'flair') ? 1.08 : 1) * (nd < 2.5 ? 1 + (2.5 - nd) * 0.5 * (C.near > 1 ? 1.5 : 1) : 1); // rushed under pressure
   let best = -1; for (const op of opts) if (op.ev > best) best = op.ev;
   const pick = rng.weighted(opts, op => Math.exp((op.ev - best) / tau));
   st.throwIn = false;
@@ -583,23 +585,37 @@ function carry(st, s, o, c, op) {
 function challenge(st, s, o, c, q, d, u) {
   const rng = st.rng;
   const pT = clamp(0.28 + (eff(st, q, 'def') * 0.6 + eff(st, q, 'ant') * 0.2 + eff(st, q, 'str') * 0.2 - (eff(st, c, 'dri') * 0.45 + eff(st, c, 'com') * 0.2 + eff(st, c, 'str') * 0.2 + eff(st, c, 'pac') * 0.15)) / 50, 0.1, 0.62);
-  if (rng.chance(pT)) { st.t += 1; tackleWon(st, s, o, c, q); return true; }
+  if (rng.chance(pT * (q.yellow ? 0.92 : 1))) { st.t += 1; tackleWon(st, s, o, c, q); return true; } // a booked man stays on his feet
+  // Beaten as the other side breaks: a cynical foul stops it, at the price of a booking.
+  const bk = breakK(st, s);
+  if (bk > 0.2 && d > 0.3 && d < 0.8 && !q.yellow && rng.chance(0.2 * bk * (hasTrait(q.p, 'hothead') ? 1.4 : 1))) { st.t += 1; foul(st, s, o, c, q, 'tactical', false); return true; }
   return false;
+}
+/** A foul by q (side o) on c (side s): the card, any injury to c, and the restart. */
+function foul(st, s, o, c, q, kind, inBox) {
+  const rng = st.rng, hot = hasTrait(q.p, 'hothead') ? 1.4 : 1;
+  // How readily he books: the referee, the crowd leaning on him (the away side is booked a little more), the foul.
+  const bias = st.neutral ? 1 : o.idx === 1 ? 1 + 0.1 * st.crowd : 1 - 0.07 * st.crowd;
+  const pc = kind === 'tactical' ? 0.55 : (inBox ? 0.17 : kind === 'transition' ? 0.15 : 0.072);
+  const card = rng.chance(Math.min(0.9, (q.yellow ? 0.5 : 1) * pc * st.ref * bias * hot)) ? (rng.chance(kind === 'tactical' ? 0.01 : 0.035 * hot) ? 'red' : 'yellow') : null;
+  stat(st, q, 'fouls');
+  st.hooks.frame('foul', { f: q, r: c });
+  st.sides[o.idx].fouls++;
+  if (card) st.hooks.card(o, q, card === 'red');
+  // Hurt in the challenge: rare, much likelier from a red-card tackle, likelier for an injury-prone player.
+  if (c.role !== 'GK' && rng.chance(0.0045 * (card === 'red' ? 12 : card ? 2 : 1) * (hasTrait(c.p, 'fragile') ? 1.8 : 1))) {
+    st.injQ.push({ t: st.t + 2, side: s.idx, pid: c.p.id, how: card === 'red' ? 'bad foul' : 'foul' }); st.injQ.sort((a, b) => a.t - b.t);
+  }
+  if (inBox) return setRestart(st, 'pen', s.idx, fl(s.idx, 0.895), 0.5, 45, { fouled: c });
+  return setRestart(st, 'fk', s.idx, c.x, c.y, card ? 35 : 16, { fouled: c });
 }
 function tackleWon(st, s, o, c, q) {
   const rng = st.rng, d = fl(s.idx, c.x), u = fl(s.idx, c.y);
   const transition = st.t - st.pos.t < 12 && d > 0.4;
   const inBox = d > 0.843 && Math.abs(u - 0.5) < 0.295;
-  const pf = (q.yellow ? 0.45 : 1) * 0.21 * K_FOUL[PRESS[o.tactics.press]] * (1 + (64 - eff(st, q, 'def')) / 90) * (transition ? 1.3 : 1) * (inBox ? 0.08 : d > 0.66 ? 0.75 : 1);
-  if (rng.chance(pf)) {
-    stat(st, q, 'fouls');
-    const card = rng.chance((q.yellow ? 0.5 : 1) * (inBox ? 0.2 : transition ? 0.17 : 0.085)) ? (rng.chance(0.03) ? 'red' : 'yellow') : null;
-    st.hooks.frame('foul', { f: q, r: c });
-    st.sides[o.idx].fouls++;
-    if (card) st.hooks.card(o, q, card === 'red');
-    if (inBox) return setRestart(st, 'pen', s.idx, fl(s.idx, 0.895), 0.5, 45, { fouled: c });
-    return setRestart(st, 'fk', s.idx, c.x, c.y, card ? 35 : 16, { fouled: c });
-  }
+  const pf = (q.yellow ? 0.45 : 1) * 0.28 * K_FOUL[PRESS[o.tactics.press]] * (1 + (64 - eff(st, q, 'def')) / 90) * (transition ? 1.3 : 1) * (inBox ? 0.08 : d > 0.66 ? 0.75 : 1)
+    * (0.85 + 0.15 * st.ref) * (hasTrait(q.p, 'hothead') ? 1.35 : 1); // a strict referee blows for more
+  if (rng.chance(pf)) return foul(st, s, o, c, q, transition ? 'transition' : 'normal', inBox);
   stat(st, q, 'tackles');
   st.hooks.frame('tackle', { f: q, r: c });
   const r = rng.next();

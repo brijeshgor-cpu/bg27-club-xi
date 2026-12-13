@@ -4,7 +4,7 @@
 // With cfg.record the engine also keeps frames (every player's position and the ball after each touch)
 // for the live view, which replays exactly what was simulated.
 import { RNG } from './rng.js';
-import { FORMATIONS, roleRating, familiarity, conditionMult } from './player.js';
+import { FORMATIONS, roleRating, familiarity, conditionMult, hasTrait } from './player.js';
 import { teamRatings, matchup, fatigueDrain, projectXg, ATTACK_TYPES, runOf } from './tactics.js';
 import { inMatchPolicy, bestBench } from './ai.js';
 import { momentumBars, laneShares } from './momentum.js';
@@ -13,7 +13,8 @@ import { play, kickoffShape, refreshCond, ensureSlots, levelOf } from './sim.js'
 export const SEGMENTS = 18;
 /** Match engine version: bumped whenever a change is meant to move results (see docs/ENGINE.md). */
 export const ENGINE_VERSION = '4.0';
-const HOME_K = 1.016; // home crowd: a small lift to every home player's effective attributes
+const HOME_K = 1.016; // home crowd: a small lift to every home player's effective attributes (scaled by the crowd, below)
+const TYPICAL_CROWD = [40000, 19000, 11000, 6500]; // a typical ground in each division
 const BIG_CHANCE = 0.3; // xG at or above this counts as a big chance
 
 /** A player on the pitch. Every field exists from the start so the hot loops see one object shape. */
@@ -31,7 +32,7 @@ function mkSide(cfg, idx) {
     onPitch, bench: (cfg.subs || []).map(id => byId.get(id)).filter(Boolean), usedBench: new Set(), subsUsed: 0,
     goals: 0, shots: 0, onTarget: 0, xg: 0, possSum: 0, corners: 0, fouls: 0, yellows: 0, reds: 0, saves: 0,
     byType: Object.fromEntries(ATTACK_TYPES.map(t => [t, { shots: 0, xg: 0, goals: 0 }])),
-    ps, fatigueSpent: 0, pressFatigue: 0, _form: cfg.tactics.formation, pendingInj: [],
+    ps, fatigueSpent: 0, pressFatigue: 0, _form: cfg.tactics.formation, pendingInj: [], conf: 0, confT: 0,
   };
 }
 const newPS = (p, role, minIn) => ({ id: p.id, name: p.name, pos: p.pos, role, goals: 0, assists: 0, shots: 0, onT: 0, saves: 0, in: minIn, out: null, yellow: 0, red: false, injured: false, conceded: 0, startFit: p.fitness, endFit: p.fitness, keyPasses: 0, tackles: 0,
@@ -40,7 +41,7 @@ const newPS = (p, role, minIn) => ({ id: p.id, name: p.name, pos: p.pos, role, g
 export function createMatch(cfg) {
   const st = {
     rng: new RNG(cfg.seed), form: new RNG(`${cfg.seed}|form`), seq: 0, seg: 0, minute: 0, done: false, neutral: !!cfg.neutral, events: [], log: [], userActions: [],
-    t: 0, half: 1, homeK: HOME_K, possT: [0, 0], segX: [0, 0], segS: [0, 0], injQ: [], spUntil: -1, live: true, roster: 0,
+    t: 0, half: 1, homeK: HOME_K, ref: 1, crowd: 1, possT: [0, 0], segX: [0, 0], segS: [0, 0], injQ: [], spUntil: -1, live: true, roster: 0,
     record: !!cfg.record, rec: [], deltas: [], recIds: null, _rosterV: -1,
     // ball-by-ball state (sim.js); declared here so the object keeps one shape
     sides: null, hooks: null, pre: null, bx: 0.5, by: 0.5, poss: 0, car: null, pos: null, restart: null, last: null, throwIn: false, _ctx: null, nPoss: null, nMove: 0, dbg: null, lvl: 1, _xgCtx: null,
@@ -48,6 +49,11 @@ export function createMatch(cfg) {
   st.hooks = hooks(st);
   st.sides = [mkSide(cfg.home, 0), mkSide(cfg.away, 1)];
   st.lvl = levelOf([cfg.home.club?.division, cfg.away.club?.division]); // competition level (see sim.js)
+  // The referee: how readily he gives fouls and cards (0.7 lenient .. 1.4 strict), fixed for the match.
+  const rr = new RNG(`${cfg.seed}|ref`); st.ref = Math.max(0.7, Math.min(1.4, Math.exp(rr.normal(0, 0.17))));
+  // The crowd: a bigger ground (for its division) lifts the home side more and leans on the referee more.
+  const hc = cfg.home.club; st.crowd = st.neutral ? 0 : Math.max(0.75, Math.min(1.3, Math.sqrt((hc?.capacity || TYPICAL_CROWD[hc?.division ?? 1]) / TYPICAL_CROWD[hc?.division ?? 1])));
+  st.homeK = 1 + (HOME_K - 1) * st.crowd;
   for (const s of st.sides) { for (const pl of s.onPitch) initPl(st, s, pl); ensureSlots(s); }
   st.pre = st.sides.map(s => ratingsOf(st, s));
   push(st, { t: 0, min: 0, type: 'kickoff' });
@@ -55,6 +61,9 @@ export function createMatch(cfg) {
   scheduleInjuries(st);
   return st;
 }
+
+/** A side's confidence now (-1..1): set by goals, fading with a half-life of about seven minutes. */
+export const confNow = (st, s) => (s.conf ? s.conf * Math.pow(0.5, (st.t - s.confT) / 420) : 0);
 
 /** Record an event with a sequential id. */
 function push(st, e) { e.id = ++st.seq; st.events.push(e); return e; }
@@ -98,6 +107,10 @@ function hooks(st) {
         for (const d of def.onPitch) def.ps.get(d.p.id).conceded++;
         if (ev.pid2) atk.ps.get(ev.pid2).assists++;
         ev.score = [st.sides[0].goals, st.sides[1].goals];
+        // Confidence: a goal lifts the scorers and knocks the side that conceded (a leader on the pitch halves the knock).
+        const late = ev.t > 4200 ? 1.3 : 1;
+        atk.conf = Math.min(1, confNow(st, atk) + 0.45); atk.confT = ev.t;
+        def.conf = Math.max(-1, confNow(st, def) - 0.45 * late * (def.onPitch.some(x => hasTrait(x.p, 'leader')) ? 0.5 : 1)); def.confT = ev.t;
       } else if (ev.type === 'save') {
         atk.onTarget++; ps.onT++; def.saves++; if (gk) def.ps.get(gk.p.id).saves++;
       } else if (ev.type === 'block' && blocker) def.ps.get(blocker.p.id).blocks = (def.ps.get(blocker.p.id).blocks || 0) + 1;
@@ -129,7 +142,8 @@ const hashId = id => { let h = 7; for (let i = 0; i < id.length; i++) h = (h * 3
 /** Prepare a player entry for the ball-by-ball model (position, form on the day, condition). */
 function initPl(st, s, pl, from) {
   pl.side = s.idx; pl.h = hashId(pl.p.id);
-  pl.day = Math.max(0.85, Math.min(1.15, 1 + st.form.normal(0, 0.045)));
+  const sd = hasTrait(pl.p, 'consistent') ? 0.5 : hasTrait(pl.p, 'erratic') ? 1.9 : 1; // erratic players: a wider spread of days, same average
+  pl.day = Math.max(0.8, Math.min(1.2, 1 + st.form.normal(0, 0.045 * sd)));
   refreshCond(pl);
   if (from) { pl.x = from.x; pl.y = from.y; pl.slotI = from.slotI; pl.slot = from.slot; }
 }
@@ -145,8 +159,8 @@ export function advance(st, until) {
     while (st.injQ.length && st.injQ[0].t <= st.t) {
       const q = st.injQ.shift(), s = st.sides[q.side], pl = s.onPitch.find(x => x.p.id === q.pid);
       if (!pl) continue;
-      const min = minOf(st, st.t), ps = s.ps.get(pl.p.id); ps.injured = true;
-      push(st, { t: st.t, min, type: 'injury', side: s.idx, pid: pl.p.id, name: pl.p.name });
+      const min = minOf(st, st.t), ps = s.ps.get(pl.p.id); ps.injured = true; if (q.how) ps.injHow = q.how;
+      push(st, { t: st.t, min, type: 'injury', side: s.idx, pid: pl.p.id, name: pl.p.name, how: q.how || null });
       const inP = s.subsUsed < 5 ? bestBench(s, pl.role) : null;
       if (st.car === pl) st.car = null;
       // A manager who makes his own changes picks the replacement: the spot stays open (ten men) until he does,
@@ -176,8 +190,8 @@ function endSegment(st) {
   for (const s of [A, B]) {
     for (const pl of s.onPitch) {
       const rf = pl.run ? runOf(pl.role, pl.run)?.fat ?? 1 : 1;
-      const d = fatigueDrain(pl.p, pl.role, s.tactics) * rf;
-      const dMed = fatigueDrain(pl.p, pl.role, { ...s.tactics, press: 'Medium' }) * rf;
+      const d = fatigueDrain(pl.p, pl.role, s.tactics) * rf * (hasTrait(pl.p, 'tireless') ? 0.85 : 1);
+      const dMed = fatigueDrain(pl.p, pl.role, { ...s.tactics, press: 'Medium' }) * rf * (hasTrait(pl.p, 'tireless') ? 0.85 : 1);
       pl.fit = Math.max(20, pl.fit - d); refreshCond(pl);
       s.fatigueSpent += d; s.pressFatigue += d - dMed;
     }
@@ -215,7 +229,7 @@ function endSegment(st) {
 function scheduleInjuries(st) {
   const base = st.seg * SEG_S;
   for (const s of st.sides) for (const pl of s.onPitch) {
-    const risk = 0.00042 * (1 + Math.max(0, 78 - pl.fit) / 22) * (s.tactics.press === 'High' ? 1.2 : 1);
+    const risk = 0.0003 * (1 + Math.max(0, 78 - pl.fit) / 22) * (s.tactics.press === 'High' ? 1.2 : 1) * (hasTrait(pl.p, 'fragile') ? 1.8 : 1); // knocks not from a foul (fouls: sim.js)
     if (st.rng.chance(risk)) st.injQ.push({ t: base + st.rng.next() * SEG_S, side: s.idx, pid: pl.p.id });
   }
   st.injQ.sort((a, b) => a.t - b.t);
@@ -359,14 +373,14 @@ export function finish(st) {
   }
   const rated = ratings.filter(r => r.rating != null);
   const motm = rated.sort((a, b) => b.rating - a.rating)[0];
-  const injuries = ratings.filter(r => r.injured).map(r => ({ side: r.side, id: r.id, name: r.name, matches: st.rng.weighted([1, 2, 3, 4, 6, 9], v => [30, 25, 18, 12, 9, 6][[1, 2, 3, 4, 6, 9].indexOf(v)]) }));
+  const injuries = ratings.filter(r => r.injured).map(r => ({ side: r.side, id: r.id, name: r.name, how: r.injHow || 'knock', matches: st.rng.weighted([1, 2, 3, 4, 6, 9], v => (r.injHow === 'bad foul' ? [8, 12, 18, 20, 22, 20] : [30, 25, 18, 12, 9, 6])[[1, 2, 3, 4, 6, 9].indexOf(v)]) }));
   return {
     score: [sides[0].goals, sides[1].goals],
     stats: sides.map(s => ({ goals: s.goals, shots: s.shots, onTarget: s.onTarget, xg: +s.xg.toFixed(2), poss: Math.round(s.possSum / SEGMENTS * 100), corners: s.corners, fouls: s.fouls, yellows: s.yellows, reds: s.reds, saves: s.saves, byType: s.byType, fatigueSpent: s.fatigueSpent, pressFatigue: s.pressFatigue, subsUsed: s.subsUsed })),
     events: st.events.filter(e => !e.quiet), log: st.log, players: ratings, motm: motm && { id: motm.id, name: motm.name, side: motm.side, rating: motm.rating },
     momentum: momentumBars(st.events, st.log, 90, 0).map(b => b.v), // home side's view, 2-minute bars
     lanes: [0, 1].map(sd => laneShares(st.events, sd, 0, 90)), // attack channels (quiet attacks are not kept in events)
-    injuries, pre: st.pre, startTactics: sides.map(s => s.startTactics), endTactics: sides.map(s => s.tactics), userActions: st.userActions,
+    injuries, referee: +st.ref.toFixed(2), crowd: +st.crowd.toFixed(2), pre: st.pre, startTactics: sides.map(s => s.startTactics), endTactics: sides.map(s => s.tactics), userActions: st.userActions,
   };
 }
 
@@ -386,7 +400,7 @@ export function commentary(e, names) {
     case 'block': return `${e.name}'s shot is blocked${e.blocker ? ' by ' + e.blocker : ''}.`;
     case 'yellow': return `Yellow card: ${e.name} (${team}).`;
     case 'red': return e.second ? `Second yellow! ${e.name} is sent off.` : `Red card! ${e.name} is sent off.`;
-    case 'injury': return `${e.name} (${team}) is injured.`;
+    case 'injury': return e.how === 'bad foul' ? `${e.name} (${team}) is hurt by a reckless challenge and cannot continue.` : e.how === 'foul' ? `${e.name} (${team}) is injured after a foul.` : `${e.name} (${team}) is injured.`;
     case 'sub': return `Substitution ${team}: ${e.name} replaces ${e.name2}${e.reason === 'injury' ? ' (injury)' : ''}.`;
     case 'tactic': {
       if (e.shape) return `${team}: ${e.shape}.`;

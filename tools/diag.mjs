@@ -106,6 +106,7 @@ function runPair(b, mine, theirs, opts = {}) {
     convF: res.stats[s].xg ? res.score[s] - res.stats[s].xg : 0, convA: res.score[o] - res.stats[o].xg,
     passAcc: mineP.reduce((t, p) => t + p.passOk, 0) / Math.max(1, mineP.reduce((t, p) => t + p.passes, 0)),
     oppPassAcc: oppP.reduce((t, p) => t + p.passOk, 0) / Math.max(1, oppP.reduce((t, p) => t + p.passes, 0)),
+    yel: mineP.reduce((t, p) => t + p.yellow, 0), inj: mineP.filter(p => p.injured).length,
     wins: mineP.reduce((t, p) => t + p.tackles + p.ints, 0), endFit: mean(mineP.filter(p => p.out == null).map(p => p.endFit)),
     wideXf: sh.filter(e => e.side === s && e.lane !== 'centre').reduce((t, e) => t + e.xg, 0),
     aerial: mineP.reduce((t, p) => t + p.aer, 0), headXf: sh.filter(e => e.side === s && e.header).reduce((t, e) => t + e.xg, 0),
@@ -131,6 +132,17 @@ const EXPS = {
   'Strong finishers (+15 attack) vs weak (-15)': i => { const b = expBase(i, 'fin'), opp = side(b, { players: b.opp, ...b.os }, b.os.tactics), ids = roleIds(b.ms, ['ST', 'AM', 'WG']);
     const g = dv => withAttr(b.mp, ids, p => { p.attr.att = Math.max(20, Math.min(95, p.attr.att + dv)); return p; });
     return [runPair(b, side(b, b.ms, b.ms.tactics, { players: g(-15) }), opp), runPair(b, side(b, b.ms, b.ms.tactics, { players: g(15) }), opp)]; },
+  // Phase 4b: traits (everyone else on the side has none, so only the trait differs) and the crowd.
+  ...Object.fromEntries([['Flair attackers (ST/AM/WG) vs none', 'flair', ['ST', 'AM', 'WG']], ['Hot-headed defenders vs none', 'hothead', ['CB', 'FB', 'WB', 'DM']],
+    ['Tireless XI vs none', 'tireless', null], ['Big-moment XI vs none', 'clutch', null], ['Leader at centre-back vs none', 'leader', ['CB']], ['Injury-prone XI vs none', 'fragile', null], ['Erratic XI vs consistent XI', 'erratic', null]].map(([name, tr, roles]) => [`Traits: ${name}`, i => {
+    const b = expBase(i, 'tr' + tr), opp = side(b, { players: b.opp.map(p => ({ ...p, traits: [] })), ...b.os }, b.os.tactics);
+    let ids = roles ? new Set(roleIds(b.ms, roles)) : new Set(b.ms.xi); if (roles?.[0] === 'CB') ids = new Set([...ids].slice(0, 1));
+    const base = tr === 'erratic' ? ['consistent'] : [];
+    const set = on => b.mp.map(p => ({ ...p, traits: on && ids.has(p.id) ? [tr] : ids.has(p.id) ? base : [] }));
+    return [runPair(b, side(b, b.ms, b.ms.tactics, { players: set(false) }), opp), runPair(b, side(b, b.ms, b.ms.tactics, { players: set(true) }), opp)]; }])),
+  'Crowd: big home crowd (ground 1.6x typical) vs small (0.6x)': i => { const b = { ...expBase(i, 'crowd'), home: true }, opp = side(b, { players: b.opp, ...b.os }, b.os.tactics);
+    const cap = k => ({ ...side(b, b.ms, b.ms.tactics, { players: b.mp }), club: { ...b.me, capacity: Math.round([40000, 19000, 11000, 6500][b.me.division] * k) } });
+    return [runPair(b, cap(0.6), opp), runPair(b, cap(1.6), opp)]; },
   'High press vs low press': i => { const b = expBase(i, 'press'), opp = side(b, { players: b.opp, ...b.os }, b.os.tactics);
     return [runPair(b, side(b, b.ms, { ...b.ms.tactics, press: 'Low' }, { players: b.mp }), opp), runPair(b, side(b, b.ms, { ...b.ms.tactics, press: 'High' }, { players: b.mp }), opp)]; },
   'Attacking vs balanced mentality': i => { const b = expBase(i, 'ment'), opp = side(b, { players: b.opp, ...b.os }, b.os.tactics);
@@ -164,7 +176,7 @@ const EXPS = {
   'Home vs away (same match, venue swapped)': i => { const b = expBase(i, 'home'), opp = side(b, { players: b.opp, ...b.os }, b.os.tactics), me = side(b, b.ms, b.ms.tactics, { players: b.mp });
     return [runPair({ ...b, home: false }, me, opp), runPair({ ...b, home: true }, me, opp)]; },
 };
-const EXP_METRICS = { pts: 'points', poss: 'possession %', ctrXf: 'counter xG for', ctrXa: 'counter xG against', prsXf: 'press-win xG for', prsXa: 'press-win xG against', dirXf: 'long-ball xG for', xf: 'xG for', xa: 'xG against', convF: 'goals − xG (for)', convA: 'goals − xG (against)', passAcc: 'pass accuracy', oppPassAcc: 'their pass accuracy', wins: 'tackles+interceptions', endFit: 'fitness at the end', wideXf: 'xG from wide', lateXf: 'xG after 70\'', lateXa: 'xG against after 70\'' };
+const EXP_METRICS = { pts: 'points', yel: 'yellow cards', inj: 'injuries', poss: 'possession %', ctrXf: 'counter xG for', ctrXa: 'counter xG against', prsXf: 'press-win xG for', prsXa: 'press-win xG against', dirXf: 'long-ball xG for', xf: 'xG for', xa: 'xG against', convF: 'goals − xG (for)', convA: 'goals − xG (against)', passAcc: 'pass accuracy', oppPassAcc: 'their pass accuracy', wins: 'tackles+interceptions', endFit: 'fitness at the end', wideXf: 'xG from wide', lateXf: 'xG after 70\'', lateXa: 'xG against after 70\'' };
 
 // ---------- worker plumbing ----------
 if (!isMainThread) {
