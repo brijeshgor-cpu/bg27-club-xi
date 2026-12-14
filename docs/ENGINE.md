@@ -1,7 +1,7 @@
 # BG27 Club XI match engine: audit, baseline and realism work
 
-Engine version **6.1** (`ENGINE_VERSION` in `src/core/engine.js`). Bump it with any change meant to move results.
-Phase 6 (engine 6.0, calibration pass on the finished game) is section 28; the style match-ups (engine 6.1) are section 29, at the end.
+Engine version **6.2** (`ENGINE_VERSION` in `src/core/engine.js`). Bump it with any change meant to move results.
+Phase 6 (engine 6.0, calibration pass on the finished game) is section 28; the style match-ups (engine 6.1) are section 29 and the stacked style payoffs (engine 6.2) section 30, at the end.
 Phase 4 (engine 4.0, contextual play: 4a sections 16–20, 4b sections 21–23) is at the end of this file, after Phase 3 (engine 3.0, tactical realism) and Phase 2 (engine 2.0); sections 1–6 are the
 Phase 1 audit of engine 1.0, kept as the baseline.
 
@@ -803,3 +803,44 @@ that margin is the maximum of noise; the top five share no style. Recorded, not 
 1. **Possession, Tiki-taka, Gegenpressing, Wing play** have no working payoff. Two designs tried (above); the next one
    must change positions or shots, not organisation.
 2. Carried from section 28: goals 4–11% high, League Two spread, projection bias on Attacking, traits too rare.
+
+# Engine 6.2: stacked style payoffs
+
+## 30. Possession, Tiki-taka, Wing play and Gegenpressing get payoffs that move results
+
+Section 29 showed why one lever cannot carry a style: none moves chances by more than about 13% over a whole match. So
+each style now stacks several in its own moment (`sim.js`; all scaled by the style's match-up edge through `gain`):
+
+| Style | Moment | Payoff |
+|---|---|---|
+| Possession (`circ` 1), Tiki-taka (`circ` 0.85) | a spell on the ball, from 8 s, full at 28 s | the side moves up together (forwards and midfield +0.05, back line +0.03, × circ); the defence being moved about stretches: spacing across ×(1 + 0.25 circ), gaps between the lines ×(1 + 0.3 circ) |
+| Gegenpressing | the ball won back within 5 s of losing it, in their half (`st.pos.cpw`) | counts as a full break (`breakK`), everyone goes, and their players get back 30% slower for 5 s (more with a stamina edge) |
+| Wing play | the ball wide in the final third (or crossed) | striker, No. 10, far winger and a runner from midfield attack the box; the winger crosses with time (+0.06 × wing on delivery); their full-backs are drawn wide (defenders' aerial strength −10% × wing, at most −25%) |
+
+One tuning pass (Gegenpressing's squeeze behind the press 0.06 → 0.03; Tiki-taka circ 0.7 → 0.85), one verification
+(`stylegrid 6000`, points vs Balanced in the same match; * = 95% interval excludes 0):
+
+| Style | All | Edge: bottom / middle / top third | Underdog / even / favourite | 6.1, all |
+|---|---|---|---|---|
+| Possession | +0.03 | −0.01 / −0.02 / **+0.12*** | +0.04 / +0.00 / **+0.16*** | −0.05* |
+| Tiki-taka | +0.04 | −0.01 / −0.03 / **+0.15*** | +0.04 / −0.00 / **+0.22*** | −0.01 |
+| Gegenpressing | −0.02 | −0.09* / +0.03 / −0.00 | +0.00 / −0.02 / −0.03 | −0.04 |
+| Counter-attacking | +0.00 | −0.13* / +0.04 / +0.09* | −0.04 / −0.02 / +0.15* | +0.03 |
+| Direct | +0.03 | +0.00 / +0.06 / +0.03 | +0.03 / +0.02 / +0.04 | +0.04 |
+| Wing play | +0.01 | −0.02 / +0.01 / +0.03 | +0.03 / −0.02 / **+0.12*** | −0.06* |
+| Low block | −0.11* | −0.15* / −0.18* / −0.00 | +0.07 / −0.14* / −0.16* | −0.08* |
+
+Balanced no longer beats every style: five of seven are level or better on average and each now has a context where it
+clearly wins. Styles now beat each other too: Low block loses to Tiki-taka (−0.14*), Wing play (−0.17*) and
+Gegenpressing (−0.13*), the sides that pull a deep block apart or win the ball high. Match character is kept: Possession
+53% of the ball, Gegenpressing the most open matches (goal-difference spread 1.82 against 1.74).
+
+**Still wrong, in priority order:**
+1. **Gegenpressing** has no match-up slope: the break after a win pays (xG for 1.53 against 1.39) but costs about as much
+   behind (1.56 against 1.42). Its payoff needs to land where its cost does not, e.g. a press that only springs on a
+   poor first touch, not on every loss.
+2. **Low block** is the weakest style on average (−0.11*) and only mildly an underdog's tool now (+0.07, n.s.). It is
+   meant to be a narrow tool, but it should be a reliable one.
+3. **Wing play** pays as favourite but barely with its match-up (wide players are a weak proxy for who wins the box).
+4. Carried from sections 28–29: goals 4–11% high, League Two spread, projection bias on Attacking (styles are now a
+   bigger part of results than the projection knows), traits too rare.

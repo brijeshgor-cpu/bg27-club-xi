@@ -192,6 +192,8 @@ export function assess(R, t, opp, to, fam) {
   else if (fam && fam[0] < 0.7) cons.push(`The squad is still learning this formation (${Math.round(fam[0] * 100)}% familiar).`);
   if (t.mentality === 'Attacking') { pros.push('More players join attacks, raising chance volume.'); cons.push('Leaves space behind for counter-attacks.'); }
   if (t.mentality === 'Defensive') { pros.push('Compact shape limits the chances you concede.'); cons.push('Fewer bodies forward, so fewer chances created.'); }
+  if ((t.style === 'Possession' || t.style === 'Tiki-taka') && opp) { const e = styleEdge(R, opp, t.style); if (e >= 0.25) pros.unshift(`You out-pass them (${R.passing.toFixed(0)} against ${opp.passing.toFixed(0)}): long spells on the ball will pull their block apart.`); else if (e <= -0.25) cons.unshift(`They pass better than you (${opp.passing.toFixed(0)} against ${R.passing.toFixed(0)}): you will struggle to keep it long enough to hurt them.`); }
+  if (t.style === 'Wing play' && opp) { const e = styleEdge(R, opp, t.style); if (e >= 0.25) pros.unshift(`Your wide players (${R.wide.toFixed(0)}) are better than theirs (${opp.wide.toFixed(0)}): crosses into a full box.`); else if (e <= -0.25) cons.unshift(`Their wide players (${opp.wide.toFixed(0)}) are better than yours (${R.wide.toFixed(0)}).`); }
   if (t.style === 'Possession' || t.style === 'Tiki-taka') {
     const need = t.style === 'Tiki-taka' ? 65 : 61;
     (R.passing >= need ? pros : cons).push(R.passing >= need ? `Good passing (${R.passing.toFixed(0)}) suits keeping the ball.` : `Passing (${R.passing.toFixed(0)}) is weak for ${t.style.toLowerCase()}; turnovers likely.`);
