@@ -15,9 +15,9 @@ export function askingPrice(p, world) {
 }
 
 /** Estimated potential range (unscouted players show a band around the true value). */
-export function potentialRange(p, scouted) {
+export function potentialRange(p, scouted, sharp = 0) { // sharp: the scouting network's benefit (infra.js), narrows the estimate
   if (scouted) return [p.potential, p.potential];
-  const h = hashStr(p.id), w = 4 + (h % 5), off = ((h >> 4) % (w + 1)) - Math.floor(w / 2);
+  const h = hashStr(p.id), w = Math.round((4 + (h % 5)) * (1 - 0.8 * sharp)), off = ((h >> 4) % (w + 1)) - Math.floor(w / 2);
   const mid = p.potential + off;
   return [Math.max(p.ovr, mid - w), Math.min(99, mid + w)];
 }

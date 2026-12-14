@@ -14,6 +14,7 @@
 import { stream } from './rng.js';
 import { post } from './ledger.js';
 import { TYPICAL_CAP, FAN_RATIO, rivalK } from './matchday.js';
+import { facMult } from './infra.js';
 
 export const TV_SHARE = [4.2e6, 0.75e6, 0.32e6, 0.26e6]; // equal share per club per season
 export const TV_PICKS = [3, 2, 1, 1], TV_FEE = [120000, 25000, 10000, 8000]; // live matches a round; fee per club
@@ -72,7 +73,7 @@ export function commValue(club) {
   const h = (club.history || []).at(-1);
   const perf = !h ? 1 : h.div > d ? 1.05 : h.div < d ? 0.95 : 1.06 - 0.12 * (h.pos - 1) / 19; // last season
   const mood = 0.92 + 0.16 * (s?.sat ?? 55) / 100;
-  const fac = 1 + 0.05 * ((club.facilities?.commercial || 1) - 1); // commercial facilities arrive with F4
+  const fac = facMult(club, 'commercial', 0.6); // against the usual commercial operation for the division (infra.js)
   return COMM[d] * size * perf * mood * fac;
 }
 export const slotOpen = (club, slot) => (club.supp?.fans || 0) >= slot.fans;

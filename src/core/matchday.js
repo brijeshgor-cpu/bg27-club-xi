@@ -11,6 +11,7 @@
 // pounds at the game's own scale (see docs/FINANCE.md).
 import { stream } from './rng.js';
 import { TICKET } from './finance.js';
+import { facMult, openSeats } from './infra.js';
 
 export const TYPICAL_CAP = [40000, 19000, 11000, 6500]; // as in gen.js: a division's typical ground
 export const FAN_RATIO = [1.05, 0.95, 0.88, 0.82]; // a division's normal fanbase for its typical ground: lower leagues rarely fill theirs
@@ -109,7 +110,7 @@ function standing(c, clubId, divTable) {
  * `price` (the pricing table). Returns { att, demand, price, cap, fill, parts, derby }.
  */
 export function crowdFor(c, home, away, ctx) {
-  const s = home.supp, cap = home.capacity, d = home.division, ref = refPrice(home);
+  const s = home.supp, cap = openSeats(home), d = home.division, ref = refPrice(home);
   const st = ctx.divTable ? standing(c, home.id, ctx.divTable) : null;
   const posR = st && st.p >= 3 ? (st.pos - 1) / Math.max(1, st.n - 1) : (s.exp - 1) / 19;
   const parts = {};
@@ -144,7 +145,7 @@ export function crowdFor(c, home, away, ctx) {
 /** Matchday money for a crowd: match tickets (`paid` of the crowd: holders paid in the summer), food/drink/shop, and the cost of staging the game. */
 export function gateMoney(club, att, price, paid = att) {
   const d = club.division;
-  return { tickets: Math.round(paid * price), extras: Math.round(att * SPEND[d]), ops: att ? Math.round(att * OPS_HEAD[d] + OPS_FIX[d]) : 0 };
+  return { tickets: Math.round(paid * price), extras: Math.round(att * SPEND[d] * facMult(club, 'hospitality', 0.8) * facMult(club, 'commercial', 0.25)), ops: att ? Math.round(att * OPS_HEAD[d] + OPS_FIX[d]) : 0 };
 }
 
 /** An ordinary home league game at a given price: crowd and net money (the pricing table and the forecast). */

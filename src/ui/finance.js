@@ -5,7 +5,7 @@
 import * as C from '../core/career.js';
 import * as F from '../core/fininfo.js';
 import { CATS, INCOME, SPEND } from '../core/ledger.js';
-import { INVEST } from '../core/finance.js';
+import * as IF from '../core/infra.js';
 import * as M from '../core/matchday.js';
 import * as CM from '../core/commercial.js';
 import { seasonLabel, dayLabel } from '../core/calendar.js';
@@ -97,7 +97,7 @@ function forecastCard(fc) {
   return `<div class="h2">Season forecast</div><div class="card"><table class="ledger"><tbody>
     <tr><td>Bank balance now</td><td class="num">${fmtMoney(fc.now)}</td></tr>
     ${P.stix ? row('Season tickets', P.stix, `${num(fc.holders)} expected`) : ''}${row('Home matchdays', P.gate, `${fc.homes} × ${fmtMoney(fc.gatePer)}`)}${row('Sponsorship', P.sponsor, `${fc.weeksLeft} weeks`)}
-    ${P.tv ? row('Broadcasting', P.tv, `${fc.inst} instalment${fc.inst === 1 ? '' : 's'}${fc.feesLeft ? `, ${fc.feesLeft} live` : ''}`) : ''}${row('Wages', P.wages, `${fc.weeksLeft} weeks`)}
+    ${P.tv ? row('Broadcasting', P.tv, `${fc.inst} instalment${fc.inst === 1 ? '' : 's'}${fc.feesLeft ? `, ${fc.feesLeft} live` : ''}`) : ''}${row('Wages', P.wages, `${fc.weeksLeft} weeks`)}${P.upkeep ? row('Stadium & facilities upkeep', P.upkeep, `${fc.inst} instalment${fc.inst === 1 ? '' : 's'}`) : ''}
     ${row('League prize money', P.prize, `if you finish ${C.ordinal(fc.pos)}`)}${row('Summer wages', P.summer, '14 weeks')}
     <tr class="net"><td>End of season</td><td class="num ${fc.end < 0 ? 'red' : ''}">${fmtMoney(fc.end)}</td></tr></tbody></table>
     <p class="note" style="margin-bottom:0">Contracted and recurring money only: cup runs, player sales and signings are not included.</p></div>`;
@@ -113,13 +113,32 @@ function historyBlock(c) {
   ${recs ? `<div class="h2">Club records</div><div class="kv">${recs}</div>` : ''}`;
 }
 
+/** Facilities: the stadium (expansion options with their investment case) and the six facilities. */
 function infra(c) {
-  const cl = C.userClub(c);
-  const att = cl.fin.att && cl.fin.s === c.season && cl.fin.att.n ? cl.fin.att : null;
-  return `<div class="kv"><div><span>Capacity</span><b>${cl.capacity.toLocaleString('en-GB')}</b></div><div><span>Average crowd</span><b>${att ? Math.round(att.sum / att.n).toLocaleString('en-GB') : '–'}</b>${att ? `<span>${Math.round(att.sum / att.n / cl.capacity * 100)}% full</span>` : ''}</div><div><span>Full houses</span><b>${att ? att.full : 0}</b><span>this season</span></div>
-    <div><span>Training</span><b>Level ${cl.facilities.training}</b></div><div><span>Academy</span><b>Level ${cl.facilities.academy}</b></div></div>
-  <div class="h2">Invest</div><div class="list">${Object.entries(INVEST).map(([k, v]) => { const lvl = k === 'stadium' ? Math.round(Math.log(cl.capacity / cl.capacity0 || 1) / Math.log(1.15)) + 1 : cl.facilities[k]; const cost = v.cost(lvl); return `<button class="opt" data-act="invest" data-k="${k}" ${cl.balance < cost || lvl >= 5 ? 'disabled' : ''}>${icon(k === 'stadium' ? 'building' : k === 'training' ? 'dumbbell' : 'star')}<div class="grow"><div>${v.label}</div><div class="sm muted" style="font-weight:400">${v.effect}</div></div><span class="val">${lvl >= 5 ? 'Max' : fmtMoney(cost)}</span></button>`; }).join('')}</div>
-  <p class="note">Investments come out of the club balance and the transfer budget. Stadium expansion with build times, and four more facilities, come in a later update.</p>`;
+  const cl = C.userClub(c), att = cl.fin.att && cl.fin.s === c.season && cl.fin.att.n ? cl.fin.att : null, stP = IF.building(cl, 'stadium');
+  const avg = att ? Math.round(att.sum / att.n) : null, cs = IF.expansionOptions(cl).map(o => ({ o, x: IF.expansionCase(c, cl, o, C.divTable) }));
+  const unmet = cs[0]?.x.unmet || 0, prog = p => `<div class="ffill"><i style="width:${Math.round((1 - p.left / p.weeks) * 100)}%"></i></div><div class="sm muted">${p.left} week${p.left === 1 ? '' : 's'} to go</div>`;
+  const yrs = v => (Number.isFinite(v) ? (v < 1 ? 'under a year' : `${v.toFixed(1)} years`) : 'never at today\u2019s demand');
+  const stadium = `<div class="h2" style="margin-top:0">${esc(IF.stadiumName(cl, c.season))}</div><div class="kv">
+    <div><span>Capacity</span><b>${num(cl.capacity)}</b>${stP ? `<span>${num(IF.openSeats(cl))} open while building</span>` : ''}</div>
+    <div><span>Average crowd</span><b>${avg ? num(avg) : '\u2013'}</b>${avg ? `<span>${Math.round(avg / cl.capacity * 100)}% full</span>` : ''}</div>
+    <div><span>Sell-outs</span><b>${att ? att.full : 0}</b><span>this season</span></div>
+    <div><span>Unmet demand</span><b>${unmet ? num(unmet) : 'None'}</b><span>ordinary game</span></div>
+    <div><span>Upkeep</span><b>${fmtMoney(IF.stadiumUpkeep(cl))}</b><span>a season</span></div></div>
+    ${stP ? `<div class="card" style="margin-top:10px"><b>${esc(stP.label)}: ${num(stP.to)} seats</b>${prog(stP)}</div>` : `<div class="list" style="margin-top:10px">${cs.map(({ o, x }, i) => `<button class="opt" data-act="invest" data-k="stadium" data-i="${i}" ${cl.balance < o.cost ? 'disabled' : ''}><div class="grow"><div>${esc(o.label)}: ${num(o.to)} seats <span class="muted sm">(+${num(o.add)})</span></div><div class="sm muted" style="font-weight:400">${o.weeks} weeks, ${Math.round(o.closed * 100)}% of seats closed meanwhile \u00b7 about ${Math.round(x.fillThen * 100)}% full after \u00b7 ${x.net > 0 ? `+${fmtMoney(x.net)} a season, pays back in ${yrs(x.payback)}` : 'no extra income at today\u2019s demand'}</div></div><span class="val">${fmtMoney(o.cost)}</span></button>`).join('')}</div>`}
+    <p class="note">The case for each option uses ordinary home league games at today\u2019s prices and crowds, less the upkeep of the extra seats. A bigger ground does not bring more fans by itself: build when demand is already higher than capacity.</p>`;
+  const facRows = IF.KEYS.map(k => {
+    const F_ = IF.FAC[k], lv = IF.level(cl, k), p = IF.building(cl, k), dots = [1, 2, 3, 4, 5].map(i => `<i class="${i <= lv ? 'on' : ''}"></i>`).join('');
+    const gain = lv < 5 ? Math.round((IF.BENEFIT[lv] - IF.BENEFIT[lv - 1]) * 100) : 0;
+    const head = `<div class="grow"><div>${esc(F_.label)} <span class="fdots">${dots}</span></div><div class="sm muted" style="font-weight:400">${esc(F_.effect)}${lv < 5 && !p ? ` \u00b7 next level +${gain}% effect, ${IF.upgradeWeeks(cl, k)} weeks, upkeep +${fmtMoney(F_.upkeep)} a season` : ''}</div>${p ? prog(p) : ''}</div>`;
+    if (p) return `<div class="opt">${head}<span class="val muted">Level ${p.to}</span></div>`;
+    if (lv >= 5) return `<div class="opt">${head}<span class="val muted">Max</span></div>`;
+    const cost = IF.upgradeCost(cl, k);
+    return `<button class="opt" data-act="invest" data-k="${k}" ${cl.balance < cost ? 'disabled' : ''}>${head}<span class="val">${fmtMoney(cost)}</span></button>`;
+  }).join('');
+  return `${stadium}<div class="h2">Facilities</div><div class="list">${facRows}</div>
+  <div class="kv" style="margin-top:10px"><div><span>Facilities upkeep</span><b>${fmtMoney(IF.facilityUpkeep(cl))}</b><span>a season</span></div></div>
+  <p class="note">Each level costs more and adds less than the one before. Building work is paid up front (it also comes off the transfer budget) and continues over the summer. Commercial and hospitality are measured against the usual standard in your division: below it they cost you money, above it they earn more.</p>`;
 }
 
 const num = n => Math.round(n).toLocaleString('en-GB');
