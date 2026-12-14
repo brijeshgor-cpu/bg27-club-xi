@@ -410,7 +410,7 @@ export function play(st) {
     const drib = eff(st, c, 'dri') * 0.65 + eff(st, c, 'pac') * 0.35;
     let crowd = 0; for (let i = 0; i < C.n; i++) { const kx = C.ox[i] - tx * LX, ky = C.oy[i] - ty * LY; if (!C.og[i] && kx * kx + ky * ky < 36) crowd++; }
     const goalSide = block && fl(side, block.x) > d && dist(block.x, block.y, st.bx, st.by) < 1.6;
-    const pWin = block ? (goalSide ? 0.75 : 1) * clamp(0.36 + (drib - (eff(st, block, 'def') * 0.5 + eff(st, block, 'pac') * 0.3 + eff(st, block, 'ant') * 0.2)) / 40 - 0.04 * crowd, 0.1, 0.68) : clamp(0.97 - 0.08 * crowd, 0.5, 0.97);
+    const pWin = block ? (goalSide ? 0.75 : 1) * (hasTrait(c.p, 'flair') ? 1.12 : 1) * clamp(0.36 + (drib - (eff(st, block, 'def') * 0.5 + eff(st, block, 'pac') * 0.3 + eff(st, block, 'ant') * 0.2)) / 40 - 0.04 * crowd, 0.1, 0.68) : clamp(0.97 - 0.08 * crowd, 0.5, 0.97);
     const gain = threat(nd2, nu) * (block ? 0.7 : 1) * outnum(C, nd2);
     let ev = pWin * gain - (1 - pWin) * lossW * (0.02 + 0.8 * threat(1 - d, 1 - u));
     if (block) ev = hasTrait(c.p, 'flair') ? ev * 0.95 : ev * 0.75 - 0.002; // taking a man on is a gamble most players avoid (not a flair player)
@@ -429,7 +429,7 @@ export function play(st) {
   if (!opts.length) { opts.push({ k: 'clear', ev: 0 }); }
   // Choose: better options are much more likely, but players are not perfect.
   const t0f = 1 - Math.min(100, c.fit) / 100 + acute(c); // a tired player's decisions go before his legs do: poorer choices, more so under pressure
-  const cf = s.conf ? s.conf * Math.pow(0.5, (st.t - s.confT) / 420) : 0, clutch = hasTrait(c.p, 'clutch') && st.t > 4500 && Math.abs(s.goals - o.goals) <= 1;
+  const cf = s.conf ? s.conf * Math.pow(0.5, (st.t - s.confT) / 420) : 0, clutch = hasTrait(c.p, 'clutch') && st.t > 4200 && Math.abs(s.goals - o.goals) <= 1; // 6.3: from 70' (was 75')
   const tau = 0.0034 * (1.35 - q) * (1 + 2.2 * t0f * t0f) * (1 - 0.12 * cf) * (clutch ? 0.8 : 1) * (hasTrait(c.p, 'flair') ? 1.08 : 1) * (nd < 2.5 ? 1 + (2.5 - nd) * 0.5 * (C.near > 1 ? 1.5 : 1) : 1); // rushed under pressure
   let best = -1; for (const op of opts) if (op.ev > best) best = op.ev;
   const pick = rng.weighted(opts, op => Math.exp((op.ev - best) / tau));
@@ -750,7 +750,8 @@ function shoot(st, s, o, c, xg, header, pen) {
   const pressed = st._xgCtx ? st._xgCtx.tight + st._xgCtx.close : 0, cw = pen ? 0.45 : clamp(0.15 + 0.1 * pressed, 0.15, 0.4);
   const tech = header ? eff(st, c, 'hea') * 0.65 + eff(st, c, 'fin') * 0.35 : eff(st, c, 'fin');
   const fin = tech * (1 - cw) + eff(st, c, 'com') * cw;
-  const f = clamp(0.95 * Math.pow(fin / 62, 0.9) * Math.pow(66 / Math.max(15, gkR), 0.9), 0.6, 1.5);
+  const cl = !pen && hasTrait(c.p, 'clutch') && st.t > 4200 && Math.abs(s.goals - o.goals) <= 1 ? 1.1 : 1; // 6.3: a big-moment player keeps his head in front of goal late in a close game
+  const f = clamp(0.95 * Math.pow(fin / 62, 0.9) * Math.pow(66 / Math.max(15, gkR), 0.9) * cl, 0.6, 1.5);
   const pg = Math.min(0.95, xg * f), goal = rng.chance(pg);
   // On target: better chances and better finishers hit the target more; headers and snatched shots less.
   const pOT = clamp(TUNE.ot + 0.8 * pg + (fin - 62) / 250 - (header ? 0.05 : 0) - 0.03 * pressed, 0.12, 0.97);
