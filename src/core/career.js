@@ -24,7 +24,7 @@ import { post, transfer, setClock, snapshot, itemise, finOf, noteCrowd, seasonBo
 import { startReview, finishReview, storeReview, cupBoardBonus } from './season.js';
 import { startRep, seasonRepChange, sackLine, clubNeed, pickOffers, repTier, clamp } from './manager.js';
 import { adjust, boardRound } from './board.js';
-import { controlRound, loanRound, deductions, aiPlan } from './strategy.js';
+import { controlRound, loanRound, deductions, aiPlan, WAGE_ROOM } from './strategy.js';
 
 export const SAVE_VERSION = 11;
 export { DIVISIONS };
@@ -608,17 +608,22 @@ export function endSeason(c) {
   for (const cl of c.world.clubs) for (const p of summerBuild(cl)) if (cl.id === club.id) projectNews(c, p); // building carries on over the summer
   c.season++;
   setClock(c.world, c.season, 0);
+  // Last season's regular income per club (excluding sales, loan fees and rescue money): the base for wage decisions.
+  const regInc = cl => { const b = seasonBooks(cl, c.season - 1), pc = b?.cur || {}; return b ? totals(pc).tin - (pc.sales || 0) - (pc.loanIn || 0) - (pc.borrow || 0) - (pc.owner || 0) - (pc.writeoff || 0) : 0; };
+  const income = new Map(c.world.clubs.map(cl => [cl.id, regInc(cl)]));
+  const canAfford = (x, wk) => { const inc = income.get(x.id); return inc > 0 && (weeklyWages(x, c.world.players) + wk) * 54 <= WAGE_ROOM * inc; };
   for (const cl of c.world.clubs) {
     if (cl.id === club.id) continue;
     // Money first (strategy.js aiPlan): wages against last season's regular income.
-    const prev = seasonBooks(cl, c.season - 1), pc = prev?.cur || {};
-    const plan = aiPlan(cl, c.world.players, prev ? totals(pc).tin - (pc.sales || 0) - (pc.loanIn || 0) - (pc.borrow || 0) - (pc.owner || 0) - (pc.writeoff || 0) : 0);
+    const prev = seasonBooks(cl, c.season - 1);
+    const plan = aiPlan(cl, c.world.players, income.get(cl.id));
     // In debt: sell up to three of the highest earners; wages above 90% of income: sell one. A player nobody will buy
     // is released, which saves his future wages but brings in no money.
-    const cuts = cl.balance < 0 ? 3 : plan.ratio > 0.9 ? 1 : 0;
+    const cuts = cl.balance < 0 ? 3 : plan.shed ? 1 : 0;
     for (let n = 0; n < cuts && cl.squad.length > 20 && (n === 0 || cl.balance < 0); n++) {
       const top = cl.squad.map(id => c.world.players[id]).sort((a, b) => b.wage - a.wage)[0];
-      const buyer = c.world.clubs.filter(x => x.id !== cl.id && x.id !== club.id && x.balance > top.value * 2 && x.division <= cl.division).sort((a, b) => b.balance - a.balance)[0];
+      // A buyer needs the fee twice over and room for the wages (F6: stops wage problems being passed along a chain).
+      const buyer = c.world.clubs.filter(x => x.id !== cl.id && x.id !== club.id && x.balance > top.value * 2 && x.division <= cl.division && canAfford(x, top.wage)).sort((a, b) => b.balance - a.balance)[0];
       cl.squad = cl.squad.filter(id => id !== top.id);
       if (buyer) { buyer.squad.push(top.id); top.clubId = buyer.id; transfer(c.world, buyer, cl, top.value, 'buys', 'sales', `${top.name} (${cl.balance < 0 ? 'debt' : 'wage'} sale)`); }
       else { top.clubId = null; c.world.freeAgents.push(top.id); }
@@ -634,7 +639,8 @@ export function endSeason(c) {
       if (rng.chance(0.4)) { const p = academyIntake(cl, c.season, rng, 1)[0]; c.world.players[p.id] = p; cl.squad.push(p.id); continue; }
       const counts = {}; for (const id of cl.squad) { const q = c.world.players[id]; counts[q.pos] = (counts[q.pos] || 0) + 1; }
       const pos = Object.entries(MIX).sort((x, y) => (counts[x[0]] || 0) / x[1] - (counts[y[0]] || 0) / y[1])[0][0];
-      const p = makePlayer(rng, { pos, target: level + 0.5 + Math.min(2.5, Math.max(0, cl.balance) / 25e6) + rng.normal(0, 3), age: rng.int(21, 29), season: c.season, clubId: cl.id });
+      // Quality follows what the wage bill can carry, not the cash pile (F6): the cash bonus only while wages are well inside income.
+      const p = makePlayer(rng, { pos, target: level + 0.5 + (plan.rich ? Math.min(1, Math.max(0, cl.balance) / 50e6) : 0) + rng.normal(0, 3), age: rng.int(21, 29), season: c.season, clubId: cl.id });
       c.world.players[p.id] = p; cl.squad.push(p.id); post(c.world, cl, 'buys', -Math.round(p.value * 0.25), `${p.name} signed`);
     }
     // One building project a summer when the club can afford it: a bigger ground if last season sold out, otherwise

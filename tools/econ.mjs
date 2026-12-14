@@ -13,9 +13,13 @@ import { fileURLToPath } from 'url';
 import { previewWorld, newCareer, quickRound, endSeason, SEASON_END, SAVE_VERSION } from '../src/core/career.js';
 import { seasonBooks, totals, audit } from '../src/core/ledger.js';
 import { TICKET } from '../src/core/finance.js';
+import { overall } from '../src/core/player.js';
 
 export const ECON_VERSION = 'F6'; // bump when the economic model changes, so runs can be compared
 const DIVS = ['Premier', 'Championship', 'League One', 'League Two'];
+
+// Squad strength: the average rating of a club's best 16 players (F6: watches for rating and wage inflation).
+const top16 = (world, cl) => { const o = cl.squad.map(id => world.players[id]).filter(Boolean).map(overall).sort((a, b) => b - a).slice(0, 16); return o.length ? o.reduce((t, v) => t + v, 0) / o.length : 0; };
 
 /** One career: per season, one row per club. */
 function career(seed, seasons) {
@@ -35,7 +39,7 @@ function career(seed, seasons) {
         prize: (B.cur.prize || 0) + (B.cur.cup || 0), buys: -(B.cur.buys || 0), sales: B.cur.sales || 0,
         att: att?.n ? att.sum / att.n : null, occ: att?.n ? att.sum / att.n / att.cap : null, cap: cl.capacity, extras: B.cur.extras || 0, ops: -(B.cur.ops || 0),
         stix: B.cur.stix || 0, tv: B.cur.tv || 0, league: B.cur.prize || 0, stPerSeat: sup.get(cl.id).st / cl.capacity, upkeep: -(B.cur.upkeep || 0), invest: -(B.cur.invest || 0), facAvg: cl.facilities ? Object.values(cl.facilities).reduce((t, v) => t + (+v || 0), 0) / Object.keys(cl.facilities).length : 0,
-        price: sup.get(cl.id).price, priceRel: sup.get(cl.id).price / TICKET[d], sat: sup.get(cl.id).sat, fans: sup.get(cl.id).fans, fanGrowth: cl.supp.fg });
+        ovr: top16(c.world, cl), pwage: cl.squad.length ? cl.squad.reduce((t, id) => t + (c.world.players[id]?.wage || 0), 0) / cl.squad.length : 0, price: sup.get(cl.id).price, priceRel: sup.get(cl.id).price / TICKET[d], sat: sup.get(cl.id).sat, fans: sup.get(cl.id).fans, fanGrowth: cl.supp.fg });
     }
     problems.push(...audit(c.world).map(p => `season ${season}: ${p}`));
   }
@@ -65,7 +69,8 @@ export function summarise(rows, seasons) {
   }
   for (let s = 1; s <= last; s++) {
     const R = rows.filter(r => r.season === s), bals = R.map(r => r.close), sorted = [...bals].sort((a, b) => b - a), tot = bals.reduce((t, v) => t + Math.max(0, v), 0);
-    out.world.push({ season: s, total: bals.reduce((t, v) => t + v, 0) / Math.max(1, new Set(R.map(r => r.seed)).size), gini: gini(bals),
+    const dv = d => R.filter(r => r.div === d);
+    out.world.push({ season: s, ovr: [0, 3].map(d => mean(dv(d).map(r => r.ovr || 0))), pwage: [0, 3].map(d => mean(dv(d).map(r => r.pwage || 0))), wr: [0, 3].map(d => mean(dv(d).filter(r => r.tin > 0).map(r => r.wages / r.tin))), total: bals.reduce((t, v) => t + v, 0) / Math.max(1, new Set(R.map(r => r.seed)).size), gini: gini(bals),
       top10: tot ? sorted.slice(0, Math.ceil(sorted.length / 10)).reduce((t, v) => t + Math.max(0, v), 0) / tot : 0, debt: mean(bals.map(b => (b < 0 ? 1 : 0))) });
   }
   // Promotion and relegation: change in revenue the season after a move, against clubs that stayed in the same division.
@@ -90,8 +95,8 @@ function print(S, label) {
   for (const r of S.sum.byDiv) console.log(`${r.div.padEnd(13)}  ${r.phase.padEnd(6)} ${m(r.stix).padStart(10)}  ${pc(r.stPerSeat).padStart(8)}  ${m(r.sponsor).padStart(11)}  ${m(r.tv).padStart(8)}   ${pc(r.mdShare).padStart(8)} / ${pc(r.comShare).padStart(10)} / ${pc(r.tvShare).padStart(8)}`);
   console.log('\nFacilities (F4) phase   upkeep   invested  avg facility level  capacity');
   for (const r of S.sum.byDiv) console.log(`${r.div.padEnd(13)}  ${r.phase.padEnd(6)} ${m(r.upkeep).padStart(8)} ${m(r.invest).padStart(10)}  ${(r.facAvg ?? 0).toFixed(2).padStart(18)}  ${String(Math.round(r.capAvg || 0)).padStart(8)}`);
-  console.log('\nSeason  world cash per career  Gini   top 10% share  clubs in debt');
-  for (const w of S.sum.world) console.log(`${String(w.season).padStart(6)}  ${m(w.total).padStart(20)}  ${w.gini.toFixed(2)}  ${pc(w.top10).padStart(13)}  ${pc(w.debt).padStart(13)}`);
+  console.log('\nSeason  world cash per career  Gini   top 10% share  clubs in debt   rating P / L2   wage a player P / L2   wages/rev P / L2');
+  for (const w of S.sum.world) console.log(`${String(w.season).padStart(6)}  ${m(w.total).padStart(20)}  ${w.gini.toFixed(2)}  ${pc(w.top10).padStart(13)}  ${pc(w.debt).padStart(13)}   ${(w.ovr || []).map(v => v.toFixed(1)).join(' / ').padStart(13)}   ${(w.pwage || []).map(v => '£' + Math.round(v)).join(' / ').padStart(20)}   ${(w.wr || []).map(pc).join(' / ').padStart(16)}`);
   console.log('\nRevenue the season after:', Object.entries(S.sum.moves).map(([k, v]) => `${k} ${v.revenueChange >= 0 ? '+' : ''}${pc(v.revenueChange)} (n=${v.n})`).join(' · '));
   console.log(S.problems.length ? `\nLEDGER PROBLEMS (${S.problems.length}):\n  ${S.problems.slice(0, 10).join('\n  ')}` : '\nLedger: every club’s books balance in every season (opening + postings = closing).');
 }
