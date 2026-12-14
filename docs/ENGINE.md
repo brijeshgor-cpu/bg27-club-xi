@@ -772,10 +772,30 @@ One tuning pass (edge scale /6 → /4, ×(1 + 0.9 edge) → ×(1 + edge), the th
   a constant: for example Possession tiring and pulling apart a block over long spells, Gegenpressing winning the ball
   high from poor passers, Wing play settled by the aerial contest in the box.
 
+**Second attempt: new payoffs for the four flat styles** (branch `payoffs`, 96312f8; not merged). One design, one tuning
+pass, one verification (`stylegrid 6000`):
+
+| Style | Payoff tried | Tuning pass | Result (points vs Balanced, all) |
+|---|---|---|---|
+| Possession, Tiki-taka | long spells wear the defence down: their organisation −10% from 12 s to 37 s (Tiki-taka 60%) | ×3 (−30%) | −0.05*, −0.04: no change; Possession xG for 1.26 throughout |
+| Gegenpressing | a ball won back within 5 s in their half leaves them out of shape: organisation −18% for 6 s | plus their players get back 30% slower for 5 s | −0.08* (was −0.04): worse |
+| Wing play | crosses from wingers with time (+0.05 delivery), full-backs drawn wide (−8% defenders' aerial strength) | +0.08, −12% (capped 30%) | −0.05*: no change |
+
+The mechanisms fire (about 12 counter-press wins a match; Possession has 28 spells over 20 s against 24 for
+Balanced), but they cannot move results. **Why:** defending organisation is a weak lever everywhere in this engine.
+Halving one side's organisation for a whole match adds only 0.19 xG to the other (+12%); a 20% cut adds 0.03.
+Organisation acts on passing risk and interceptions; chances come from positions (who is where when the ball arrives)
+and the shot itself (bodies in the lane, the shooter). A payoff that touches organisation for part of a match
+therefore cannot pay. **For the next attempt:** a style's payoff has to change positions or shots. For example,
+Possession pulling the block apart, so their horizontal spacing grows as a spell goes on and gaps open in the shot
+lanes; Gegenpressing wins putting the ball in front of fewer defenders (the break, as Counter-attacking already
+does); Wing play crosses met by more of your players in the box.
+
 **Calibration note.** `calibrate.mjs` "No combination dominates" failed on engine 6.0 too (best +0.34 over the mean,
 Attacking/Gegenpressing/Low/Narrow). It takes the best of over 200 combinations at 500 matches each (±0.1), so most of
 that margin is the maximum of noise; the top five share no style. Recorded, not chased.
 
 **Still wrong, in priority order:**
-1. **Possession, Tiki-taka, Gegenpressing, Wing play** have no working payoff (above).
+1. **Possession, Tiki-taka, Gegenpressing, Wing play** have no working payoff. Two designs tried (above); the next one
+   must change positions or shots, not organisation.
 2. Carried from section 28: goals 4–11% high, League Two spread, projection bias on Attacking, traits too rare.
