@@ -126,6 +126,10 @@ Every check in the suite passes. Known weaknesses:
 
 ## Changelog
 
+- **Finances, phase F4: infrastructure (save version 10; old saves upgrade).** Details in `docs/FINANCE.md` section 7.
+  - Stadium expansion: a corner infill or a new stand, each with its cost, build time, seats closed while building, expected occupancy and payback. Bigger grounds cost upkeep and don't create fans.
+  - Six facilities at levels 1–5 with build times and yearly upkeep: training ground, youth academy, medical centre (faster recovery, fewer training knocks), scouting network (more reports, sharper estimates), commercial operation (bigger deals) and hospitality (more spending per head). Each level costs more and adds less.
+  - The Facilities tab replaces Infrastructure; every club now pays stadium upkeep.
 - **Finances, phase F3: commercial (save version 9; old saves upgrade).** Details in `docs/FINANCE.md` section 6.
   - Season tickets: set the price in the summer on the Matchday tab, with expected sales, renewals, revenue and the discount on match tickets. They are paid up front and reserve a seat at every home league game; match tickets sell in the seats left.
   - Broadcasting: each division's TV deal in ten monthly payments, a fee for each live TV game (the biggest fixtures each round), the merit payment for league position and two seasons of parachute payments after relegation.

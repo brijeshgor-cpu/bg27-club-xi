@@ -6,7 +6,7 @@ import { OPTIONS, assess, projectXg, RUNS, RUN_FOR, runOf, tacticFam } from '../
 import { lineupRatings, available } from '../core/ai.js';
 import { outcomeProbs } from '../core/review.js';
 import { TRAINING, INTENSITY } from '../core/development.js';
-import { INVEST } from '../core/finance.js';
+import * as IF from '../core/infra.js';
 import { askingPrice, potentialRange, willJoin, fmtMoney, WINDOW, MAX_SQUAD, MIN_SQUAD } from '../core/transfers.js';
 import * as N from '../core/negotiation.js';
 import * as R from '../core/reports.js';
@@ -298,7 +298,7 @@ function seasonCard(c, tbl, pos) {
 }
 
 // ---------- board, reputation and jobs ----------
-const facilityFor = cl => ['training', 'academy'].filter(k => cl.facilities[k] < 5).map(k => ({ k, cost: INVEST[k].cost(cl.facilities[k]) })).sort((a, b) => a.cost - b.cost)[0] || null;
+const facilityFor = cl => ['training', 'academy', 'medical', 'scouting'].filter(k => IF.level(cl, k) < 5 && !IF.building(cl, k)).map(k => ({ k, cost: IF.upgradeCost(cl, k) })).sort((a, b) => a.cost - b.cost)[0] || null;
 const reqCtx = c => { const cl = club(); return { rep: c.rep ?? 40, balance: cl.balance, facility: facilityFor(cl) }; };
 const repBar = r => `<div class="bar"><i style="width:${Math.max(3, r)}%"></i></div>`;
 function offerCard(c, o) {
@@ -323,7 +323,7 @@ function sheetBoard(c) {
   const u = b.ultimatum?.season === c.season ? b.ultimatum : null;
   const reqs = Object.entries(B.REQUESTS).map(([k, R]) => {
     const st = B.requestState(c, k, x), off = B.requestOffer(k, cl, x.facility);
-    const what = k === 'budget' ? `+${fmtMoney(off.amount)} transfer budget` : k === 'wages' ? `+${fmtMoney(off.amount)}/wk wage limit` : k === 'facility' ? (off ? `${INVEST[off.k].label} upgrade (worth ${fmtMoney(off.cost)})` : 'Facilities maxed') : '+8 confidence, −3 reputation';
+    const what = k === 'budget' ? `+${fmtMoney(off.amount)} transfer budget` : k === 'wages' ? `+${fmtMoney(off.amount)}/wk wage limit` : k === 'facility' ? (off ? `${IF.FAC[off.k].label} upgrade (worth ${fmtMoney(off.cost)})` : 'Facilities maxed') : '+8 confidence, −3 reputation';
     return `<button class="opt" data-act="boardReq" data-k="${k}" ${st.block ? 'disabled' : ''}><div class="grow"><div>${R.label}</div><div class="sm muted" style="font-weight:400">${esc(st.block || what)}</div></div><span class="val ${st.mood === 'Unlikely' ? 'red' : ''}">${st.block ? '' : k === 'patience' ? 'Granted' : st.mood}</span></button>`;
   }).join('');
   return `<h3 class="hrow">The board<button class="iconbtn hq" data-act="help" data-t="board" aria-label="Help">${icon('help')}</button></h3>
@@ -350,7 +350,7 @@ function sheetJob(c, id) {
   const cur = club();
   return `<h3>${esc(cl.name)}</h3>
   <p class="note" style="margin-top:0">${divName(cl.division)} · ${esc(o.reason || '')}.</p>
-  <div class="kv"><div><span>Squad strength</span><b>${C.ordinal(rank)} of 20</b></div><div><span>Top-14 average</span><b>${avg.toFixed(1)}</b></div><div><span>${c.round > 0 && c.round < C.LEAGUE_ROUNDS ? 'Position now' : 'Division'}</span><b>${c.round > 0 && c.round < C.LEAGUE_ROUNDS ? C.ordinal(pos) : divName(cl.division)}</b></div><div><span>Transfer budget</span><b>${fmtMoney(cl.budget)}</b></div><div><span>Balance</span><b class="${cl.balance < 0 ? 'red' : ''}">${fmtMoney(cl.balance)}</b></div><div><span>Facilities</span><b>T${cl.facilities.training} · A${cl.facilities.academy}</b></div></div>
+  <div class="kv"><div><span>Squad strength</span><b>${C.ordinal(rank)} of 20</b></div><div><span>Top-14 average</span><b>${avg.toFixed(1)}</b></div><div><span>${c.round > 0 && c.round < C.LEAGUE_ROUNDS ? 'Position now' : 'Division'}</span><b>${c.round > 0 && c.round < C.LEAGUE_ROUNDS ? C.ordinal(pos) : divName(cl.division)}</b></div><div><span>Transfer budget</span><b>${fmtMoney(cl.budget)}</b></div><div><span>Balance</span><b class="${cl.balance < 0 ? 'red' : ''}">${fmtMoney(cl.balance)}</b></div><div><span>Facilities</span><b>T${cl.facilities.training} · A${cl.facilities.academy} · M${cl.facilities.medical || 1}</b></div></div>
   <p class="note">${c.sacked ? '' : `You would leave ${esc(cur.name)}. `}Open negotiations end, your academy prospects stay behind, and the new board sets its own objective. Your record, trophies and reputation come with you.</p>
   <button class="btn" data-act="takeJob" data-id="${id}">Become manager of ${esc(cl.name)}</button>`;
 }
@@ -596,7 +596,7 @@ function viewTransfers() {
   else if (tf.tab === 'squad') rows = C.squad(c);
   if (tf.tab === 'talks') body = talksList(c);
   else {
-    const sortFn = { ovr: (a, b) => b.ovr - a.ovr, pot: (a, b) => potentialRange(b, c.scouted.includes(b.id))[1] - potentialRange(a, c.scouted.includes(a.id))[1], age: (a, b) => a.age - b.age, price: (a, b) => askingPrice(a, c.world) - askingPrice(b, c.world) }[tf.tab === 'squad' ? 'ovr' : tf.sort];
+    const sortFn = { ovr: (a, b) => b.ovr - a.ovr, pot: (a, b) => potentialRange(b, c.scouted.includes(b.id), IF.benefit(club(), 'scouting'))[1] - potentialRange(a, c.scouted.includes(a.id), IF.benefit(club(), 'scouting'))[1], age: (a, b) => a.age - b.age, price: (a, b) => askingPrice(a, c.world) - askingPrice(b, c.world) }[tf.tab === 'squad' ? 'ovr' : tf.sort];
     rows.sort(sortFn);
     const shown = rows.slice(0, 60);
     const out = tf.tab === 'squad' ? (cl.loanedOut || []).map(P).filter(Boolean) : [];
@@ -638,7 +638,7 @@ function fitLine(p) {
   return `<div class="s">${esc(f.status)} (${f.role})${f.style ? ` · <span class="${f.style.tone === 'bad' ? 'red' : ''}" style="font-weight:600">${esc(f.style.text)}</span>` : ''}${f.traits.length ? ` · ${esc(f.traits.join(', '))}` : ''}</div>`;
 }
 function tfRow(p, own) {
-  const c = S.career, sc = c.scouted.includes(p.id), [lo, hi] = potentialRange(p, sc);
+  const c = S.career, sc = c.scouted.includes(p.id), [lo, hi] = potentialRange(p, sc, IF.benefit(club(), 'scouting'));
   const from = p.clubId ? C.clubById(c, p.clubId) : null;
   const price = own ? p.value : askingPrice(p, c.world), talk = N.talkFor(c, p.id);
   const ownNote = p.loan ? (p.loan.from === c.userClubId ? `On loan at ${esc(from?.name || '')}` : `On loan from ${esc(C.clubById(c, p.loan.from)?.name || '')}`) : `Contract S${p.contract}${p.contract <= c.season ? ' · expiring' : ''}${p.listed ? ' · Listed' : ''}`;
@@ -801,7 +801,7 @@ function sheetHtml() {
 function sheetPlayer(p) {
   const c = S.career; if (!p) return '';
   const mine = p.clubId === c.userClubId, acad = c.academy.includes(p.id), sc = mine || acad || c.scouted.includes(p.id);
-  const [lo, hi] = potentialRange(p, sc), st = statusOf(c, p.id), cl = club();
+  const [lo, hi] = potentialRange(p, sc, IF.benefit(club(), 'scouting')), st = statusOf(c, p.id), cl = club();
   const attrs = p.pos === 'GK' ? [['Goalkeeping', p.gk], ['Passing', p.attr.pas], ['Pace', p.attr.pac], ['Stamina', p.attr.sta]] : [['Attacking', p.attr.att], ['Defending', p.attr.def], ['Passing', p.attr.pas], ['Pace', p.attr.pac], ['Stamina', p.attr.sta]];
   const from = p.clubId ? C.clubById(c, p.clubId) : null;
   const price = askingPrice(p, c.world), open = WINDOW(c.round);
@@ -973,14 +973,13 @@ const A = {
   shortlist: d => { const c = S.career; c.shortlist = c.shortlist.includes(d.id) ? c.shortlist.filter(x => x !== d.id) : [...c.shortlist, d.id]; autosave(); },
   scout: d => { const c = S.career; if (c.scoutPoints < 1 || c.scouted.includes(d.id)) return; c.scoutPoints -= 1; c.scouted.push(d.id); toast(`Scout report: potential ${P(d.id).potential}`); autosave(); },
   promote: d => { const c = S.career, p = P(d.id), cl = club(); if (cl.squad.length >= MAX_SQUAD) return; c.academy = c.academy.filter(x => x !== p.id); p.academyOf = null; p.clubId = cl.id; cl.squad.push(p.id); C.addNews(c, `${p.name} promoted from the academy.`, 'good'); S.sheet = null; toast(`${p.name} joins the first team`); autosave(); },
-  invest: d => {
-    const cl = club(), v = INVEST[d.k];
-    cl.capacity0 ||= cl.capacity;
-    const lvl = d.k === 'stadium' ? Math.round(Math.log(cl.capacity / cl.capacity0) / Math.log(1.15)) + 1 : cl.facilities[d.k], cost = v.cost(lvl);
-    if (cl.balance < cost || lvl >= 5) return;
-    L.post(S.career.world, cl, 'invest', -cost, `${INVEST[d.k].label}: level ${lvl + 1}`); cl.budget = Math.max(0, cl.budget - cost);
-    if (d.k === 'stadium') cl.capacity = Math.round(cl.capacity * 1.15 / 100) * 100; else cl.facilities[d.k]++;
-    C.addNews(S.career, `Board approves investment: ${v.label.toLowerCase()} upgraded.`, 'good'); toast('Investment complete'); autosave();
+  invest: d => { // start a building project: a facility upgrade, or a stadium expansion option (d.i)
+    const c = S.career, cl = club(), opt = d.k === 'stadium' ? IF.expansionOptions(cl)[+d.i] : null;
+    const p = IF.startProject(c.world, cl, d.k, opt);
+    if (p.error) return toast(p.error);
+    cl.budget = Math.max(0, cl.budget - p.cost);
+    C.addNews(c, `Building work starts: ${d.k === 'stadium' ? `${p.label.toLowerCase()} taking capacity to ${p.to.toLocaleString('en-GB')}` : `${IF.FAC[d.k].label.toLowerCase()} to level ${p.to}`}, ready in ${p.weeks} weeks (${fmtMoney(p.cost)}).`, 'good');
+    toast('Building work started'); autosave();
   },
   postTab: d => { S.post.tab = d.k; },
   whatIf: async () => {
@@ -1004,7 +1003,7 @@ const A = {
     if (r.ok) {
       if (d.k === 'budget') cl.budget += off.amount;
       if (d.k === 'wages') { cl.wageBudget = (cl.wageBudget || 0) + off.amount; cl.wageBoost = +((cl.wageBoost || 0) + 0.1).toFixed(2); }
-      if (d.k === 'facility' && off) cl.facilities[off.k]++;
+      if (d.k === 'facility' && off) IF.startProject(c.world, cl, off.k, null, true); // the board pays; it still takes time to build
       if (r.rep) c.rep = Math.max(1, +(c.rep + r.rep).toFixed(1));
     }
     C.addNews(c, `Board request (${B.REQUESTS[d.k].label.toLowerCase()}): ${r.ok ? 'granted' : 'refused'}.`, r.ok ? 'good' : 'bad');

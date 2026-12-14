@@ -663,3 +663,6 @@ p.oppnotes { padding-left: 0; }
 .fprice tbody tr.on td { font-weight: 700; }
 .fprice tbody tr.on td:first-child { box-shadow: inset 3px 0 0 var(--red); padding-left: 8px; }
 .fprice th:last-child, .fprice td:last-child { padding-left: 16px; text-align: left; }
+.fdots { display: inline-flex; gap: 3px; margin-left: 6px; vertical-align: middle; }
+.fdots i { width: 7px; height: 7px; border-radius: 50%; background: var(--line); }
+.fdots i.on { background: var(--red); }

@@ -2,6 +2,7 @@
 import { SAVE_VERSION, setupCup, jobOffers, strengthRank } from './career.js';
 import { seasonStart, sellSeasonTickets, stDefault } from './matchday.js';
 import { commercialStart, autoSign } from './commercial.js';
+import { initFacilities } from './infra.js';
 import { setClock, finOf, itemise, post } from './ledger.js';
 import { startRep, clamp } from './manager.js';
 import { stream } from './rng.js';
@@ -125,6 +126,7 @@ export function migrate(data) {
     if (data.round > 0) autoSign(data, me); // mid-season: the safest offers, so income carries on
     data.version = 9;
   }
+  if (data.version < 10) { initFacilities(data.world); data.version = 10; } // v9 → v10: six facilities (infra.js); AI clubs at their division's usual commercial and hospitality level
   if (data.tactics?.style === 'Counter') data.tactics.style = 'Counter-attacking'; // engine 3.0 named the eight playing styles
   return data;
 }

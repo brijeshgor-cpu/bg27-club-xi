@@ -5,6 +5,7 @@ import { prizeMoney, weeklyWages } from './finance.js';
 import { crowdFor, gateMoney, typicalGame, priceFor, fixtureKey, stDemand, stSold } from './matchday.js';
 import { guaranteed, tvPicks, isInstalment, instalments, parachute, TV_SHARE, TV_FEE } from './commercial.js';
 import { CUP_ROUNDS } from './cup.js';
+import { facilityUpkeep, stadiumUpkeep } from './infra.js';
 import { seasonBooks, totals, byMonth, CATS } from './ledger.js';
 import { monthOf, monthLabel, seasonLabel } from './calendar.js';
 import { DIVISIONS } from './gen.js';
@@ -13,7 +14,7 @@ const SUMMER_WEEKS = 14, PAID_ROUNDS = 40; // wages are paid each round (league 
 
 /** A normal year's regular running at today's wages, crowds, deals and league position: income, wages and their ratio. */
 export function running(fc) {
-  const income = fc.comm + fc.tvYear + fc.stYear + fc.gatePer * 19 + prizeMoney(fc.div, fc.pos), wages = fc.wages * (PAID_ROUNDS + SUMMER_WEEKS);
+  const income = fc.comm + fc.tvYear + fc.stYear + fc.gatePer * 19 + prizeMoney(fc.div, fc.pos) - fc.upkeepYear, wages = fc.wages * (PAID_ROUNDS + SUMMER_WEEKS);
   return { income, wages, net: income - wages, share: income > 0 ? wages / income : Infinity };
 }
 
@@ -46,16 +47,17 @@ export function forecast(c) {
   const stYear = club.supp ? (stSold(c, club) ? club.supp.st.n * club.supp.st.price : stDemand(c, club).revenue) : 0;
   let inst = 0; for (let r = c.round; r < LEAGUE_ROUNDS; r++) if (isInstalment(r)) inst++;
   const tvShare = TV_SHARE[d] + parachute(club, c.season), feesLeft = tvFeesLeft(c, club), tvYear = tvShare + tvFeesLeft(c, club, 0) * TV_FEE[d];
+  const upkeepYear = facilityUpkeep(club) + stadiumUpkeep(club);
   const weeksLeft = Math.max(0, LEAGUE_ROUNDS - c.round), homes = homeLeft(c, club);
   const tbl = divTable(c, d), played = tbl.find(r => r.id === club.id)?.p || 0;
   const pos = played >= 6 ? tbl.findIndex(r => r.id === club.id) + 1 : strengthRank(c);
   const parts = {
-    gate: homes * gatePer, stix: stSold(c, club) ? 0 : stYear, sponsor: weeksLeft * sponsor, tv: inst * tvShare / instalments() + feesLeft * TV_FEE[d], wages: -weeksLeft * wages,
+    gate: homes * gatePer, stix: stSold(c, club) ? 0 : stYear, sponsor: weeksLeft * sponsor, tv: inst * tvShare / instalments() + feesLeft * TV_FEE[d], upkeep: -inst * upkeepYear / instalments(), wages: -weeksLeft * wages,
     prize: prizeMoney(d, pos), summer: -SUMMER_WEEKS * wages, // both are paid at the end of the season
   };
   for (const k of Object.keys(parts)) parts[k] = Math.round(parts[k]);
   const change = Object.values(parts).reduce((t, v) => t + v, 0);
-  return { now: Math.round(club.balance), end: Math.round(club.balance + change), change, parts, pos, div: d, gatePer, homes, weeksLeft, wages, sponsor, comm, tvYear, stYear, inst, feesLeft, holders: H };
+  return { now: Math.round(club.balance), end: Math.round(club.balance + change), change, parts, pos, div: d, gatePer, homes, weeksLeft, wages, sponsor, comm, tvYear, stYear, upkeepYear, inst, feesLeft, holders: H };
 }
 
 /**

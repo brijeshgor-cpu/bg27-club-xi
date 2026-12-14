@@ -37,9 +37,3 @@ export function postGate(world, club, gate, opp, tag, label) {
 }
 
 export function prizeMoney(division, pos) { return Math.round(PRIZE_TOP[division] * (1 - (pos - 1) / 25) / 1e4) * 1e4; }
-
-export const INVEST = {
-  stadium: { label: 'Stadium capacity', cost: lvl => 2.5e6 * lvl, effect: '+15% capacity, more matchday income' },
-  training: { label: 'Training facilities', cost: lvl => 1.5e6 * lvl * lvl, effect: 'Faster player development' },
-  academy: { label: 'Youth academy', cost: lvl => 1.2e6 * lvl * lvl, effect: 'Better academy prospects' },
-};

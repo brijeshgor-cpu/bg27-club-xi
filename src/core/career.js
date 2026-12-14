@@ -12,6 +12,7 @@ import { outcomeProbs } from './review.js';
 import { trainRound, seasonAgeing, academyIntake, refresh } from './development.js';
 import { roundFinance, postGate, prizeMoney, weeklyWages, TICKET } from './finance.js';
 import { crowdFor, priceFor, fixtureKey, seasonStart, afterMatch, seasonEnd, sellSeasonTickets, stSold } from './matchday.js';
+import { initFacilities, buildWeeks, summerBuild, upkeepRound, benefit, FAC } from './infra.js';
 import { commercialStart, commercialRound, onTV, autoSign, payBonus, relegated, SLOT_LABEL, TV_FEE } from './commercial.js';
 import { aiTransfers, WINDOW } from './transfers.js';
 import { wageBudgetFor, windowTick, closeWindow, loanReturns, contractExpiries, expiring, DEADLINE, HALF_SEASON, SEASON_OVER } from './negotiation.js';
@@ -24,7 +25,7 @@ import { startReview, finishReview, storeReview, cupBoardBonus } from './season.
 import { startRep, seasonRepChange, sackLine, clubNeed, pickOffers, repTier, clamp } from './manager.js';
 import { adjust, boardRound } from './board.js';
 
-export const SAVE_VERSION = 9;
+export const SAVE_VERSION = 10;
 export { DIVISIONS };
 
 export function previewWorld(seed) { return generateWorld(seed); }
@@ -70,6 +71,7 @@ function setupSeason(c) {
   setupCup(c);
   const ranks = new Map(); // expected finish from squad strength: what supporters measure the season against
   for (let d = 0; d < 4; d++) divClubs(c, d).map(x => ({ id: x.id, s: clubStrength(c, x) })).sort((a, b) => b.s - a.s || a.id.localeCompare(b.id)).forEach((x, i) => ranks.set(x.id, i + 1));
+  initFacilities(c.world);
   seasonStart(c, cl => ranks.get(cl.id) || 10);
   sellSeasonTickets(c, post, 'ai');
   const open = commercialStart(c);
@@ -322,6 +324,12 @@ function recover(p, playedNow) {
   if (p.injury > 0) p.injury--;
   if (p.suspended > 0) p.suspended--;
 }
+/** The medical centre (your club): a chance each week that an injured player recovers a week early. */
+function medical(c, club) {
+  const b = benefit(club, 'medical');
+  if (!b) return;
+  for (const id of club.squad) { const p = c.world.players[id]; if (p?.injury > 1 && stream(c.seed, c.season, c.round, 'med', id).chance(0.6 * b)) p.injury--; }
+}
 
 function shootout(rng) { const hi = rng.int(4, 5), lo = hi === 5 ? rng.int(2, 4) : rng.int(2, 3); return rng.chance(0.5) ? [hi, lo] : [lo, hi]; }
 
@@ -348,6 +356,10 @@ function matchdayNews(c, club, g, satBefore) {
     if (band(s.sat) === 0) addNews(c, `Supporters are turning on the club (mood ${Math.round(s.sat)}/100). Crowds will fall unless results or prices improve.`, 'bad');
     else if (band(s.sat) === 2) addNews(c, `The supporters are delighted (mood ${Math.round(s.sat)}/100): expect bigger crowds.`, 'good');
   }
+}
+
+function projectNews(c, p) {
+  addNews(c, p.k === 'stadium' ? `Stadium expansion completed: capacity is now ${p.to.toLocaleString('en-GB')}.` : `${FAC[p.k].label} upgrade completed: now level ${p.to}.`, 'good');
 }
 
 /** Process a full round. `userRes` is the result of the user's match (if any). Idempotent per round. */
@@ -383,6 +395,7 @@ export function processRound(c, userRes) {
   for (const p of Object.values(c.world.players)) if (p.clubId) recover(p, playedIds.has(p.id));
 
   const club = userClub(c), d = club.division;
+  medical(c, club);
   const tbl = divTable(c, d), pos = tbl.findIndex(r => r.id === club.id) + 1;
   // Finances (all clubs): home crowds, wages, sponsorship and TV money; then supporters react to the results.
   const live = onTV(c, lists);
@@ -390,6 +403,8 @@ export function processRound(c, userRes) {
     const g = gates.get(cl.id), hfx = g && lists.find(f => f.h === cl.id), mfx = live.has(cl.id) && lists.find(f => f.h === cl.id || f.a === cl.id);
     const led = roundFinance(c.world, cl, c.world.players, g || null, hfx ? clubById(c, hfx.a)?.name : '');
     const com = commercialRound(c, cl, !!mfx, mfx ? clubById(c, mfx.h === cl.id ? mfx.a : mfx.h)?.name : '');
+    upkeepRound(c.world, cl, c.season, c.round);
+    for (const p of buildWeeks(cl)) if (cl.id === club.id) projectNews(c, p);
     if (cl.id === club.id) summary.finance = { ...led, ...com };
   }
   if (live.has(club.id) && club.comm && club.comm.tvS !== c.season) { club.comm.tvS = c.season; addNews(c, `Live on TV: this week\u2019s match earned a \u00a3${Math.round(TV_FEE[d] / 1000)}k facility fee. The biggest games are picked for TV each round.`); }
@@ -401,7 +416,7 @@ export function processRound(c, userRes) {
   const sq = squad(c), fitBefore = sq.reduce((t, p) => t + p.fitness, 0) / Math.max(1, sq.length), injBefore = new Set(sq.filter(p => p.injury).map(p => p.id)), tlog = [];
   for (const n of trainRound(sq, c.training, club.facilities, mins, rng, tlog)) addNews(c, n);
   if (c.training.focus === 'Tactics') { // a week on the training ground: half a match of learning, and new signings settle
-    learnTactics(club, c.tactics, null); const f = club.fam; if (f) for (const [m, k] of [[f.f, c.tactics.formation], [f.s, c.tactics.style]]) m[k] = +(m[k] - (1 - m[k]) * 0.04).toFixed(3); // learnTactics adds 12%; take back a third
+    learnTactics(club, c.tactics, null); const f = club.fam; if (f) for (const [m, k] of [[f.f, c.tactics.formation], [f.s, c.tactics.style]]) m[k] = +(m[k] - (1 - m[k]) * 0.04 * (1 - benefit(club, 'training') / 0.42)).toFixed(3); // learnTactics adds 12%; take back up to a third (less with a better training ground)
     for (const p of sq) if (p.chem && p.chem.club === club.id && p.chem.n < 10) p.chem.n += 1;
   }
   trainingReport(c, sq, tlog, sq.filter(p => p.injury && !injBefore.has(p.id)).map(p => p.id), fitBefore);
@@ -435,7 +450,7 @@ export function processRound(c, userRes) {
     for (const n of aiTransfers(c.world, club.id, c.season, rng, 5)) if (rng.chance(0.35)) addNews(c, n);
     windowTick(c);
   }
-  c.scoutPoints = Math.min(6, c.scoutPoints + (WINDOW(c.round) ? 1 : 0.34));
+  c.scoutPoints = Math.min(6 + 2 * benefit(club, 'scouting') / 0.42, c.scoutPoints + (WINDOW(c.round) ? 1 : 0.34) * (1 + benefit(club, 'scouting')));
   if (c.round < LEAGUE_ROUNDS) {
     const row = divTable(c, club.division).find(r => r.id === club.id);
     const b = boardRound(c, { round: c.round, pos, target: c.board.objective.target, rank: strengthRank(c), div: club.division, leaguePts, rep: c.rep, played: row.p, points: row.pts, balance: club.balance });
@@ -587,6 +602,7 @@ export function endSeason(c) {
     if (cl && cl.id === club.id) addNews(c, `${p.name} has retired.`);
     delete c.world.players[id];
   }
+  for (const cl of c.world.clubs) for (const p of summerBuild(cl)) if (cl.id === club.id) projectNews(c, p); // building carries on over the summer
   c.season++;
   setClock(c.world, c.season, 0);
   for (const cl of c.world.clubs) {

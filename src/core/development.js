@@ -1,3 +1,4 @@
+import { BENEFIT } from './infra.js';
 // Player development: training, ageing, retirement and academy intake.
 import { overall, marketValue, weeklyWage } from './player.js';
 import { makePlayer } from './gen.js';
@@ -25,11 +26,11 @@ export function trainRound(players, training, facilities, minutesById, rng, log 
     if (training.focus === 'Recovery') p.fitness = Math.min(100, p.fitness + 6);
     else p.fitness = Math.max(30, Math.round(p.fitness - I.tire * (minutesById[p.id] ? 0.6 : 1)));
     if (training.focus === 'Bonding') p.morale = Math.min(95, Math.round(p.morale + 2.5));
-    if (!p.injury && rng.chance(0.004 * I.injury * (p.fitness < 75 ? 1.6 : 1))) { p.injury = rng.int(1, 3); notes.push(`${p.name} picked up a knock in training (${p.injury} match${p.injury > 1 ? 'es' : ''}).`); }
+    if (!p.injury && rng.chance(0.004 * I.injury * (p.fitness < 75 ? 1.6 : 1) * (1 - 0.6 * BENEFIT[(facilities.medical || 1) - 1]))) { p.injury = rng.int(1, 3); notes.push(`${p.name} picked up a knock in training (${p.injury} match${p.injury > 1 ? 'es' : ''}).`); }
     // Development
     if (T.ex && p.pos !== 'GK') {
       // Finishing work: the hidden attributes behind shooting. Capped, and young players learn fastest.
-      const play = minutesById[p.id] ? 1 : 0.7, fac = 1 + 0.15 * (facilities.training - 1), k = rng.pick(T.ex);
+      const play = minutesById[p.id] ? 1 : 0.7, fac = 1 + BENEFIT[(facilities.training || 1) - 1], k = rng.pick(T.ex);
       p.exb ||= {};
       if ((p.exb[k] || 0) < 8 && rng.chance(0.07 * I.grow * Math.max(0.3, ageGrowth(p.age)) * play * fac)) { p.exb[k] = (p.exb[k] || 0) + 1; log.push({ id: p.id, attr: k }); }
       continue;
@@ -38,7 +39,7 @@ export function trainRound(players, training, facilities, minutesById, rng, log 
       if (p.pos === 'GK' && p.ovr < p.potential && rng.chance(0.05 * I.grow * ageGrowth(p.age))) { p.gk = Math.min(99, p.gk + 1); refresh(p); log.push({ id: p.id, attr: 'gk' }); }
       continue;
     }
-    const play = minutesById[p.id] ? 1 : 0.7, fac = 1 + 0.15 * (facilities.training - 1);
+    const play = minutesById[p.id] ? 1 : 0.7, fac = 1 + BENEFIT[(facilities.training || 1) - 1];
     if (rng.chance(0.07 * I.grow * ageGrowth(p.age) * play * fac)) {
       const k = rng.pick(T.attr); const before = p.ovr;
       p.attr[k] = Math.min(99, p.attr[k] + 1); refresh(p); log.push({ id: p.id, attr: k });
@@ -55,7 +56,7 @@ export function seasonAgeing(world, season, rng, userClubId) {
     if (p.retired) continue;
     p.age++;
     const club = world.clubs.find(c => c.id === p.clubId);
-    const fac = club ? 1 + 0.12 * (club.facilities.training - 1) : 1;
+    const fac = club ? 1 + 0.8 * BENEFIT[(club.facilities.training || 1) - 1] : 1;
     const playF = Math.min(1.3, 0.55 + (p.apps || 0) / 40);
     let delta = 0;
     if (p.age <= 29 && p.ovr < p.potential) delta = Math.min(p.potential - p.ovr, Math.round((p.potential - p.ovr) * 0.36 * ageGrowth(p.age - 1) * playF * fac * (p.clubId === userClubId ? 0.75 : 1) + rng.normal(0, 1)));
