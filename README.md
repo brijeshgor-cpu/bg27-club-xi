@@ -126,10 +126,15 @@ Every check in the suite passes. Known weaknesses:
 
 ## Changelog
 
+- **Finances, phase F6: calibration.** Details in `docs/FINANCE.md` section 9.
+  - 20-season, four-career economy runs found player ratings (and so wages, which rise 14% a rating point) creeping up until clubs lost money in their late seasons. AI clubs now sign players their wage bill can carry: the cash bonus on signings applies only while wages are well inside income, wage sales need a buyer with room for the wages, and clubs sell above 80% of income (was 90%).
+  - League One and League Two are further apart (commercial value and TV money), so promotion and relegation between them matter: +13% / −8% revenue the season after (was +7% / −4%).
+  - Repaying a loan early now costs a month's interest, so borrowing and repaying between instalments isn't free.
+  - New exploit test (`test/exploits.mjs`): ticket-price extremes, cheap season tickets, rerolling sponsor offers, a slot signed twice, borrow-and-repay loops, stadium and facility spam, budget moves across the summer.
 - **Finances, phase F5: strategy (save version 11; old saves upgrade).** Details in `docs/FINANCE.md` section 8.
   - Budgets tab: a slider moves money between the transfer budget and the wage budget (£52 of transfer budget for £1 a week of wages, the same rate both ways, so no money is created), with committed wages, room left and the effect on the season.
   - Three-case season forecast (conservative, expected, optimistic), commitments beyond this season, and plain-English risks.
-  - Optional loans for clubs rated Stable or Excellent: up to a season's regular income, 4.5–6%, two to five seasons, monthly repayments, early repayment at no cost.
+  - Optional loans for clubs rated Stable or Excellent: up to a season's regular income, 4.5–6%, two to five seasons, monthly repayments, early repayment at no cost (F6: now a month's interest).
   - Running out of money has consequences that build up month by month: a warning, then restrictions (no fees, wages capped, no building), then emergency owner money, then administration with a 10-point deduction. Everything lifts once the finances recover.
   - AI clubs manage money in the summer: they sell high earners when wages outrun income, strengthen when they can afford it, and invest in facilities and bigger grounds. The old "wages saved" income for clubs in debt is gone.
 - **Finances, phase F4: infrastructure (save version 10; old saves upgrade).** Details in `docs/FINANCE.md` section 7.

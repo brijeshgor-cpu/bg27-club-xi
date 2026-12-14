@@ -25,6 +25,8 @@ import { adjust } from './board.js';
 export const WEEKS = 52, STEP = 1000; // the reallocation rate (£ of transfer budget per £1 a week of wages) and slider step
 export const LOAN_TERMS = [2, 3, 4, 5], LOAN_RATE = { 4: 0.045, 3: 0.06 }; // health index → annual interest
 export const DEDUCTION = 10;
+// AI wage discipline (F6): sell above 80% of regular income; a buyer keeps its wages within 75% after a signing.
+export const SHED = 0.8, WAGE_ROOM = 0.75;
 const money = v => { const a = Math.abs(v), s = v < 0 ? '−' : ''; return a >= 1e6 ? `${s}£${(a / 1e6).toFixed(a >= 1e7 ? 1 : 2)}m` : a >= 1e3 ? `${s}£${Math.round(a / 1e3)}k` : `${s}£${Math.round(a)}`; };
 
 /** The club's financial-control record (your club only), created on first use. */
@@ -100,15 +102,19 @@ export function loanRound(c, cl, round) {
   return { interest, principal };
 }
 
-/** Repay the whole balance now (no fee: the interest still to come is saved). */
+/** Early-repayment fee: a month's interest on the balance (F6: stops borrowing and repaying between instalments for free). */
+export const repayFee = L => Math.round(L.bal * L.rate / instalments());
+/** Repay the whole balance now, plus a month's interest; the rest of the interest still to come is saved. */
 export function repayLoan(c) {
   const cl = userClub(c), L = cl.debt;
   if (!L) return { error: 'No loan to repay.' };
-  if (cl.balance < L.bal) return { error: `You need ${money(L.bal)} in the bank to repay the loan.` };
+  const fee = repayFee(L);
+  if (cl.balance < L.bal + fee) return { error: `You need ${money(L.bal + fee)} in the bank to repay the loan.` };
   post(c.world, cl, 'repay', -L.bal, 'Loan repaid early');
-  const saved = L.pay * L.left - L.bal;
+  post(c.world, cl, 'interest', -fee, 'Early repayment: a month\u2019s interest');
+  const saved = L.pay * L.left - L.bal - fee;
   cl.debt = null;
-  return { saved };
+  return { saved, fee };
 }
 
 /** Repayments due in the rest of this season. */
@@ -201,5 +207,5 @@ export const deductions = (c, season = c.season) => (c.fctl?.ded?.[season] ? { [
 /** How an AI club handles money each summer: wage ratio against last season's income, debt sales, investment. */
 export function aiPlan(cl, players, lastIncome) {
   const wagesYear = weeklyWages(cl, players) * 54, ratio = lastIncome > 0 ? wagesYear / lastIncome : 1;
-  return { ratio, wagesYear, rich: ratio < 0.6 && cl.balance > wagesYear * 0.5, shed: ratio > 0.9 || cl.balance < 0 };
+  return { ratio, wagesYear, rich: ratio < 0.6 && cl.balance > wagesYear * 0.5, shed: ratio > SHED || cl.balance < 0 };
 }

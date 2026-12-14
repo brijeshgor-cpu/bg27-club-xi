@@ -150,8 +150,8 @@ function loanBlock(c, cl, ui, fc) {
     <div><span>Still owed</span><b>${fmtMoney(L.bal)}</b></div>
     <div><span>Monthly payment</span><b>${fmtMoney(L.pay)}</b><span>${L.left} to go</span></div>
     <div><span>Left to pay</span><b>${fmtMoney(L.pay * L.left)}</b><span>with interest</span></div></div>
-    <button class="btn" style="margin-top:10px" data-act="loanRepay" ${cl.balance < L.bal ? 'disabled' : ''}>Repay ${fmtMoney(L.bal)} now</button>
-    <p class="note">Repaying early costs nothing extra and saves ${fmtMoney(L.pay * L.left - L.bal)} of interest.</p>`;
+    <button class="btn" style="margin-top:10px" data-act="loanRepay" ${cl.balance < L.bal + ST.repayFee(L) ? 'disabled' : ''}>Repay ${fmtMoney(L.bal + ST.repayFee(L))} now</button>
+    <p class="note">Repaying early costs a month\u2019s interest (${fmtMoney(ST.repayFee(L))}) and saves ${fmtMoney(Math.max(0, L.pay * L.left - L.bal - ST.repayFee(L)))} of interest still to come.</p>`;
   const o = ST.loanOffer(c);
   if (!o.ok) return `<div class="h2">Borrowing</div><p class="note">${esc(o.why)} Loans are optional: up to a season\u2019s regular income, one at a time, repaid monthly over two to five seasons.</p>`;
   const yrs = ST.LOAN_TERMS.includes(ui.loanYrs) ? ui.loanYrs : 3, amt = Math.max(1e5, Math.min(o.max, ui.loanAmt || Math.round(o.max / 2 / 1e5) * 1e5)), left = fc.inst;

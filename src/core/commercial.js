@@ -16,12 +16,13 @@ import { post } from './ledger.js';
 import { TYPICAL_CAP, FAN_RATIO, rivalK } from './matchday.js';
 import { facMult } from './infra.js';
 
-export const TV_SHARE = [4.2e6, 0.75e6, 0.32e6, 0.26e6]; // equal share per club per season
+export const TV_SHARE = [4.2e6, 0.75e6, 0.4e6, 0.22e6]; // equal share per club per season
 export const TV_PICKS = [3, 2, 1, 1], TV_FEE = [120000, 25000, 10000, 8000]; // live matches a round; fee per club
 export const PARA = [0.5, 0.25]; // parachute: share of the TV money lost, in the first and second season down
 const TV_EVERY = 4, LEAGUE = 38; // an instalment every fourth league round: 10 a season
 
-export const COMM = [5.0e6, 2.7e6, 2.3e6, 2.0e6]; // a typical club's commercial value with every slot filled
+export const COMM = [5.0e6, 2.7e6, 2.5e6, 1.75e6]; // a typical club's commercial value with every slot filled (F6: League One/Two
+// widened so that a club moving between them, with the same fanbase, is worth more to sponsors in the higher division)
 export const SLOTS = [
   { k: 'shirt', label: 'Main shirt sponsor', share: 0.42, fans: 0 },
   { k: 'kit', label: 'Kit supplier', share: 0.22, fans: 0 },
