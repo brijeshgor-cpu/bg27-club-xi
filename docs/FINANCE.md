@@ -354,6 +354,21 @@ usual level) and a stadium name. Old stadium investments keep their capacity.
 - ten upkeep instalments, building over the summer, the board's free project, the v9 → v10 upgrade and balanced
   books.
 
+**Economy after F4** (`node tools/econ.mjs run 10 4 F4-baseline`, model F4: 4 careers × 10 seasons, 3,200
+club-seasons, books balanced in every season):
+
+| Division (late seasons) | Upkeep a season | Avg facility level | Capacity | Net F3 → F4 | Median balance F3 → F4 | In debt |
+|---|---|---|---|---|---|---|
+| Premier | £718k | 1.59 | 36,400 | £9.95m → £9.01m | £117m → £104m | 0% |
+| Championship | £283k | 1.28 | 18,916 | £1.52m → £1.36m | — → £22.8m | 4% |
+| League One | £128k | 1.11 | 12,909 | −£0.14m → −£0.04m | — → £5.9m | 9% |
+| League Two | £58k | 1.03 | 8,488 | £0.25m → £0.50m | — → £3.5m | 6% |
+
+- Upkeep takes about 2% of revenue in every division: a running cost, not a drain.
+- AI clubs do not build yet (invested £0 in every division); the capacity changes come from clubs moving divisions.
+  AI investment is F5's job (strategy.js), along with the Premier wealth that keeps piling up.
+- Revenue the season after a move: promoted +23%, relegated −10%, stayed +1% (all divisions pooled).
+- No gross miss against the sanity band, so no tuning pass was needed.
 ## 8. Strategy (F5, `src/core/strategy.js`)
 
 **Budgets are limits, cash is money.** The ledger holds the cash; the transfer budget (`club.budget`) and the wage
