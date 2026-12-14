@@ -52,7 +52,7 @@ const me = userClub(c), ref = M.refPrice(me);
   check(Math.abs(cfg.fill - pre.att / me.capacity) < 1e-9, `the match engine gets the real crowd (fill ${cfg.fill.toFixed(3)})`);
   const r = c.round; quickRound(c);
   const tx = me.tx.find(t => t.ref === `gate:${c.season}:${r}`);
-  check(tx && tx.a === pre.att * price && tx.d.includes(`£${price}`), `the gate posted matches the crowd and the price set for that match (${tx?.d})`);
+  check(tx && tx.a === pre.walk * price && tx.d.includes(`£${price}`), `the gate posted matches the crowd and the price set for that match (${tx?.d})`);
   check(me.tx.some(t => t.ref === `extra:${c.season}:${r}`) && me.tx.some(t => t.ref === `ops:${c.season}:${r}`), 'food and shop income and matchday costs are posted with the gate');
 }
 

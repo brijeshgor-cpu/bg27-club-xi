@@ -11,7 +11,8 @@ import { DEFAULT_TACTICS, projectXg, learnTactics, addChem } from './tactics.js'
 import { outcomeProbs } from './review.js';
 import { trainRound, seasonAgeing, academyIntake, refresh } from './development.js';
 import { roundFinance, postGate, prizeMoney, weeklyWages, TICKET } from './finance.js';
-import { crowdFor, priceFor, fixtureKey, seasonStart, afterMatch, seasonEnd } from './matchday.js';
+import { crowdFor, priceFor, fixtureKey, seasonStart, afterMatch, seasonEnd, sellSeasonTickets, stSold } from './matchday.js';
+import { commercialStart, commercialRound, onTV, autoSign, payBonus, relegated, SLOT_LABEL, TV_FEE } from './commercial.js';
 import { aiTransfers, WINDOW } from './transfers.js';
 import { wageBudgetFor, windowTick, closeWindow, loanReturns, contractExpiries, expiring, DEADLINE, HALF_SEASON, SEASON_OVER } from './negotiation.js';
 
@@ -23,7 +24,7 @@ import { startReview, finishReview, storeReview, cupBoardBonus } from './season.
 import { startRep, seasonRepChange, sackLine, clubNeed, pickOffers, repTier, clamp } from './manager.js';
 import { adjust, boardRound } from './board.js';
 
-export const SAVE_VERSION = 8;
+export const SAVE_VERSION = 9;
 export { DIVISIONS };
 
 export function previewWorld(seed) { return generateWorld(seed); }
@@ -70,7 +71,11 @@ function setupSeason(c) {
   const ranks = new Map(); // expected finish from squad strength: what supporters measure the season against
   for (let d = 0; d < 4; d++) divClubs(c, d).map(x => ({ id: x.id, s: clubStrength(c, x) })).sort((a, b) => b.s - a.s || a.id.localeCompare(b.id)).forEach((x, i) => ranks.set(x.id, i + 1));
   seasonStart(c, cl => ranks.get(cl.id) || 10);
+  sellSeasonTickets(c, post, 'ai');
+  const open = commercialStart(c);
   const club = userClub(c);
+  if (open.length) addNews(c, `Commercial deals: offers for ${open.length === 1 ? 'one open slot' : `${open.length} open slots`} (${open.map(k => SLOT_LABEL[k].toLowerCase()).join(', ')}) are waiting in Finance \u203a Commercial. Choose before the first match, or your assistant signs the safest offer.`);
+  addNews(c, `Season tickets are on sale at \u00a3${club.supp.stp}. Set the price in Finance \u203a Matchday: sales close at your first match.`);
   c.board.objective = boardObjective(c);
   devStart(c, squad(c));
   club.wageBudget = wageBudgetFor(club, c.world.players);
@@ -201,7 +206,24 @@ export function opponentSetup(c, fx) {
   return { club: opp, ...s };
 }
 
+/**
+ * Pre-season closes at your first match (or the first round, if you have none): your season tickets are sold and any
+ * commercial slot you left open is signed by your assistant. Idempotent.
+ */
+export function closePreseason(c) {
+  const club = userClub(c);
+  if (!club?.supp || stSold(c, club)) return null;
+  const deals = autoSign(c, club), sale = sellSeasonTickets(c, post, 'user');
+  for (const x of deals) addNews(c, `Your assistant signed ${x.name} (${SLOT_LABEL[x.slot].toLowerCase()}) for \u00a3${Math.round(x.g / 1000)}k a season, as no offer was chosen.`);
+  if (sale) {
+    const ch = sale.prev ? Math.round((sale.n / sale.prev - 1) * 100) : null;
+    addNews(c, `Season tickets: ${sale.n.toLocaleString('en-GB')} sold at \u00a3${sale.price}${ch != null ? ` (${ch >= 0 ? 'up' : 'down'} ${Math.abs(ch)}% on last season)` : ''}, \u00a3${(sale.revenue / 1e6).toFixed(2)}m in the bank.`, ch != null && ch < -5 ? 'bad' : 'good');
+  }
+  return { deals, sale };
+}
+
 export function matchConfig(c, mode) {
+  closePreseason(c);
   ensureLineup(c);
   const fx = userFixture(c);
   if (!fx) return null;
@@ -223,6 +245,7 @@ export const fixtureSeed = (c, fx) => `${c.seed}|${c.season}|${c.round}|${fx.h}|
  */
 export function gateOf(c, fx, cup = !!fx.cup) {
   if (fx.neutral) return null;
+  if (fx.h === c.userClubId) closePreseason(c);
   const h = clubById(c, fx.h), a = clubById(c, fx.a);
   if (!h?.supp) return null;
   const key = cup ? fixtureKey(c.season, c.cup.stage, true) : fixtureKey(c.season, c.round);
@@ -342,6 +365,7 @@ export function processRound(c, userRes) {
   const ufx = userFixture(c);
   if (ufx && !userRes) return null; // user must play their match first
   if (c.offers && !c.sacked) c.offers = null; // unanswered offers lapse once the season is under way
+  closePreseason(c);
   const lists = [];
   if (c.round < LEAGUE_ROUNDS) for (let d = 0; d < 4; d++) lists.push(...c.fixtures[d][c.round]);
   else for (const po of Object.values(c.playoffs)) { if (c.round === PLAYOFF_SEMI) lists.push(...po.semi); else if (po.final) lists.push(po.final); }
@@ -360,12 +384,15 @@ export function processRound(c, userRes) {
 
   const club = userClub(c), d = club.division;
   const tbl = divTable(c, d), pos = tbl.findIndex(r => r.id === club.id) + 1;
-  // Finances (all clubs): home crowds, sponsorship, wages; then supporters react to the results.
+  // Finances (all clubs): home crowds, wages, sponsorship and TV money; then supporters react to the results.
+  const live = onTV(c, lists);
   for (const cl of c.world.clubs) {
-    const g = gates.get(cl.id), hfx = g && lists.find(f => f.h === cl.id);
+    const g = gates.get(cl.id), hfx = g && lists.find(f => f.h === cl.id), mfx = live.has(cl.id) && lists.find(f => f.h === cl.id || f.a === cl.id);
     const led = roundFinance(c.world, cl, c.world.players, g || null, hfx ? clubById(c, hfx.a)?.name : '');
-    if (cl.id === club.id) summary.finance = led;
+    const com = commercialRound(c, cl, !!mfx, mfx ? clubById(c, mfx.h === cl.id ? mfx.a : mfx.h)?.name : '');
+    if (cl.id === club.id) summary.finance = { ...led, ...com };
   }
+  if (live.has(club.id) && club.comm && club.comm.tvS !== c.season) { club.comm.tvS = c.season; addNews(c, `Live on TV: this week\u2019s match earned a \u00a3${Math.round(TV_FEE[d] / 1000)}k facility fee. The biggest games are picked for TV each round.`); }
   const satBefore = club.supp?.sat;
   supportersReact(c, lists.filter(fx => fx.hg != null), gates);
   matchdayNews(c, club, gates.get(club.id), satBefore);
@@ -393,6 +420,7 @@ export function processRound(c, userRes) {
     const px = [projectXg(res.pre[u], res.startTactics[u], res.pre[1 - u], res.startTactics[1 - u]).xg, projectXg(res.pre[1 - u], res.startTactics[1 - u], res.pre[u], res.startTactics[u]).xg];
     const pr = outcomeProbs(px[0], px[1]), exp = pr.w * 3 + pr.d, pts = r === 'W' ? 3 : r === 'D' ? 1 : 0;
     adjust(c, 'results', (pts - exp) * 2.2); leaguePts = pts;
+    if (r === 'W' && c.round < LEAGUE_ROUNDS) payBonus(c, club, 'win', `${c.season}:${c.round}`, 'Win bonus');
     const opp = clubById(c, u === 0 ? fx.a : fx.h);
     addNews(c, `${r === 'W' ? 'Win' : r === 'D' ? 'Draw' : 'Defeat'} ${u === 0 ? 'vs' : 'at'} ${opp.name}: ${gf}–${ga}${res.shootout ? ` (pens ${res.shootout[u]}–${res.shootout[1 - u]})` : ''}.`, r === 'W' ? 'good' : r === 'L' ? 'bad' : 'info');
     for (const inj of res.injuries.filter(i => i.side === u)) addNews(c, `${inj.name} injured: out for ${inj.matches} match${inj.matches > 1 ? 'es' : ''}.`, 'bad');
@@ -460,6 +488,7 @@ function playCupRound(c, userRes) {
     const st = c.stats; st.played++; st[r === 'W' ? 'w' : gf === ga ? 'd' : 'l']++; st.gf += gf; st.ga += ga;
     adjust(c, 'cup', won ? 1 + Math.max(0, gap) * 1.5 + (i === CUP_ROUNDS.length - 1 ? 8 : 0) : -(gap < 0 ? 2 - gap : 0.5));
     addNews(c, `${CUP_NAME} ${R.name.toLowerCase()}: ${won ? 'through' : 'out'} after ${gf}–${ga} ${u === 0 && !fx.neutral ? 'vs' : fx.neutral ? 'v' : 'at'} ${opp.name}${res.shootout ? ` (pens ${res.shootout[u]}–${res.shootout[1 - u]})` : ''}.`, won ? 'good' : 'bad');
+    if (won) { const b = payBonus(c, club, 'cup', `${c.season}:${i}`, `${CUP_NAME} bonus`); if (b) addNews(c, `Sponsor bonus: \u00a3${Math.round(b / 1000)}k for reaching the next round.`, 'good'); }
     summary.cupResult = { won, next: won && i + 1 < CUP_ROUNDS.length ? CUP_ROUNDS[i + 1].name : null, trophy: won && i === CUP_ROUNDS.length - 1 };
     c.lastMatch = { round: c.round, season: c.season, cup: true };
   }
@@ -503,16 +532,23 @@ export function endSeason(c) {
       const up = [tables[d][0].id, tables[d][1].id, playoffWinner(c.playoffs[d]?.final)].filter(Boolean);
       const down = tables[d - 1].slice(-3).map(r => r.id);
       up.forEach(id => { clubById(c, id).division = d - 1; moves.push({ id, from: d, to: d - 1 }); });
-      down.forEach(id => { const cl = clubById(c, id); cl.division = d; moves.push({ id, from: d - 1, to: d }); for (const pid of cl.squad) c.world.players[pid].wage = Math.round(c.world.players[pid].wage * 0.7 / 100) * 100; post(c.world, cl, 'prize', prizeMoney(d - 1, 18) * 0.5, 'Relegation payment', `relpay:${c.season}`); });
+      down.forEach(id => { const cl = clubById(c, id); cl.division = d; moves.push({ id, from: d - 1, to: d }); for (const pid of cl.squad) c.world.players[pid].wage = Math.round(c.world.players[pid].wage * 0.7 / 100) * 100; relegated(cl, d - 1, d, c.season); });
     }
   }
   const me = moves.find(m => m.id === club.id);
+  { // Sponsor bonuses for the season's outcome (paid before this season's deals expire).
+    let b = 0;
+    if (me && me.to < me.from) b += payBonus(c, club, 'promo', c.season, 'Promotion bonus');
+    if (ud === 0 && upos <= 6) b += payBonus(c, club, 'top6', c.season, 'Top-six bonus');
+    if (b) addNews(c, `Sponsor bonuses: \u00a3${(b / 1e6).toFixed(2)}m for the season\u2019s finish.`, 'good');
+  }
   { // Supporters: the fanbase grows or shrinks with the season; your ticket price follows a change of division.
     const champs = new Set(Object.values(tables).map(t => t[0].id));
     for (const cl of c.world.clubs) { const m = moves.find(x => x.id === cl.id); seasonEnd(cl, m ? m.from - m.to : 0, champs.has(cl.id)); }
     if (me && club.supp) {
       const old = club.supp.price, ref = TICKET[me.to], nw = Math.max(1, Math.round(old * ref / TICKET[me.from]));
       club.supp.price = nw; delete club.supp.over;
+      if (club.supp.stp) club.supp.stp = Math.max(1, Math.round(club.supp.stp * ref / TICKET[me.from] / 5) * 5);
       addNews(c, `Ticket prices move to the ${DIVISIONS[me.to]} level: \u00a3${old} \u2192 \u00a3${nw} (the division\u2019s normal price is \u00a3${ref}).`);
     }
   }

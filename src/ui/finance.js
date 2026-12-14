@@ -1,12 +1,13 @@
 // The Finance screen: Overview (balance, budgets, period totals, balance chart, insights, history, records),
-// Matchday (ticket prices, expected crowds, supporters) and Infrastructure (facilities and investment).
-// Later finance phases add Commercial and Budgets tabs.
+// Matchday (season tickets, ticket prices, expected crowds, supporters), Commercial (broadcasting and sponsorship
+// deals) and Infrastructure (facilities and investment). Finance F5 adds a Budgets tab.
 // All figures come from the ledger (core/ledger.js) via core/fininfo.js.
 import * as C from '../core/career.js';
 import * as F from '../core/fininfo.js';
 import { CATS, INCOME, SPEND } from '../core/ledger.js';
 import { INVEST } from '../core/finance.js';
 import * as M from '../core/matchday.js';
+import * as CM from '../core/commercial.js';
 import { seasonLabel, dayLabel } from '../core/calendar.js';
 import { fmtMoney } from '../core/transfers.js';
 import { wageBill } from '../core/negotiation.js';
@@ -14,13 +15,13 @@ import { icon } from './icons.js';
 import { esc } from './util.js';
 
 const sign = v => (v > 0 ? '+' : '') + fmtMoney(v);
-const TABS = [['overview', 'Overview'], ['matchday', 'Matchday'], ['infra', 'Infrastructure']];
+const TABS = [['overview', 'Overview'], ['matchday', 'Matchday'], ['commercial', 'Commercial'], ['infra', 'Facilities']];
 const PERIODS = [['month', 'This month'], ['lastMonth', 'Last month'], ['season', 'This season'], ['lastSeason', 'Last season']];
 
 export function viewFinance(S, { header, nav }) {
   const c = S.career, ui = (S.ui.fin ||= { tab: 'overview', period: 'season' });
-  const seg = `<div class="seg" style="margin-bottom:12px">${TABS.map(([k, l]) => `<button class="${ui.tab === k ? 'on' : ''}" data-act="finTab" data-k="${k}">${l}</button>`).join('')}</div>`;
-  const body = ui.tab === 'infra' ? infra(c) : ui.tab === 'matchday' ? matchday(c, ui) : overview(c, ui);
+  const seg = `<div class="seg sm2" style="margin-bottom:12px">${TABS.map(([k, l]) => `<button class="${ui.tab === k ? 'on' : ''}" data-act="finTab" data-k="${k}">${l}</button>`).join('')}</div>`;
+  const body = ui.tab === 'infra' ? infra(c) : ui.tab === 'matchday' ? matchday(c, ui) : ui.tab === 'commercial' ? commercial(c) : overview(c, ui);
   return `${header({ title: 'Finance', back: 'finBack', help: 'finance' })}<main>${seg}${body}</main>${nav()}`;
 }
 
@@ -95,7 +96,8 @@ function forecastCard(fc) {
   const P = fc.parts, row = (l, v, note = '') => `<tr><td>${l}${note ? ` <span class="muted sm">${note}</span>` : ''}</td><td class="num ${v < 0 ? 'red' : ''}">${sign(v)}</td></tr>`;
   return `<div class="h2">Season forecast</div><div class="card"><table class="ledger"><tbody>
     <tr><td>Bank balance now</td><td class="num">${fmtMoney(fc.now)}</td></tr>
-    ${row('Home matchdays', P.gate, `${fc.homes} × ${fmtMoney(fc.gatePer)}`)}${row('Sponsorship', P.sponsor, `${fc.weeksLeft} weeks`)}${row('Wages', P.wages, `${fc.weeksLeft} weeks`)}
+    ${P.stix ? row('Season tickets', P.stix, `${num(fc.holders)} expected`) : ''}${row('Home matchdays', P.gate, `${fc.homes} × ${fmtMoney(fc.gatePer)}`)}${row('Sponsorship', P.sponsor, `${fc.weeksLeft} weeks`)}
+    ${P.tv ? row('Broadcasting', P.tv, `${fc.inst} instalment${fc.inst === 1 ? '' : 's'}${fc.feesLeft ? `, ${fc.feesLeft} live` : ''}`) : ''}${row('Wages', P.wages, `${fc.weeksLeft} weeks`)}
     ${row('League prize money', P.prize, `if you finish ${C.ordinal(fc.pos)}`)}${row('Summer wages', P.summer, '14 weeks')}
     <tr class="net"><td>End of season</td><td class="num ${fc.end < 0 ? 'red' : ''}">${fmtMoney(fc.end)}</td></tr></tbody></table>
     <p class="note" style="margin-bottom:0">Contracted and recurring money only: cup runs, player sales and signings are not included.</p></div>`;
@@ -150,6 +152,63 @@ function matchday(c, ui) {
     <div><span>Fanbase</span><b>${num(s.fans)}</b>${s.fg ? `<span>${s.fg > 0 ? '+' : ''}${Math.round(s.fg * 100)}% last summer</span>` : ''}</div>
     </div>${rivals.length ? `<p class="sm" style="margin:10px 2px 0"><span class="muted">Rivals:</span> ${rivals.map(r => `<b>${esc(r.name)}</b> <span class="muted">(${C.DIVISIONS[r.division]})</span>`).join(', ')}. Derbies draw bigger crowds, and results against them count double with supporters.</p>` : ''}
     ${drv.length ? `<div class="card stack" style="margin-top:10px">${drv.map(x => `<div class="row">${icon('pulse')}<span>${esc(x.t)}</span></div>`).join('')}</div>` : ''}`;
-  return `<div class="h2" style="margin-top:0">Home matches</div>${games}${detail}${price}${supp}`;
+  return `${seasonTickets(c, cl)}<div class="h2">Home matches</div>${games}${detail}${price}${supp}`;
+}
+
+/** Season tickets: price and expected sales until they are sold at the first match, then what was sold. */
+function seasonTickets(c, cl) {
+  const s = cl.supp, sold = M.stSold(c, cl), ref = M.refPrice(cl) * M.ST_GAMES;
+  const disc = d => `${d >= 0 ? Math.round(d * 100) + '% off' : Math.round(-d * 100) + '% dearer than'} 19 match tickets`;
+  if (sold) {
+    const st = s.st, d = M.stDiscount(cl, st.price);
+    return `<div class="h2" style="margin-top:0">Season tickets</div><div class="kv">
+      <div><span>Sold</span><b>${num(st.n)}</b><span>${Math.round(st.n / cl.capacity * 100)}% of seats${st.prev ? ` · last season ${num(st.prev)}` : ''}</span></div>
+      <div><span>Price</span><b>£${num(st.price)}</b><span>${disc(d)}</span></div>
+      <div><span>Revenue</span><b>${fmtMoney(st.n * st.price)}</b><span>paid in the summer</span></div></div>
+      <p class="note">Holders have a seat at every home league game (about one in twelve stay away); match tickets sell in the seats left. Cup and play-off games are sold separately. Next summer’s sale opens after the season.</p>`;
+  }
+  const q = M.stDemand(c, cl), opts = [...new Set([0.85, 1, 1.15].map(f => Math.max(5, Math.round(s.stp * f / 5) * 5)))];
+  const rows = opts.map(p => { const x = M.stDemand(c, cl, p); return `<tr class="${p === s.stp ? 'on' : ''}" data-act="finST" data-v="${p}"><td>£${num(p)}</td><td class="num">${num(x.n)}</td><td class="num">${fmtMoney(x.revenue)}</td><td class="num">${Math.round(x.disc * 100)}%</td></tr>`; }).join('');
+  const stp = (dd, dis) => `<button class="pill" data-act="finST" data-d="${dd}" ${dis ? 'disabled' : ''} aria-label="${dd < 0 ? 'Lower' : 'Raise'} price">${dd < 0 ? '−' : '+'}</button>`;
+  return `<div class="h2" style="margin-top:0">Season tickets <span class="tag">On sale</span></div><div class="card">
+    <div class="row between"><div><b>Price for 19 home league games</b><div class="sm muted">${disc(q.disc)} at £${s.price}</div></div>
+    <div class="fstep">${stp(-1, s.stp <= Math.ceil(ref * M.PRICE_MIN / 5) * 5)}<b class="num">£${num(s.stp)}</b>${stp(1, s.stp >= Math.floor(ref * M.PRICE_MAX / 5) * 5)}</div></div>
+    <div class="kv" style="margin-top:10px"><div><span>Expected sales</span><b>${num(q.n)}</b><span>${Math.round(q.n / cl.capacity * 100)}% of seats</span></div>
+    <div><span>Revenue</span><b>${fmtMoney(q.revenue)}</b><span>up front</span></div>
+    <div><span>Renewals</span><b>${q.renew == null ? '–' : Math.round(q.renew * 100) + '%'}</b><span>${q.prev ? `of ${num(q.prev)} last season` : 'first sale'}</span></div></div>
+    <table class="ledger fprice" style="margin-top:10px"><thead><tr><th style="text-align:left">Price</th><th>Sales</th><th>Revenue</th><th>Discount</th></tr></thead><tbody>${rows}</tbody></table>
+    <p class="note" style="margin-bottom:0">Sales close at your first match. Season tickets bring guaranteed money now and a full ground whatever the fixture, but every holder pays less per game than a match ticket, and their seats can’t be sold again on big days. Happy supporters and a good squad sell more.</p></div>`;
+}
+
+/** Commercial: broadcasting money (TV deal, live games, parachute, merit payment) and sponsorship deals and offers. */
+function commercial(c) {
+  const cl = C.userClub(c), d = cl.division, fc = F.forecast(c), B = cl.fin?.s === c.season ? cl.fin.cur : {};
+  const txs = (cl.tx || []).filter(t => t.s === c.season);
+  const lives = txs.filter(t => t.ref?.startsWith('tvfee:')).length, para = CM.parachute(cl, c.season);
+  const next = []; for (let r = c.round; r < C.LEAGUE_ROUNDS && next.length < 3; r++) { const f = CM.tvPicks(c, d, r).find(x => x.h === cl.id || x.a === cl.id); if (f) next.push({ r, opp: C.clubById(c, f.h === cl.id ? f.a : f.h) }); }
+  const tv = `<div class="h2" style="margin-top:0">Broadcasting</div><div class="kv">
+    <div><span>TV deal</span><b>${fmtMoney(CM.TV_SHARE[d])}</b><span>a season, ${CM.instalments()} monthly payments</span></div>
+    <div><span>Live games</span><b>${lives}</b><span>${fmtMoney(CM.TV_FEE[d])} each</span></div>
+    <div><span>Received</span><b>${fmtMoney(B.tv || 0)}</b><span>this season</span></div>
+    ${para ? `<div><span>Parachute</span><b>${fmtMoney(para)}</b><span>this season</span></div>` : ''}
+    <div><span>Merit payment</span><b>${fmtMoney(fc.parts.prize)}</b><span>if you finish ${C.ordinal(fc.pos)}</span></div></div>
+    ${next.length ? `<p class="sm" style="margin:10px 2px 0"><span class="muted">Picked for live TV:</span> ${next.map(x => `${esc(x.opp.name)} <span class="muted">(${dayLabel(c.season, x.r)})</span>`).join(', ')}.</p>` : ''}
+    <p class="note">Every club in a division gets the same TV share; the most attractive games each round are shown live. League position earns the merit payment at the end of the season. Promotion raises next season’s TV money; a relegated club gets two seasons of parachute payments.</p>`;
+  const deals = CM.dealsOf(cl, c.season), offers = CM.offersOpen(c, cl) || {};
+  const bonusTxt = b => b ? `+${fmtMoney(b.a)} ${CM.BONUS_TEXT[b.k]}` : 'No bonuses';
+  const ends = x => x.to === x.from && x.to === c.season ? 'Ends this season' : `Until ${seasonLabel(x.to)}`;
+  const slotRows = CM.SLOTS.map(sl => {
+    const x = deals.find(y => y.slot === sl.k), of = offers[sl.k];
+    if (x) return `<div class="li"><div class="grow"><div class="t">${esc(sl.label)}</div><div class="s">${esc(x.name)} · ${ends(x)} · ${bonusTxt(x.bonus)}</div></div><span class="val num">${fmtMoney(x.g)}</span></div>`;
+    if (of) return `<div class="card" style="margin:8px 0"><div class="row between"><b>${esc(sl.label)}</b><span class="tag">Choose one</span></div>${of.map((o, i) => `<button class="opt" data-act="commSign" data-k="${sl.k}" data-i="${i}" style="margin-top:8px"><div class="grow"><div>${esc(o.name)}</div><div class="sm muted" style="font-weight:400">${o.yrs > 1 ? `${o.yrs} seasons, locked in` : 'One season'} · ${bonusTxt(o.bonus)}</div></div><span class="val">${fmtMoney(o.g)}<span class="sm muted"> /season</span></span></button>`).join('')}</div>`;
+    if (!CM.slotOpen(cl, sl)) return `<div class="li"><div class="grow"><div class="t muted">${esc(sl.label)}</div><div class="s">Opens at ${num(sl.fans)} fans (you have ${num(cl.supp?.fans || 0)})</div></div><span class="val muted">Locked</span></div>`;
+    return `<div class="li"><div class="grow"><div class="t">${esc(sl.label)}</div><div class="s">New offers next summer</div></div><span class="val muted">–</span></div>`;
+  }).join('');
+  const g = CM.guaranteed(cl, c.season), open = Object.keys(offers).length;
+  return `${tv}<div class="h2">Sponsorship and commercial deals</div>
+    <div class="kv"><div><span>Guaranteed</span><b>${fmtMoney(g)}</b><span>this season, paid weekly</span></div><div><span>Bonuses earned</span><b>${fmtMoney(txs.filter(t => t.ref?.startsWith('bon:')).reduce((t, x) => t + x.a, 0))}</b><span>this season</span></div></div>
+    ${open ? `<p class="note">Compare security with potential: the first offer pays the most for certain; the others pay less up front with bonuses, or lock a price in for longer. Deals can’t be cancelled. Choose before your first match, or your assistant signs the first offer.</p>` : ''}
+    <div class="list" style="margin-top:8px">${slotRows}</div>
+    <p class="note">Deals are priced from your division, fanbase, last season and supporter mood, and are paid even after a change of division until they end. Training ground and naming-rights deals open up as the fanbase grows.</p>`;
 }
 const typicalGame = (c, cl, p) => M.typicalGame(c, cl, p, C.divTable);
