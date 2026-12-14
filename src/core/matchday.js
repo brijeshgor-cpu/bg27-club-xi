@@ -18,6 +18,10 @@ export const SPEND = [8, 6, 5, 4.5]; // food, drink, programmes and shop, per he
 const OPS_HEAD = [3, 2, 1.5, 1.2], OPS_FIX = [50000, 15000, 5000, 2000]; // stewarding, policing, staff, cleaning
 const ELASTIC = 0.9; // demand falls by e^(−0.9 × the fraction above the division's normal price)
 export const PRICE_MIN = 0.5, PRICE_MAX = 2.5; // of the division's normal price
+// Season tickets (F3): bought before the first match, they reserve a seat at every home league game.
+export const ST_GAMES = 19, ST_DISC = 0.2; // home league games covered; the usual discount on 19 match tickets
+export const ST_SHARE = [0.6, 0.5, 0.44, 0.4]; // share of the fanbase who buy at the usual discount when content
+const ST_ELASTIC = 1.4, ST_SHOW = [0.88, 0.96], ST_OVERLAP = 0.9; // holders who come; holders already in a match's demand
 
 // Approximate positions (lat, lon) of the real towns clubs are named after, for derbies.
 const TOWN = {
@@ -124,20 +128,29 @@ export function crowdFor(c, home, away, ctx) {
   const noise = ctx.generic || ctx.est ? 1 : stream(c.seed, c.season, c.round, ctx.cup ? 'cupgate' : 'gate', home.id).range(0.95, 1.06);
   let demand = s.fans * 0.8 * noise;
   for (const v of Object.values(parts)) demand *= v;
-  const att = Math.max(0, Math.min(cap, Math.round(demand)));
-  return { att, demand: Math.round(demand), price, cap, fill: cap ? att / cap : 0, parts, derby: dk > 1 };
+  // Season-ticket holders (league games only) hold their seats whatever the fixture; most of them come. Match
+  // tickets go to the rest of the demand, in the seats they leave. Holders paid in the summer, so only match
+  // tickets earn money on the day.
+  const H = ctx.cup || ctx.playoff ? 0 : Math.min(cap, ctx.holders ?? (s.st?.s === c.season ? s.st.n : 0));
+  let att, walk, came = 0;
+  if (H > 0) {
+    const show = ctx.generic || ctx.est ? (ST_SHOW[0] + ST_SHOW[1]) / 2 : stream(c.seed, c.season, c.round, 'show', home.id).range(...ST_SHOW);
+    walk = Math.max(0, Math.min(cap - H, Math.round(demand - H * ST_OVERLAP)));
+    came = Math.round(H * show); att = came + walk;
+  } else att = walk = Math.max(0, Math.min(cap, Math.round(demand)));
+  return { att, walk, holders: came, demand: Math.round(demand), price, cap, fill: cap ? att / cap : 0, parts, derby: dk > 1 };
 }
 
-/** Matchday money for a crowd: tickets, food/drink/shop, and the cost of staging the game. */
-export function gateMoney(club, att, price) {
+/** Matchday money for a crowd: match tickets (`paid` of the crowd: holders paid in the summer), food/drink/shop, and the cost of staging the game. */
+export function gateMoney(club, att, price, paid = att) {
   const d = club.division;
-  return { tickets: Math.round(att * price), extras: Math.round(att * SPEND[d]), ops: att ? Math.round(att * OPS_HEAD[d] + OPS_FIX[d]) : 0 };
+  return { tickets: Math.round(paid * price), extras: Math.round(att * SPEND[d]), ops: att ? Math.round(att * OPS_HEAD[d] + OPS_FIX[d]) : 0 };
 }
 
 /** An ordinary home league game at a given price: crowd and net money (the pricing table and the forecast). */
-export function typicalGame(c, club, price = club.supp.price, divTable = null) {
-  const g = crowdFor(c, club, null, { generic: true, price, divTable });
-  const m = gateMoney(club, g.att, price);
+export function typicalGame(c, club, price = club.supp.price, divTable = null, holders = undefined) {
+  const g = crowdFor(c, club, null, { generic: true, price, divTable, holders });
+  const m = gateMoney(club, g.att, price, g.walk);
   return { ...g, ...m, net: m.tickets + m.extras - m.ops };
 }
 
@@ -158,8 +171,49 @@ export function seasonStart(c, rankOf) {
     cl.supp.exp = rankOf(cl);
     if (cl.supp.over) for (const k of Object.keys(cl.supp.over)) if (+k.slice(1).split(':')[0] < c.season) delete cl.supp.over[k];
     if (cl.id !== c.userClubId || fresh.includes(cl)) priceAI(c, cl); // your club starts at the price it charged before you
+    if (cl.id !== c.userClubId || !cl.supp.stp) cl.supp.stp = stDefault(cl);
     cl.supp.priced = 1;
   }
+}
+
+// ---------- season tickets ----------
+/** A season ticket at the usual discount on this season's match price. */
+export const stDefault = club => Math.max(1, Math.round(ST_GAMES * club.supp.price * (1 - ST_DISC) / 5) * 5);
+export const stSold = (c, club) => club.supp?.st?.s === c.season;
+/** Discount a season ticket gives on buying 19 match tickets at the default price (negative: dearer). */
+export const stDiscount = (club, price = club.supp.stp) => 1 - price / (ST_GAMES * club.supp.price);
+
+/**
+ * Season-ticket demand at a price: loyal supporters, more when they are happy and expect a good season, fewer as the
+ * price rises, and few if it saves little on match tickets. Returns { n, revenue, renew, prev, disc }.
+ */
+export function stDemand(c, club, price = club.supp.stp) {
+  const s = club.supp, d = club.division, ref = refPrice(club), perGame = price / ST_GAMES;
+  const perf = 0.9 + 0.2 * (1 - ((s.exp ?? 10) - 1) / 19);
+  const value = Math.exp(-ST_ELASTIC * (perGame / ((1 - ST_DISC) * ref) - 1));
+  const saving = Math.max(0, Math.min(1.3, 1 + 2.5 * ((1 - perGame / s.price) - ST_DISC))); // why commit for no saving?
+  const n = Math.max(0, Math.round(Math.min(club.capacity * 0.85, s.fans * 0.85, s.fans * ST_SHARE[d] * (0.7 + 0.6 * s.sat / 100) * perf * value * saving)));
+  const prev = s.st?.s === c.season ? s.st.prev : s.st?.n || 0, lastP = s.st?.price || price;
+  const renew = Math.max(0.4, Math.min(0.97, 0.55 + 0.4 * s.sat / 100 - 0.6 * Math.max(0, price / lastP - 1)));
+  return { n, revenue: n * price, renew: prev ? Math.min(renew, n / prev) : null, prev, disc: stDiscount(club, price) };
+}
+
+/**
+ * Sell the season's tickets, once a season, at each club's season-ticket price: AI clubs when the season is set up,
+ * yours before your first match (`which`: 'ai' or 'user'). Supporters notice the price too. Returns your sale or null.
+ */
+export function sellSeasonTickets(c, post, which) {
+  let mine = null;
+  for (const cl of c.world.clubs) {
+    const s = cl.supp;
+    if (!s || s.st?.s === c.season || (cl.id === c.userClubId) !== (which === 'user')) continue;
+    const q = stDemand(c, cl), prev = s.st?.n || 0;
+    s.st = { s: c.season, n: q.n, price: s.stp, prev };
+    if (q.n) post(c.world, cl, 'stix', q.revenue, `Season tickets: ${q.n.toLocaleString('en-GB')} sold at \u00a3${s.stp}`, `st:${c.season}`);
+    s.sat = Math.max(0, Math.min(100, +(s.sat - Math.max(-3, Math.min(4, 6 * (-q.disc + ST_DISC)))).toFixed(1)));
+    if (cl.id === c.userClubId) mine = { ...q, prev, price: s.stp };
+  }
+  return mine;
 }
 
 /** Supporters react to a result (and, at home, to the price and the atmosphere). Returns the change. */

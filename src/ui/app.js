@@ -12,6 +12,7 @@ import * as N from '../core/negotiation.js';
 import * as R from '../core/reports.js';
 import * as L from '../core/ledger.js';
 import * as MD from '../core/matchday.js';
+import * as CM from '../core/commercial.js';
 import * as WI from '../core/whatif.js';
 import { fitFor } from '../core/scouting.js';
 import { refereeOf, refereeLabel } from '../core/engine.js';
@@ -881,6 +882,13 @@ const A = {
     if (s.over) for (const k of Object.keys(s.over)) if (s.over[k] === s.price) delete s.over[k];
     autosave();
   },
+  finST: d => { // season-ticket price, until sales close at the first match
+    const cl = C.userClub(S.career), s = cl.supp; if (MD.stSold(S.career, cl)) return;
+    const ref = MD.refPrice(cl) * MD.ST_GAMES;
+    s.stp = Math.max(Math.ceil(ref * MD.PRICE_MIN / 5) * 5, Math.min(Math.floor(ref * MD.PRICE_MAX / 5) * 5, d.v != null ? +d.v : s.stp + 5 * +d.d));
+    autosave();
+  },
+  commSign: d => { const c = S.career, cl = C.userClub(c); if (!CM.offersOpen(c, cl)) return; const x = CM.signOffer(c, cl, d.k, +d.i); if (x) { C.addNews(c, `${x.name} signed as ${CM.SLOT_LABEL[x.slot].toLowerCase()}: \u00a3${Math.round(x.g / 1000)}k a season${x.to > x.from ? ` for ${x.to - x.from + 1} seasons` : ''}.`, 'good'); toast(`${x.name} signed`); } autosave(); },
   menu: () => { S.sheet = { type: 'settings' }; },
   sheet: d => { S.sheet = { type: d.s, ...d }; },
   help: d => { const prev = S.sheet && S.sheet.type !== 'help' ? S.sheet : S.sheet?.prev; S.sheet = { type: 'help', t: d.t, prev }; },

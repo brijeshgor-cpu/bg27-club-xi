@@ -1,19 +1,29 @@
 // Finance read-outs for the Finance screen: forecast, financial health, insights, season history and records.
 // Everything is computed from the ledger (ledger.js) and the fixture list; nothing is stored here.
 import { userClub, clubById, divTable, strengthRank, LEAGUE_ROUNDS, PLAYOFF_SEMI } from './career.js';
-import { prizeMoney, weeklyWages, SPONSOR } from './finance.js';
-import { crowdFor, gateMoney, typicalGame, priceFor, fixtureKey } from './matchday.js';
+import { prizeMoney, weeklyWages } from './finance.js';
+import { crowdFor, gateMoney, typicalGame, priceFor, fixtureKey, stDemand, stSold } from './matchday.js';
+import { guaranteed, tvPicks, isInstalment, instalments, parachute, TV_SHARE, TV_FEE } from './commercial.js';
 import { CUP_ROUNDS } from './cup.js';
 import { seasonBooks, totals, byMonth, CATS } from './ledger.js';
 import { monthOf, monthLabel, seasonLabel } from './calendar.js';
 import { DIVISIONS } from './gen.js';
 
-const SUMMER_WEEKS = 14, PAID_ROUNDS = 40; // sponsorship and wages are paid each round (league + play-off weeks); wages also over the summer
+const SUMMER_WEEKS = 14, PAID_ROUNDS = 40; // wages are paid each round (league + play-off weeks) and over the summer
 
-/** A normal year's regular running at today's wages, crowds and league position: income, wages and their ratio. */
+/** A normal year's regular running at today's wages, crowds, deals and league position: income, wages and their ratio. */
 export function running(fc) {
-  const income = fc.sponsor * PAID_ROUNDS + fc.gatePer * 19 + prizeMoney(fc.div, fc.pos), wages = fc.wages * (PAID_ROUNDS + SUMMER_WEEKS);
+  const income = fc.comm + fc.tvYear + fc.stYear + fc.gatePer * 19 + prizeMoney(fc.div, fc.pos), wages = fc.wages * (PAID_ROUNDS + SUMMER_WEEKS);
   return { income, wages, net: income - wages, share: income > 0 ? wages / income : Infinity };
+}
+
+/** Season-ticket holders this season: sold, or the sale expected at the price set. */
+export const holdersFor = (c, club) => (stSold(c, club) ? club.supp.st.n : stDemand(c, club).n);
+/** Live TV fees still to come from this season's TV picks (announced in advance). */
+function tvFeesLeft(c, club, from = c.round) {
+  let n = 0;
+  for (let r = from; r < LEAGUE_ROUNDS; r++) if (tvPicks(c, club.division, r).some(f => f.h === club.id || f.a === club.id)) n++;
+  return n;
 }
 
 /** Home league matches still to play this season. */
@@ -30,17 +40,22 @@ function homeLeft(c, club) {
  */
 export function forecast(c) {
   const club = userClub(c), f = club.fin, d = club.division, P = c.world.players;
-  const wages = weeklyWages(club, P), sponsor = SPONSOR[d];
-  const gatePer = club.supp ? typicalGame(c, club, club.supp.price, divTable).net : 0; // net matchday money, ordinary game
+  const wages = weeklyWages(club, P), comm = guaranteed(club, c.season), sponsor = comm / LEAGUE_ROUNDS;
+  const H = club.supp ? holdersFor(c, club) : 0;
+  const gatePer = club.supp ? typicalGame(c, club, club.supp.price, divTable, H).net : 0; // net matchday money, ordinary game
+  const stYear = club.supp ? (stSold(c, club) ? club.supp.st.n * club.supp.st.price : stDemand(c, club).revenue) : 0;
+  let inst = 0; for (let r = c.round; r < LEAGUE_ROUNDS; r++) if (isInstalment(r)) inst++;
+  const tvShare = TV_SHARE[d] + parachute(club, c.season), feesLeft = tvFeesLeft(c, club), tvYear = tvShare + tvFeesLeft(c, club, 0) * TV_FEE[d];
   const weeksLeft = Math.max(0, LEAGUE_ROUNDS - c.round), homes = homeLeft(c, club);
   const tbl = divTable(c, d), played = tbl.find(r => r.id === club.id)?.p || 0;
   const pos = played >= 6 ? tbl.findIndex(r => r.id === club.id) + 1 : strengthRank(c);
   const parts = {
-    gate: homes * gatePer, sponsor: weeksLeft * sponsor, wages: -weeksLeft * wages,
+    gate: homes * gatePer, stix: stSold(c, club) ? 0 : stYear, sponsor: weeksLeft * sponsor, tv: inst * tvShare / instalments() + feesLeft * TV_FEE[d], wages: -weeksLeft * wages,
     prize: prizeMoney(d, pos), summer: -SUMMER_WEEKS * wages, // both are paid at the end of the season
   };
+  for (const k of Object.keys(parts)) parts[k] = Math.round(parts[k]);
   const change = Object.values(parts).reduce((t, v) => t + v, 0);
-  return { now: Math.round(club.balance), end: Math.round(club.balance + change), change, parts, pos, div: d, gatePer, homes, weeksLeft, wages, sponsor };
+  return { now: Math.round(club.balance), end: Math.round(club.balance + change), change, parts, pos, div: d, gatePer, homes, weeksLeft, wages, sponsor, comm, tvYear, stYear, inst, feesLeft, holders: H };
 }
 
 /**
@@ -82,7 +97,7 @@ export function insights(c) {
   const club = userClub(c), f = club.fin, out = [], fc = forecast(c);
   const cur = seasonBooks(club, c.season)?.cur || {}, prev = seasonBooks(club, c.season - 1)?.cur;
   const run = running(fc);
-  if (Number.isFinite(run.share)) out.push(`Wages take ${Math.round(run.share * 100)}% of the club\u2019s regular income (matchday, sponsorship and prize money)${run.share > 1 ? ': the rest has to come from cup runs, sales or the bank.' : '.'}`);
+  if (Number.isFinite(run.share)) out.push(`Wages take ${Math.round(run.share * 100)}% of the club\u2019s regular income (matchday, season tickets, commercial deals, TV and prize money)${run.share > 1 ? ': the rest has to come from cup runs, sales or the bank.' : '.'}`);
   const att = f.att && f.s === c.season ? f.att : null, pAtt = f.hist.find(h => h.s === c.season - 1)?.att;
   let crowds = false;
   if (att?.n >= 3 && pAtt?.n) {
@@ -108,11 +123,11 @@ export function insights(c) {
  * tie, league games and a home play-off semi-final. Forecasts leave out the luck of the day.
  */
 export function homeMatches(c, n = 6) {
-  const club = userClub(c), d = club.division, out = [];
+  const club = userClub(c), d = club.division, out = [], H = holdersFor(c, club);
   const add = (fx, round, cup, stage) => {
     const opp = clubById(c, fx.a), key = cup ? fixtureKey(c.season, stage, true) : fixtureKey(c.season, round), price = priceFor(club, key);
-    const g = crowdFor(c, club, opp, { divTable, cup, stage, playoff: !cup && round === PLAYOFF_SEMI, price, est: true });
-    const m = gateMoney(club, g.att, price);
+    const g = crowdFor(c, club, opp, { divTable, cup, stage, playoff: !cup && round === PLAYOFF_SEMI, price, est: true, holders: cup || round === PLAYOFF_SEMI ? 0 : H });
+    const m = gateMoney(club, g.att, price, g.walk);
     out.push({ key, round, cup, mid: cup, opp, price, custom: club.supp.over?.[key] != null, g, m, net: m.tickets + m.extras - m.ops });
   };
   const cup = c.cup?.rounds?.[c.cup.stage], tie = cup?.ties?.find(f => f.h === club.id && !f.neutral);

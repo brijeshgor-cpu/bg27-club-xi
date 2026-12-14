@@ -1,7 +1,8 @@
 // Versioned saves: IndexedDB, falling back to localStorage, then memory.
 import { SAVE_VERSION, setupCup, jobOffers, strengthRank } from './career.js';
-import { seasonStart } from './matchday.js';
-import { setClock, finOf, itemise } from './ledger.js';
+import { seasonStart, sellSeasonTickets, stDefault } from './matchday.js';
+import { commercialStart, autoSign } from './commercial.js';
+import { setClock, finOf, itemise, post } from './ledger.js';
 import { startRep, clamp } from './manager.js';
 import { stream } from './rng.js';
 import { upgradeV2 } from './negotiation.js';
@@ -113,6 +114,16 @@ export function migrate(data) {
   if (data.version < 8) { // v7 → v8: supporters, rivals and ticket prices (matchday.js); prices start at each division's normal level
     seasonStart(data, cl => strengthRank(data, cl.id));
     data.version = 8;
+  }
+  if (data.version < 9) { // v8 → v9: commercial deals, broadcasting and season tickets (commercial.js, matchday.js)
+    const W = data.world, me = W.clubs.find(x => x.id === data.userClubId);
+    setClock(W, data.season, data.round);
+    for (const cl of W.clubs) if (cl.supp) cl.supp.stp ||= stDefault(cl);
+    if (data.round === 0) sellSeasonTickets(data, post, 'ai'); // pre-season: sales open as normal
+    else for (const cl of W.clubs) if (cl.supp) cl.supp.st = { s: data.season, n: 0, price: cl.supp.stp, prev: 0 }; // first sale next summer
+    commercialStart(data);
+    if (data.round > 0) autoSign(data, me); // mid-season: the safest offers, so income carries on
+    data.version = 9;
   }
   if (data.tactics?.style === 'Counter') data.tactics.style = 'Counter-attacking'; // engine 3.0 named the eight playing styles
   return data;
