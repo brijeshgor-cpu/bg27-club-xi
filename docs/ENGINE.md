@@ -705,6 +705,13 @@ Wages and values are priced on a player's rating minus how far the world's level
 has moved since the world began. Set each summer before contracts renew; an older save starts its index at today's
 level, so nothing jumps.
 
+**Test suite (engine 6.0):** 26 of 30 pass first time. Changed: `injury` assumed one injury a phase (two in one phase
+are now counted); `invert` possession threshold +0.8 → +0.5 points (fewer draws leave less possession to gain;
+direction unchanged). `manager` failed its early-sacking floor on its eight fixed careers (0 of 32 early seasons, 2 of
+64 overall); twelve fresh careers gave 11 of 48 (23%), inside the 35% ceiling, so that is sample noise and the test is
+unchanged. `engine-equiv` does not apply (it checks presentation-only changes against an older engine).
+`calibrate 20000` part 1 all pass, draws now inside 22–28%.
+
 **Still wrong, in priority order:**
 1. **Balanced beats every other style** by 0.01–0.13 points (Possession, Tiki-taka, Wing play, Low block significant).
    Styles change the kind of match as intended, but each trade costs a little more than it gains against settled AI
