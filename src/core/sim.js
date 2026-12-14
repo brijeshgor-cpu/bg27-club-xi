@@ -101,7 +101,7 @@ const FATK = { att: 0.1, def: 0.16, pas: 0.1, pac: 0.32, sta: 0, fin: 0.08, dri:
 // How much playing out of position takes off each attribute (1 = all of the role penalty): reading the role suffers,
 // technique travels with him, physique does not change at all.
 const POSK = { att: 0.6, def: 1, pas: 0.35, pac: 0, sta: 0, fin: 0.3, dri: 0.3, hea: 0.3, str: 0, com: 0.3, ant: 1, wor: 0.5 };
-export const TUNE = { xg0: -1.78, outCost: 0.055, lvlP: 0.8, tight: 0.8, close: 0.95, ot: 0.27, stW: 0.6, range: 0.045, rangeNd: 2.0, boxCost: 0.10, midD: 0.86, ...(globalThis.process?.env?.BG_TUNE ? JSON.parse(globalThis.process.env.BG_TUNE) : {}) }; // tuning hook for tools/diag.mjs
+export const TUNE = { xg0: -1.81, outCost: 0.055, lvlP: 0.8, tight: 0.8, close: 0.95, ot: 0.27, stW: 0.6, range: 0.045, rangeNd: 2.0, boxCost: 0.10, midD: 0.86, ...(globalThis.process?.env?.BG_TUNE ? JSON.parse(globalThis.process.env.BG_TUNE) : {}) }; // tuning hook for tools/diag.mjs
 // Competition level: every attribute in a match is scaled by a constant for the division being played (from the typical
 // ability in that division), so a fourth-tier game keeps a realistic tempo. It depends only on the competition, never on
 // the players on the pitch, so nothing one side has changes how the other side plays.
