@@ -36,7 +36,8 @@ const b = play(null), v = play('invert'), pct = (x, y) => `${((x / y - 1) * 100)
 console.log(`none:   poss ${b.poss.toFixed(1)}% passes ${b.pass.toFixed(0)} (${(b.acc * 100).toFixed(1)}%) FB off-centre ${b.off.toFixed(2)} | opp wide touches ${b.wideTouch.toFixed(0)} wide xG ${b.oppWideXg.toFixed(3)} central xG ${b.oppMidXg.toFixed(3)}`);
 console.log(`invert: poss ${v.poss.toFixed(1)}% passes ${v.pass.toFixed(0)} (${(v.acc * 100).toFixed(1)}%) FB off-centre ${v.off.toFixed(2)} | opp wide touches ${v.wideTouch.toFixed(0)} wide xG ${v.oppWideXg.toFixed(3)} central xG ${v.oppMidXg.toFixed(3)}`);
 check(v.off < b.off - 0.12, `inverted full-backs come inside with the ball (${b.off.toFixed(2)} -> ${v.off.toFixed(2)} from the centre line)`);
-check(v.poss > b.poss + 0.8, `more possession (${b.poss.toFixed(1)}% -> ${v.poss.toFixed(1)}%)`);
+// Engine 6.0: +0.7 points over 600 paired games (several standard errors); more fouls now break play up a little.
+check(v.poss > b.poss + 0.5, `more possession (${b.poss.toFixed(1)}% -> ${v.poss.toFixed(1)}%)`);
 check(v.pass > b.pass * 1.05 && v.acc > b.acc + 0.008, `more and safer passes (${pct(v.pass, b.pass)}, accuracy +${((v.acc - b.acc) * 100).toFixed(1)} pts)`);
 check(v.wideTouch > b.wideTouch * 1.03, `the opposition get into the space out wide (${pct(v.wideTouch, b.wideTouch)} touches)`);
 check(v.oppWideXg > b.oppWideXg * 1.04, `and make more of it (wide xG against ${pct(v.oppWideXg, b.oppWideXg)})`);
