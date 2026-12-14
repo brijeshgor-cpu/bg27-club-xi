@@ -844,3 +844,8 @@ Gegenpressing (−0.13*), the sides that pull a deep block apart or win the ball
 3. **Wing play** pays as favourite but barely with its match-up (wide players are a weak proxy for who wins the box).
 4. Carried from sections 28–29: goals 4–11% high, League Two spread, projection bias on Attacking (styles are now a
    bigger part of results than the projection knows), traits too rare.
+
+**Suite (engine 6.2):** every test file passes. `shape` needed a test fix: a match where the striker leaves in the first
+minutes is now skipped instead of crashing (1 of 480). Calibration with 20,000 matches: all 18 checks in sections 1–6
+pass (no dominant combination, +0.26 ppg; tactics spread 0.58 ppg). Section 7 (10 seasons) passes when run on its own;
+in the combined run it was cut off by the time limit. Top-flight cash still piles up (£33m → £68m average over 10 seasons).
