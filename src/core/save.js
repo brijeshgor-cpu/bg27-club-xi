@@ -127,6 +127,7 @@ export function migrate(data) {
     data.version = 9;
   }
   if (data.version < 10) { initFacilities(data.world); data.version = 10; } // v9 → v10: six facilities (infra.js); AI clubs at their division's usual commercial and hospitality level
+  if (data.version < 11) { data.fctl = null; data.version = 11; } // v10 → v11: financial control, budget moves and loans (strategy.js) start empty
   if (data.tactics?.style === 'Counter') data.tactics.style = 'Counter-attacking'; // engine 3.0 named the eight playing styles
   return data;
 }

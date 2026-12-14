@@ -633,7 +633,8 @@ p.oppnotes { padding-left: 0; }
 .fhealth .dots i { width: 7px; height: 7px; border-radius: 50%; background: var(--line); }
 .fhealth .dots i.on { background: var(--ink); }
 .fhealth.red .dots i.on { background: var(--red); }
-.seg.sm2 button { font-size: 13px; }
+.seg.sm2 { grid-auto-columns: auto; gap: 2px; }
+.seg.sm2 button { font-size: 12px; padding: 0 5px; letter-spacing: -0.2px; white-space: nowrap; }
 .fsec { display: flex; justify-content: space-between; font-size: 12px; font-weight: 700; color: var(--ink2); text-transform: uppercase; letter-spacing: .04em; margin: 12px 0 4px; }
 .fsec b { color: var(--ink); text-transform: none; letter-spacing: 0; font-size: 14px; }
 .fbar { padding: 6px 0; font-size: 15px; }
@@ -666,3 +667,5 @@ p.oppnotes { padding-left: 0; }
 .fdots { display: inline-flex; gap: 3px; margin-left: 6px; vertical-align: middle; }
 .fdots i { width: 7px; height: 7px; border-radius: 50%; background: var(--line); }
 .fdots i.on { background: var(--red); }
+.frange { width: 100%; accent-color: var(--red); margin: 6px 0 2px; }
+.fmove b, .floan b { font-weight: 700; }

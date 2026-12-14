@@ -225,6 +225,7 @@ function haggle(t, A, limit, dir, step = 0.45) {
 function feeBuy(c, t, p, action, offer, rng) {
   const seller = clubOf(c, t.other), cl = user(c);
   const A = action === 'accept' ? t.ask : r10k(+offer.fee || 0);
+  if (A > 0 && c.fctl?.stage >= 1) return { message: 'Financial restrictions: no transfer fees until the club\u2019s health recovers to Caution.' };
   if (A > cl.budget) return { message: `That is more than your budget (${fmtMoney(cl.budget)}).` };
   say(t, 'you', action === 'accept' ? `You accept ${fmtMoney(A)}.` : `You offer ${fmtMoney(A)}.`);
   const r = haggle(t, A, t.h.min, +1);
@@ -297,6 +298,7 @@ function loanIn(c, t, p, action, offer, rng) {
   void rng;
   const parent = clubOf(c, t.other), cl = user(c);
   const fee = action === 'accept' ? t.ask : r10k(+offer.fee || 0), share = action === 'accept' ? t.share : Math.max(0, Math.min(1, Math.round((+offer.share || 0) * 20) / 20));
+  if (fee > 0 && c.fctl?.stage >= 1) return { message: 'Financial restrictions: no loan fees until the club\u2019s health recovers to Caution.' };
   if (fee > cl.budget) return { message: `That is more than your budget (${fmtMoney(cl.budget)}).` };
   const budget = cl.wageBudget || wageBudgetFor(cl, c.world.players);
   if (wageBill(c) + p.wage * share > budget) return { message: `His wage share would take you over the board's limit of ${fmtMoney(budget)}/wk.` };

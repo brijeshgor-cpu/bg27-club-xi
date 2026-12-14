@@ -14,7 +14,8 @@ export function roundRobin(ids, rng) {
   return [...rounds, ...second];
 }
 
-export function table(clubIds, rounds) {
+/** The league table. `ded` maps club id → points deducted (finance F5: administration). */
+export function table(clubIds, rounds, ded = null) {
   const rows = new Map(clubIds.map(id => [id, { id, p: 0, w: 0, d: 0, l: 0, gf: 0, ga: 0, pts: 0, form: [] }]));
   for (const r of rounds) for (const f of r) {
     if (f.hg == null) continue;
@@ -25,6 +26,7 @@ export function table(clubIds, rounds) {
     else if (f.hg < f.ag) { a.w++; h.l++; a.pts += 3; h.form.push('L'); a.form.push('W'); }
     else { h.d++; a.d++; h.pts++; a.pts++; h.form.push('D'); a.form.push('D'); }
   }
+  if (ded) for (const [id, n] of Object.entries(ded)) { const r = rows.get(id); if (r) { r.pts -= n; r.ded = n; } }
   return [...rows.values()].map(r => ({ ...r, gd: r.gf - r.ga, form: r.form.slice(-5) }))
     .sort((x, y) => y.pts - x.pts || y.gd - x.gd || y.gf - x.gf || x.id.localeCompare(y.id));
 }
