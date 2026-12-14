@@ -81,7 +81,7 @@ export function teamRatings(onPitch, home = false) {
  */
 export const STYLE_EDGE = {
   Possession: (R, O) => R.passing - O.passing, 'Tiki-taka': (R, O) => R.passing - O.passing,
-  Gegenpressing: (R, O) => R.stamina - O.stamina, 'Counter-attacking': (R, O) => R.atkPace - O.defPace - 4,
+  Gegenpressing: (R, O) => (R.stamina - O.stamina) * 0.5 + (R.stamina - O.passing) * 0.5, 'Counter-attacking': (R, O) => R.atkPace - O.defPace - 4,
   Direct: (R, O) => R.att - O.def, 'Wing play': (R, O) => R.wide - O.wide, 'Low block': (R, O) => O.mid - R.mid,
 };
 export const styleEdge = (R, O, style) => (R && O && STYLE_EDGE[style] ? Math.max(-1, Math.min(1, STYLE_EDGE[style](R, O) / 4)) : 0);
