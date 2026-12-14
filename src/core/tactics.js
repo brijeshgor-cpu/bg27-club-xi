@@ -73,7 +73,8 @@ export function teamRatings(onPitch, home = false) {
  * benefit (movement, the counter-press, compactness, the break...) grows with your edge in that contest and fades when
  * you are on the wrong side of it, while its costs stay the same. -1..1, 0 = an even contest.
  *   Possession, Tiki-taka   your passing against theirs: can you keep it from them?
- *   Gegenpressing           your stamina against theirs: can you out-run them for 90 minutes?
+ *   Gegenpressing           your stamina against theirs and against their passing (6.3): out-run them, and press sides
+ *                           whose first touch lets them down
  *   Counter-attacking       your forwards' pace against their defenders' (forwards are usually about 4 quicker)
  *   Direct                  your attack against their defence: do your forwards win the long ball?
  *   Wing play               your wide players against theirs
@@ -102,8 +103,8 @@ const P = { Low: 0, Medium: 1, High: 2 };
  * Tiki-taka × their High press; Tiki-taka and Possession × ln(own passing/62); High press and Gegenpressing ×
  * ln(their passing/62); Wing play × wide quality; Counter-attacking × ln(atkPace/66).
  */
-const PX = {buildup: [-0.736, 1.388, 0.608, 0.247, 0.735, -0.204, 0.074, -0.002, -0.000, 0.083, -0.053, 0.091, -0.007, -0.037, -0.007, 0.059, 0.002, -0.009, -0.268, 0.375, -0.062, 0.011, 0.145, -0.014, 0.034, 0.040, -0.022, 0.047, 0.203, -0.002, -0.002, 0.127, -0.008, -0.050, -0.016, -0.038, 0.002, -0.011, -0.019, 0.346, 0.195, 0.058, 0.364, 0.168, 0.321], direct: [-1.910, 1.482, 1.065, 0.119, 1.416, -0.279, 0.514, -0.243, -0.164, 0.324, 0.130, 0.224, -0.044, -0.119, 0.013, 0.223, 0.006, -0.006, 0.037, -0.206, 0.018, 0.026, 0.048, 0.101, 0.030, -0.025, 0.067, 0.041, -0.001, -0.015, -0.013, 0.143, -0.010, -0.111, 0.018, -0.020, 0.009, -0.094, -0.090, 0.753, 0.161, 0.216, 0.512, 0.675, 0.182], counter: [-3.084, 0.597, 0.765, 0.299, 1.445, -0.255, 0.469, -0.461, -0.153, 0.096, 0.155, 0.141, -0.089, -0.010, -0.052, -0.127, 0.003, -0.029, -0.321, 0.204, -0.143, -0.059, 0.422, -0.022, 0.077, -0.074, -0.281, -0.065, 0.493, 0.008, -0.072, 0.048, 0.096, 0.186, 0.053, -0.046, 0.089, 0.230, 0.080, 0.334, 0.841, 0.390, -0.053, -0.173, 0.327], press: [-2.133, 1.491, 0.685, 0.473, 1.015, -0.210, 0.311, -0.171, -0.063, 0.311, 0.018, 0.088, -0.058, -0.391, -0.211, 0.358, 0.034, 0.013, -0.158, 0.367, -0.336, -0.302, 0.183, 0.164, 0.165, 0.028, -0.099, 0.047, 0.149, -0.053, 0.050, 0.073, 0.011, -0.041, -0.123, -0.021, 0.018, 0.092, 0.006, -0.685, -0.150, -0.076, -0.511, -0.059, -0.240], setpiece: [-1.075, 0.628, 0.490, 0.219, 0.322, -0.164, 0.075, -0.165, 0.009, 0.062, -0.005, 0.040, -0.065, -0.079, -0.056, 0.071, 0.040, -0.048, -0.131, 0.146, -0.071, 0.011, 0.061, -0.017, 0.035, 0.009, -0.086, -0.208, 0.293, -0.017, 0.022, 0.023, 0.014, -0.050, -0.040, 0.050, -0.042, 0.003, -0.043, -0.577, -0.084, 0.078, -0.447, -0.657, -0.228]};
-const PP = [0.000, -0.054, 0.348, 0.011, -0.070, 0.150, 0.018, -0.017, -0.051, -0.088, -0.040, -0.045, -0.036, 0.026, 0.027, -0.028, -0.033];
+const PX = {buildup: [-0.705, 1.381, 0.647, 0.310, 0.670, -0.206, 0.083, 0.074, 0.036, -0.010, -0.091, 0.006, 0.046, -0.077, -0.017, 0.051, 0.020, -0.035, -0.220, 0.349, -0.085, -0.034, 0.068, -0.031, 0.023, -0.008, -0.030, 0.020, 0.163, -0.021, 0.015, 0.079, -0.066, 0.023, 0.023, 0.007, -0.016, -0.059, -0.066, 0.229, 0.001, 0.100, 0.222, 0.007, 0.001, 0.033, -0.029], direct: [-1.871, 1.720, 0.801, 0.084, 1.360, -0.351, 0.455, -0.196, -0.134, 0.286, -0.002, 0.217, -0.101, -0.113, -0.026, 0.243, 0.043, -0.062, 0.037, -0.195, -0.038, 0.052, 0.030, 0.136, -0.005, -0.001, 0.052, 0.043, -0.048, -0.027, -0.009, 0.194, 0.030, -0.092, -0.041, 0.063, -0.064, -0.110, -0.176, 0.463, 0.275, 0.313, 0.441, 0.503, 0.486, 0.068, -0.043], counter: [-3.063, 0.584, 0.956, 0.280, 0.285, -0.354, 0.501, -0.746, -0.108, 0.028, 0.228, 0.171, -0.065, 0.034, -0.041, -0.162, 0.068, -0.037, -0.289, 0.190, -0.231, -0.172, 0.104, -0.204, 0.008, -0.220, -0.266, -0.014, 0.449, -0.010, 0.003, -0.102, -0.038, 0.009, -0.013, 0.090, -0.025, 0.287, -0.128, 0.297, 0.481, 0.038, 0.465, -0.100, 0.517, 0.080, -0.007], press: [-2.229, 1.420, 0.641, 0.310, 0.747, -0.163, 0.347, -0.093, -0.004, 0.259, 0.043, 0.120, -0.010, -0.302, -0.243, 0.330, -0.000, -0.043, -0.119, 0.371, -0.342, -0.259, 0.215, 0.182, 0.188, 0.054, 0.009, 0.063, 0.177, -0.053, 0.041, 0.089, -0.099, 0.036, -0.058, -0.031, 0.041, -0.045, 0.000, -0.366, -0.302, -0.316, -0.774, -0.322, -0.359, 0.077, 0.041], setpiece: [-1.079, 0.206, 0.630, 0.164, 0.588, -0.162, 0.044, -0.114, 0.033, 0.050, 0.007, 0.027, 0.003, -0.040, -0.021, 0.106, -0.005, -0.033, -0.147, 0.160, -0.080, -0.009, 0.024, -0.089, -0.005, 0.010, -0.137, -0.198, 0.260, -0.017, 0.015, 0.012, 0.082, 0.072, 0.027, 0.005, 0.025, 0.132, 0.007, -0.402, -0.413, 0.102, -0.126, -0.087, 0.007, 0.037, -0.029]};
+const PP = [0.000, 0.038, 0.178, 0.015, -0.070, 0.134, -0.001, -0.014, -0.022, -0.083, -0.033, -0.049, -0.032, 0.020, 0.028, -0.030, -0.104];
 
 const STY = OPTIONS.style.slice(1), ND = 13;
 const dummies = t => [t.mentality === 'Defensive', t.mentality === 'Attacking', ...STY.map(k => t.style === k), t.press === 'Low', t.press === 'High', t.width === 'Narrow', t.width === 'Wide'].map(Number);
@@ -115,7 +116,8 @@ export function features(A, ta, B, tb) {
     ...o, ...q,
     ctr * q[1], ctr * q[0], ctr * is(tb, 'Low block'), is(ta, 'Direct') * q[10], o[12] * q[11], o[11] * q[12],
     is(ta, 'Possession') * q[10], is(ta, 'Tiki-taka') * q[10], is(ta, 'Tiki-taka') * lp, is(ta, 'Possession') * lp,
-    o[10] * lq, is(ta, 'Gegenpressing') * lq, is(ta, 'Wing play') * Math.log(Math.max(30, A.wide) / 60), ctr * Math.log(Math.max(35, A.atkPace) / 66)];
+    o[10] * lq, is(ta, 'Gegenpressing') * lq, is(ta, 'Wing play') * Math.log(Math.max(30, A.wide) / 60), ctr * Math.log(Math.max(35, A.atkPace) / 66),
+    styleEdge(A, B, ta.style), styleEdge(B, A, tb.style)]; // 6.3: the style match-ups (both sides)
 }
 const dot = (w = [], x) => { let v = 0; for (let i = 0; i < w.length; i++) v += w[i] * x[i]; return v; };
 /** Share of possession side A can expect against B. */
@@ -208,10 +210,10 @@ export function assess(R, t, opp, to, fam) {
     if (to?.mentality === 'Attacking') pros.push('Opponent attacks in numbers, leaving space to break into.');
     if (to?.mentality === 'Defensive' || to?.style === 'Low block') cons.push('Opponent sits deep, so there is little space to counter into.');
   }
-  if (t.style === 'Gegenpressing') { pros.push('Wins the ball back quickly, close to their goal.'); cons.push(R.stamina < 63 ? `Stamina (${R.stamina.toFixed(0)}) is low for constant pressing.` : 'Very tiring; space behind if the press is beaten.'); }
+  if (t.style === 'Gegenpressing') { pros.push('Wins the ball back quickly, close to their goal.'); if (opp && opp.passing < R.stamina - 2) pros.unshift(`Their passing (${opp.passing.toFixed(0)}) is poor under pressure: your press (stamina ${R.stamina.toFixed(0)}) will force mistakes.`); else if (opp && opp.passing > R.stamina + 3) cons.unshift(`They pass well (${opp.passing.toFixed(0)}): they will play through your press.`); cons.push(R.stamina < 63 ? `Stamina (${R.stamina.toFixed(0)}) is low for constant pressing.` : 'Very tiring; space behind if the press is beaten.'); }
   if (t.style === 'Wing play') (R.wideCount >= 3 && R.wide >= 60 ? pros : cons).push(R.wideCount >= 3 && R.wide >= 60 ? 'Good wide players to deliver crosses.' : 'Shape or wide players do not suit wing play.');
   if (t.style === 'Low block') {
-    pros.push('Compact and deep; saves energy.'); cons.push('Invites pressure and creates little.');
+    pros.push('Compact and deep, and quick to break into the space they leave; saves energy.'); cons.push('Invites pressure and creates little from its own possession.');
     if (opp) { const e = styleEdge(R, opp, t.style); if (e >= 0.25) pros.unshift(`Their midfield (${opp.mid.toFixed(0)}) is stronger than yours (${R.mid.toFixed(0)}): you lose little by sitting deep.`); else if (e <= -0.25) cons.unshift(`Your midfield (${R.mid.toFixed(0)}) is the stronger one (${opp.mid.toFixed(0)}): sitting deep gives that away.`); }
   }
   if (t.press === 'High') { pros.push('Forces turnovers high up the pitch.'); cons.push(R.stamina < 64 ? `Squad stamina (${R.stamina.toFixed(0)}) is low; expect heavy late fatigue.` : 'Drains fitness faster; rotation will matter.'); }
