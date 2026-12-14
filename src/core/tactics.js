@@ -198,15 +198,20 @@ export function assess(R, t, opp, to, fam) {
     if (to?.press === 'High') cons.push('Opponent presses high, which disrupts short build-up.');
     if (to?.style === 'Low block') cons.push('They will sit deep; patient passing can turn sterile.');
   }
+  if (t.style === 'Direct' && opp) { const e = styleEdge(R, opp, t.style); if (e >= 0.25) pros.push(`Your attack (${R.att.toFixed(0)}) beats their defence (${opp.def.toFixed(0)}) to the long ball.`); else if (e <= -0.25) cons.push(`Their defence (${opp.def.toFixed(0)}) will win most long balls against your attack (${R.att.toFixed(0)}).`); }
   if (t.style === 'Direct') { pros.push('Bypasses midfield pressure; players up for the second ball.'); cons.push('Lower passing accuracy and less control.'); if (to?.press === 'High') pros.push('Long balls exploit the space behind their high press.'); }
   if (t.style === 'Counter-attacking') {
-    (R.atkPace >= 64 ? pros : cons).push(R.atkPace >= 64 ? `Quick forwards (pace ${R.atkPace.toFixed(0)}) make breaks dangerous.` : `Forwards lack pace (${R.atkPace.toFixed(0)}) for counter-attacking.`);
+    const e = opp ? styleEdge(R, opp, t.style) : null, quick = e != null ? e >= 0 : R.atkPace >= 64;
+    (quick ? pros : cons).push(e != null ? (quick ? `Your forwards (pace ${R.atkPace.toFixed(0)}) are quicker than their defenders (${opp.defPace.toFixed(0)}): breaks will hurt.` : `Their defenders (pace ${opp.defPace.toFixed(0)}) can match your forwards (${R.atkPace.toFixed(0)}): breaks will fizzle.`) : quick ? `Quick forwards (pace ${R.atkPace.toFixed(0)}) make breaks dangerous.` : `Forwards lack pace (${R.atkPace.toFixed(0)}) for counter-attacking.`);
     if (to?.mentality === 'Attacking') pros.push('Opponent attacks in numbers, leaving space to break into.');
     if (to?.mentality === 'Defensive' || to?.style === 'Low block') cons.push('Opponent sits deep, so there is little space to counter into.');
   }
   if (t.style === 'Gegenpressing') { pros.push('Wins the ball back quickly, close to their goal.'); cons.push(R.stamina < 63 ? `Stamina (${R.stamina.toFixed(0)}) is low for constant pressing.` : 'Very tiring; space behind if the press is beaten.'); }
   if (t.style === 'Wing play') (R.wideCount >= 3 && R.wide >= 60 ? pros : cons).push(R.wideCount >= 3 && R.wide >= 60 ? 'Good wide players to deliver crosses.' : 'Shape or wide players do not suit wing play.');
-  if (t.style === 'Low block') { pros.push('Compact and deep; saves energy.'); cons.push('Invites pressure and creates little.'); }
+  if (t.style === 'Low block') {
+    pros.push('Compact and deep; saves energy.'); cons.push('Invites pressure and creates little.');
+    if (opp) { const e = styleEdge(R, opp, t.style); if (e >= 0.25) pros.unshift(`Their midfield (${opp.mid.toFixed(0)}) is stronger than yours (${R.mid.toFixed(0)}): you lose little by sitting deep.`); else if (e <= -0.25) cons.unshift(`Your midfield (${R.mid.toFixed(0)}) is the stronger one (${opp.mid.toFixed(0)}): sitting deep gives that away.`); }
+  }
   if (t.press === 'High') { pros.push('Forces turnovers high up the pitch.'); cons.push(R.stamina < 64 ? `Squad stamina (${R.stamina.toFixed(0)}) is low; expect heavy late fatigue.` : 'Drains fitness faster; rotation will matter.'); }
   if (t.press === 'Low') { pros.push('Saves energy and protects the space behind.'); cons.push('Concedes territory and possession.'); }
   if (t.width === 'Wide') (R.wideCount >= 3 && R.wide >= 62 ? pros : cons).push(R.wideCount >= 3 && R.wide >= 62 ? 'Strong wide players stretch the defence.' : 'Formation or wide players are not suited to playing wide.');
