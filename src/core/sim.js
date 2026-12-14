@@ -270,6 +270,7 @@ export function moveAll(st, dt) {
       let k = inPoss ? (age < 8 && !BACK.has(pl.role) ? 1 : 0.8) : 0.9;
       // Just lost it: how quickly the players ahead of the ball get back depends on how committed the side is.
       if (!inPoss && age < 7 && (!BACK.has(pl.role) || pl.run === 'invert' && pl.role === 'FB' || wingK && (pl.role === 'FB' || pl.role === 'WB') && pl.run !== 'stay')) k *= lag; // an inverted full-back is caught inside too, and so is one who has bombed on
+      if (!inPoss && st.pos?.cpw && age < 5) k *= 1 - 0.3 * Math.min(1.5, st.pos.cpw); // 6.1b: caught out of shape by a counter-press win, they are slow to get back
       const mk = pl.mk;
       if (pl.spT > st.t && !pl.pr) { pl.tx = pl.x; pl.ty = pl.y; pl.tk = 1; continue; } // holding a set-piece position
       if (pl.pr) { pl.tx = st.bx + (gx - st.bx) * 0.012; pl.ty = st.by + (0.5 - st.by) * 0.03; k = 1; }
@@ -445,7 +446,7 @@ function oppCtx(st, o, side) {
   // A side sitting in a compact block (low press, defensive mentality) is better organised near its own goal.
   const blockK = (o.tactics.press === 'Low' ? 1.45 : o.tactics.press === 'High' ? 0.84 : 1) * (o.tactics.mentality === 'Defensive' ? 1.18 : 1) * sty(o).block;
   // 6.1b: a long spell on the ball wears the defence down (Possession, Tiki-taka); a counter-press win leaves it out of shape (Gegenpressing).
-  const A = st.sides[side], age = st.pos ? st.t - st.pos.t : 0, wear = sty(A).wear * 0.1 * clamp((age - 12) / 25), cpw = st.pos?.cpw && age < 6 ? 0.18 * Math.min(1.5, st.pos.cpw) : 0;
+  const A = st.sides[side], age = st.pos ? st.t - st.pos.t : 0, wear = sty(A).wear * 0.3 * clamp((age - 12) / 25), cpw = st.pos?.cpw && age < 6 ? 0.18 * Math.min(1.5, st.pos.cpw) : 0;
   const org = sty(o).org * (1 - wear) * (1 - cpw);
   for (let i = 0; i < n; i++) {
     const q = o.onPitch[i];
@@ -683,7 +684,7 @@ function cross(st, s, o, c, corner) {
   const inD = o.onPitch.filter(q => q.role !== 'GK' && dist(q.x, q.y, tx, ty) < R + 1);
   const gk = keeper(o);
   const W = corner ? 0 : sty(s).wing; // 6.1b: wingers holding the touchline cross with time, and the box is stretched
-  const quality = clamp(0.25 + eff(st, c, 'pas') / 200 + (corner ? 0.1 : 0) + 0.05 * W, 0.2, 0.85);
+  const quality = clamp(0.25 + eff(st, c, 'pas') / 200 + (corner ? 0.1 : 0) + 0.08 * W, 0.2, 0.85);
   st.bx = tx; st.by = ty;
   if (!rng.chance(quality) || !inA.length) {
     st.hooks.frame('cross', { f: c, z: 1, bad: true });
@@ -695,7 +696,7 @@ function cross(st, s, o, c, corner) {
     setPoss(st, o.idx, gk, 'gk'); return;
   }
   const air = (q, def) => (def ? eff(st, q, 'hea') * 0.5 + eff(st, q, 'str') * 0.25 + eff(st, q, 'ant') * 0.25 : eff(st, q, 'hea') * 0.6 + eff(st, q, 'str') * 0.25 + eff(st, q, 'ant') * 0.15) * airW(q);
-  const A = inA.reduce((t, q) => t + air(q, false), 0), D = inD.reduce((t, q) => t + air(q, true), 0) * 1.25 * (1 - 0.08 * Math.min(2.5, W));
+  const A = inA.reduce((t, q) => t + air(q, false), 0), D = inD.reduce((t, q) => t + air(q, true), 0) * 1.25 * (1 - Math.min(0.3, 0.12 * W));
   st.last = { pl: c, t: st.t, cross: true };
   if (rng.chance(A / (A + D + 1e-6))) {
     const h = rng.weighted(inA, q => air(q, false));
