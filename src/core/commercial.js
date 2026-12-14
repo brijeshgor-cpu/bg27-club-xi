@@ -20,7 +20,7 @@ export const TV_PICKS = [3, 2, 1, 1], TV_FEE = [120000, 25000, 10000, 8000]; // 
 export const PARA = [0.5, 0.25]; // parachute: share of the TV money lost, in the first and second season down
 const TV_EVERY = 4, LEAGUE = 38; // an instalment every fourth league round: 10 a season
 
-export const COMM = [5.0e6, 2.6e6, 2.1e6, 2.2e6]; // a typical club's commercial value with every slot filled
+export const COMM = [5.0e6, 2.7e6, 2.3e6, 2.0e6]; // a typical club's commercial value with every slot filled
 export const SLOTS = [
   { k: 'shirt', label: 'Main shirt sponsor', share: 0.42, fans: 0 },
   { k: 'kit', label: 'Kit supplier', share: 0.22, fans: 0 },
@@ -123,7 +123,7 @@ export function commercialStart(c) {
       out.push(...open.map(sl => sl.k));
     } else {
       const rng = stream(c.seed, c.season, 'sponsor-ai', cl.id);
-      for (const sl of open) cm.deals.push({ slot: sl.k, name: sponsorName(rng, sl.k, used), g: round(commValue(cl) * sl.share), bonus: null, from: c.season, to: c.season + rng.int(0, 2) });
+      for (const sl of open) cm.deals.push({ slot: sl.k, name: sponsorName(rng, sl.k, used), g: round(commValue(cl) * sl.share), bonus: null, from: c.season, to: c.season + rng.int(0, 1) });
       cm.offers = null;
     }
   }

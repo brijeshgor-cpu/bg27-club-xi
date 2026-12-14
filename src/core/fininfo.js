@@ -53,6 +53,7 @@ export function forecast(c) {
     gate: homes * gatePer, stix: stSold(c, club) ? 0 : stYear, sponsor: weeksLeft * sponsor, tv: inst * tvShare / instalments() + feesLeft * TV_FEE[d], wages: -weeksLeft * wages,
     prize: prizeMoney(d, pos), summer: -SUMMER_WEEKS * wages, // both are paid at the end of the season
   };
+  for (const k of Object.keys(parts)) parts[k] = Math.round(parts[k]);
   const change = Object.values(parts).reduce((t, v) => t + v, 0);
   return { now: Math.round(club.balance), end: Math.round(club.balance + change), change, parts, pos, div: d, gatePer, homes, weeksLeft, wages, sponsor, comm, tvYear, stYear, inst, feesLeft, holders: H };
 }
