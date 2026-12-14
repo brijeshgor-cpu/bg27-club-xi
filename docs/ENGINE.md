@@ -1,7 +1,7 @@
 # BG27 Club XI match engine: audit, baseline and realism work
 
-Engine version **6.2** (`ENGINE_VERSION` in `src/core/engine.js`). Bump it with any change meant to move results.
-Phase 6 (engine 6.0, calibration pass on the finished game) is section 28; the style match-ups (engine 6.1) are section 29 and the stacked style payoffs (engine 6.2) section 30, at the end.
+Engine version **6.3** (`ENGINE_VERSION` in `src/core/engine.js`). Bump it with any change meant to move results.
+Phase 6 (engine 6.0, calibration pass on the finished game) is section 28; the style match-ups (engine 6.1) are section 29 the stacked style payoffs (engine 6.2) section 30, and the engine 6.3 balance pass section 31, at the end.
 Phase 4 (engine 4.0, contextual play: 4a sections 16–20, 4b sections 21–23) is at the end of this file, after Phase 3 (engine 3.0, tactical realism) and Phase 2 (engine 2.0); sections 1–6 are the
 Phase 1 audit of engine 1.0, kept as the baseline.
 
@@ -849,3 +849,56 @@ Gegenpressing (−0.13*), the sides that pull a deep block apart or win the ball
 minutes is now skipped instead of crashing (1 of 480). Calibration with 20,000 matches: all 18 checks in sections 1–6
 pass (no dominant combination, +0.26 ppg; tactics spread 0.58 ppg). Section 7 (10 seasons) passes when run on its own;
 in the combined run it was cut off by the time limit. Top-flight cash still piles up (£33m → £68m average over 10 seasons).
+
+# Engine 6.3: balance pass
+
+## 31. Gegenpressing, Low block, Wing play, traits, goals and the projection
+
+One tuning pass per item, one verification run (`stylegrid 6000`, `experiments`, `baseline 2500`, the full suite).
+
+**Gegenpressing.** Diagnosis: with Balanced and Gegenpressing on the same 80 matches, Gegenpressing won the ball back
+quickly no more often (25.8 against 26.1 regains within 5 s a match) and lost 0.2 xG for: the swarm was all cost. Changes
+(`sim.js`): the counter-press springs only when the nearest presser is within 2.8 m (`s._cpOn`), and only then does the
+line squeeze up (0.05 × cp); a pass played out of the swarm fails more (pressure term × (1 + 0.8 cp × poorer passer
+factor), `C.sw`); a tackle in the swarm is likelier against a poor first touch. Match-up (`tactics.js`): half your
+stamina against theirs, half your stamina against their passing. Result: xG level with Balanced on the same matches
+(1.43 / 1.11 against 1.43 / 1.10), +0.02 against Balanced overall; still **no match-up slope** (−0.01 / +0.04 / +0.03).
+
+**Low block.** A compact block (`compact(s)`, 0–1 from its `block`) resists Possession's and Tiki-taka's stretching (× (1 −
+0.6 compact)) and keeps its numbers in the box against Wing play's crosses. Tuning pass: `trans` 0.9 → 1.15 and on the
+match-up gain list: it breaks into the space a dominant side leaves. Result: −0.10* → −0.03 overall, **underdog +0.13***
+(was +0.07), favourite −0.07; edge thirds −0.10* / −0.07 / +0.07.
+
+**Wing play.** Its delivery bonus now scales with the crosser's passing (× pas/65, 0.6–1.4). Result: +0.02, favourite
++0.10; slope still weak (+0.01 / +0.02 / +0.04).
+
+| Style vs Balanced (stylegrid 6000) | all | underdog | even | favourite | edge thirds |
+|---|---|---|---|---|---|
+| Possession | +0.08* | +0.08 | +0.06* | +0.16* | +0.06 / +0.00 / +0.16* |
+| Tiki-taka | +0.04 | +0.01 | +0.02 | +0.19* | +0.01 / −0.05 / +0.15* |
+| Gegenpressing | +0.02 | +0.01 | +0.02 | +0.01 | −0.01 / +0.04 / +0.03 |
+| Counter-attacking | +0.01 | −0.05 | −0.01 | +0.14* | −0.09* / +0.03 / +0.08* |
+| Direct | +0.04 | +0.04 | +0.03 | +0.04 | +0.03 / +0.06 / +0.03 |
+| Wing play | +0.02 | +0.03 | +0.01 | +0.10 | +0.01 / +0.02 / +0.04 |
+| Low block | −0.03 | +0.13* | −0.06* | −0.07 | −0.10* / −0.07 / +0.07 |
+
+**Traits.** Flair wins 12% more of the dribbles it tries (it was a slight net cost); Big-moment starts at 70' (was 75')
+and finishes 10% better late in a close game. `EXP=Traits experiments 3000`: every points effect within ±0.03, n.s.;
+each trait shows in its own statistic (Hot-head +0.16 yellows*, Tireless +1.5 fitness at full time*). Recorded as small
+by design: one player's trait is a nudge, not a result changer.
+
+**Goals.** `baseline 2500` had goals 5–10% high in every division (Premier 3.09 against 2.94, Championship 2.81
+against 2.55). `xg0` −1.78 → −1.83 brought every division within 3% but draws to about 28% (top of the band), so the pass
+takes half the step: **−1.81**. Favourites still lose a little too often in the top three divisions.
+
+**Projection.** Two new inputs, your style's match-up edge and theirs. Refit (`fit-projection 12000`): held-out xG 1.336
+actual, 1.332 refit (was 1.380), r 0.550 (was 0.542). The Attacking bias is gone: on the same 1,200 matches played
+Balanced and Attacking, xG for +0.31 actual against +0.30 forecast (xG against +0.26 / +0.32); Defensive overstates the
+loss of attack a little (−0.20 actual, −0.28 forecast).
+
+**Still wrong, in priority order:**
+1. **Gegenpressing** has no match-up slope; it is now level, not a loser.
+2. **Wing play** depends little on its match-up.
+3. **Possession** is +0.08* overall (strongest style); the calibration's dominance check is the guard.
+4. **League Two points spread** not re-measured this pass; favourites lose slightly too often (all but League Two).
+5. Money piling up at the top (`docs/FINANCE.md` section 9): next phase.

@@ -154,6 +154,7 @@ Every check in the suite passes. Known weaknesses:
 
 ## Changelog
 
+- **Engine 6.3: balance pass (results change).** Gegenpressing springs only when it can win the ball and forces rushed passes; Low block is a real underdog's tool, breaking quickly into the space left; Wing play is only as good as the delivery; Flair and Big-moment traits help a little more; goals about 3% lower; the forecast now knows the style match-ups. Details in `docs/ENGINE.md` section 31.
 - **Engine 6.2: stacked style payoffs.** Details in `docs/ENGINE.md` section 30.
   - Possession and Tiki-taka pull a defence apart over long spells; Wing play fills the box for crosses; Gegenpressing turns a quick win-back into a full break.
   - Five of seven styles now level with or better than Balanced on average, each with a clear best case (Tiki-taka +0.22 points a match as favourite); Low block loses to the sides that pull it apart.
