@@ -10,8 +10,8 @@ import { monthOf } from './calendar.js';
 /** Categories: [label, +1 income / −1 spending]. Keys match the season reviews written before the ledger existed. */
 export const CATS = {
   gate: ['Tickets', 1], stix: ['Season tickets', 1], extras: ['Food, drink & shop', 1], sponsor: ['Sponsorship', 1], tv: ['Broadcasting', 1], prize: ['League prize money', 1], cup: ['Cup prize money', 1],
-  sales: ['Player sales', 1], loanIn: ['Loan fees received', 1], otherIn: ['Other income', 1],
-  wages: ['Wages', -1], ops: ['Matchday costs', -1], upkeep: ['Stadium & facilities upkeep', -1], buys: ['Transfer fees', -1], loanOut: ['Loan fees paid', -1], invest: ['Investment', -1], otherOut: ['Other costs', -1],
+  sales: ['Player sales', 1], loanIn: ['Loan fees received', 1], otherIn: ['Other income', 1], borrow: ['Loans received', 1], owner: ['Owner funding', 1], writeoff: ['Debts written off', 1],
+  wages: ['Wages', -1], ops: ['Matchday costs', -1], upkeep: ['Stadium & facilities upkeep', -1], buys: ['Transfer fees', -1], loanOut: ['Loan fees paid', -1], invest: ['Investment', -1], otherOut: ['Other costs', -1], repay: ['Loan repayments', -1], interest: ['Loan interest', -1],
 };
 export const INCOME = Object.keys(CATS).filter(k => CATS[k][1] > 0), SPEND = Object.keys(CATS).filter(k => CATS[k][1] < 0);
 const KEEP_HIST = 25, KEEP_SNAP = 2; // seasons of totals kept for every club; seasons of itemised detail for yours

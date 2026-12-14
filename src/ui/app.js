@@ -13,6 +13,7 @@ import * as R from '../core/reports.js';
 import * as L from '../core/ledger.js';
 import * as MD from '../core/matchday.js';
 import * as CM from '../core/commercial.js';
+import * as ST from '../core/strategy.js';
 import * as WI from '../core/whatif.js';
 import { fitFor } from '../core/scouting.js';
 import { refereeOf, refereeLabel } from '../core/engine.js';
@@ -975,11 +976,30 @@ const A = {
   promote: d => { const c = S.career, p = P(d.id), cl = club(); if (cl.squad.length >= MAX_SQUAD) return; c.academy = c.academy.filter(x => x !== p.id); p.academyOf = null; p.clubId = cl.id; cl.squad.push(p.id); C.addNews(c, `${p.name} promoted from the academy.`, 'good'); S.sheet = null; toast(`${p.name} joins the first team`); autosave(); },
   invest: d => { // start a building project: a facility upgrade, or a stadium expansion option (d.i)
     const c = S.career, cl = club(), opt = d.k === 'stadium' ? IF.expansionOptions(cl)[+d.i] : null;
+    if (ST.restricted(c)) return toast('No new building work under financial restrictions');
     const p = IF.startProject(c.world, cl, d.k, opt);
     if (p.error) return toast(p.error);
     cl.budget = Math.max(0, cl.budget - p.cost);
     C.addNews(c, `Building work starts: ${d.k === 'stadium' ? `${p.label.toLowerCase()} taking capacity to ${p.to.toLocaleString('en-GB')}` : `${IF.FAC[d.k].label.toLowerCase()} to level ${p.to}`}, ready in ${p.weeks} weeks (${fmtMoney(p.cost)}).`, 'good');
     toast('Building work started'); autosave();
+  },
+  budgetMove: () => { // move money between the transfer and wage budgets (strategy.js)
+    const c = S.career, ui = (S.ui.fin ||= {}), m = ST.reallocate(c, ui.move || 0); ui.move = 0;
+    if (!m) return toast('Nothing to move');
+    C.addNews(c, `Budgets changed: ${m.weekly > 0 ? `${fmtMoney(m.weekly)}/wk more for wages, ${fmtMoney(-m.transfer)} less for transfers` : `${fmtMoney(m.transfer)} more for transfers, ${fmtMoney(-m.weekly)}/wk less for wages`}.`);
+    toast('Budgets updated'); autosave();
+  },
+  loanYrs: d => { (S.ui.fin ||= {}).loanYrs = +d.v; },
+  loanTake: d => {
+    const c = S.career, L = ST.borrow(c, +d.v, +d.y);
+    if (L.error) return toast(L.error);
+    C.addNews(c, `Loan agreed: ${fmtMoney(L.amount)} at ${(L.rate * 100).toFixed(1)}% over ${L.years} seasons, ${fmtMoney(L.pay)} a month.`);
+    toast('Loan agreed'); autosave();
+  },
+  loanRepay: () => {
+    const c = S.career, r = ST.repayLoan(c);
+    if (r.error) return toast(r.error);
+    C.addNews(c, `Loan repaid early, saving ${fmtMoney(r.saved)} in interest.`, 'good'); toast('Loan repaid'); autosave();
   },
   postTab: d => { S.post.tab = d.k; },
   whatIf: async () => {
@@ -1114,6 +1134,8 @@ document.addEventListener('click', async e => {
 document.addEventListener('change', e => {
   const k = e.target.dataset.change; if (!k) return;
   const tf = S.ui.tf;
+  if (k === 'budgetSlide') (S.ui.fin ||= {}).move = +e.target.value;
+  if (k === 'loanAmt') (S.ui.fin ||= {}).loanAmt = +e.target.value;
   if (k === 'tfSort') tf.sort = e.target.value; if (k === 'tfAge') tf.maxAge = +e.target.value; if (k === 'tfPrice') tf.maxPrice = +e.target.value;
   render();
 });

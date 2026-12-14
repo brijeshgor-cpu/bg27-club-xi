@@ -7,6 +7,7 @@ import { guaranteed, tvPicks, isInstalment, instalments, parachute, TV_SHARE, TV
 import { CUP_ROUNDS } from './cup.js';
 import { facilityUpkeep, stadiumUpkeep } from './infra.js';
 import { seasonBooks, totals, byMonth, CATS } from './ledger.js';
+import { loanDueThisSeason } from './strategy.js';
 import { monthOf, monthLabel, seasonLabel } from './calendar.js';
 import { DIVISIONS } from './gen.js';
 
@@ -54,6 +55,7 @@ export function forecast(c) {
   const parts = {
     gate: homes * gatePer, stix: stSold(c, club) ? 0 : stYear, sponsor: weeksLeft * sponsor, tv: inst * tvShare / instalments() + feesLeft * TV_FEE[d], upkeep: -inst * upkeepYear / instalments(), wages: -weeksLeft * wages,
     prize: prizeMoney(d, pos), summer: -SUMMER_WEEKS * wages, // both are paid at the end of the season
+    loan: -loanDueThisSeason(c, club),
   };
   for (const k of Object.keys(parts)) parts[k] = Math.round(parts[k]);
   const change = Object.values(parts).reduce((t, v) => t + v, 0);
@@ -61,13 +63,14 @@ export function forecast(c) {
 }
 
 /**
- * Financial health, from cash reserves and where the season is heading. A first version: Phase F5 adds debts,
- * commitments and consequences.
+ * Financial health, from cash reserves, loans and where the season is heading. strategy.js turns a run of bad
+ * months into consequences.
  */
 export const HEALTH = ['Critical', 'At risk', 'Caution', 'Stable', 'Excellent'];
 export function health(c) {
   const club = userClub(c), fc = forecast(c), wk = Math.max(1, fc.wages);
-  const reserveWeeks = club.balance / wk, recurring = running(fc).net;
+  // Outstanding loans count against reserves (at half: the money is still in the bank) and repayments against income.
+  const debt = club.debt?.bal || 0, reserveWeeks = (club.balance - debt * 0.5) / wk, recurring = running(fc).net - (club.debt ? club.debt.pay * instalments() : 0);
   let i, why;
   if (club.balance < 0 && fc.end < 0) { i = 0; why = 'The club is overdrawn and the season will end in the red.'; }
   else if (fc.end < 0) { i = 1; why = `The bank balance is on course to fall below zero by the summer (${money(fc.end)}).`; }

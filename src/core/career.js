@@ -12,20 +12,21 @@ import { outcomeProbs } from './review.js';
 import { trainRound, seasonAgeing, academyIntake, refresh } from './development.js';
 import { roundFinance, postGate, prizeMoney, weeklyWages, TICKET } from './finance.js';
 import { crowdFor, priceFor, fixtureKey, seasonStart, afterMatch, seasonEnd, sellSeasonTickets, stSold } from './matchday.js';
-import { initFacilities, buildWeeks, summerBuild, upkeepRound, benefit, FAC } from './infra.js';
-import { commercialStart, commercialRound, onTV, autoSign, payBonus, relegated, SLOT_LABEL, TV_FEE } from './commercial.js';
+import { initFacilities, buildWeeks, summerBuild, upkeepRound, benefit, FAC, projects, expansionOptions, startProject, upgradeCost, level as lvl } from './infra.js';
+import { commercialStart, commercialRound, onTV, autoSign, payBonus, relegated, SLOT_LABEL, TV_FEE, isInstalment } from './commercial.js';
 import { aiTransfers, WINDOW } from './transfers.js';
 import { wageBudgetFor, windowTick, closeWindow, loanReturns, contractExpiries, expiring, DEADLINE, HALF_SEASON, SEASON_OVER } from './negotiation.js';
 
 import { createCup, cupPending, userTie, advanceCup, tieWinner, cupFinish, CUP_ROUNDS, CUP_NAME } from './cup.js';
 
 import { moraleRound, trainingReport, devStart } from './reports.js';
-import { post, transfer, setClock, snapshot, itemise, finOf, noteCrowd } from './ledger.js';
+import { post, transfer, setClock, snapshot, itemise, finOf, noteCrowd, seasonBooks, totals } from './ledger.js';
 import { startReview, finishReview, storeReview, cupBoardBonus } from './season.js';
 import { startRep, seasonRepChange, sackLine, clubNeed, pickOffers, repTier, clamp } from './manager.js';
 import { adjust, boardRound } from './board.js';
+import { controlRound, loanRound, deductions, aiPlan } from './strategy.js';
 
-export const SAVE_VERSION = 10;
+export const SAVE_VERSION = 11;
 export { DIVISIONS };
 
 export function previewWorld(seed) { return generateWorld(seed); }
@@ -55,7 +56,7 @@ export const userClub = c => clubById(c, c.userClubId);
 export const clubById = (c, id) => c.world.clubs.find(x => x.id === id);
 export const squad = (c, id = c.userClubId) => clubById(c, id).squad.map(pid => c.world.players[pid]);
 export const divClubs = (c, d) => c.world.clubs.filter(x => x.division === d);
-export const divTable = (c, d) => table(divClubs(c, d).map(x => x.id), c.fixtures[d]);
+export const divTable = (c, d) => table(divClubs(c, d).map(x => x.id), c.fixtures[d], deductions(c));
 export const addNews = (c, text, kind = 'info') => { c.news.unshift({ text, kind, season: c.season, round: c.round }); c.news = c.news.slice(0, 30); };
 export const inWindow = c => WINDOW(c.round);
 
@@ -404,10 +405,12 @@ export function processRound(c, userRes) {
     const led = roundFinance(c.world, cl, c.world.players, g || null, hfx ? clubById(c, hfx.a)?.name : '');
     const com = commercialRound(c, cl, !!mfx, mfx ? clubById(c, mfx.h === cl.id ? mfx.a : mfx.h)?.name : '');
     upkeepRound(c.world, cl, c.season, c.round);
+    if (cl.debt && loanRound(c, cl, c.round)?.done && cl.id === club.id) addNews(c, 'The club loan has been paid off.', 'good');
     for (const p of buildWeeks(cl)) if (cl.id === club.id) projectNews(c, p);
     if (cl.id === club.id) summary.finance = { ...led, ...com };
   }
   if (live.has(club.id) && club.comm && club.comm.tvS !== c.season) { club.comm.tvS = c.season; addNews(c, `Live on TV: this week\u2019s match earned a \u00a3${Math.round(TV_FEE[d] / 1000)}k facility fee. The biggest games are picked for TV each round.`); }
+  if (isInstalment(c.round) && c.round > 0) controlRound(c); // monthly financial control (strategy.js)
   const satBefore = club.supp?.sat;
   supportersReact(c, lists.filter(fx => fx.hg != null), gates);
   matchdayNews(c, club, gates.get(club.id), satBefore);
@@ -607,22 +610,39 @@ export function endSeason(c) {
   setClock(c.world, c.season, 0);
   for (const cl of c.world.clubs) {
     if (cl.id === club.id) continue;
-    // Clubs in debt cut their highest earners.
-    while (cl.balance < 0 && cl.squad.length > 20) {
+    // Money first (strategy.js aiPlan): wages against last season's regular income.
+    const prev = seasonBooks(cl, c.season - 1), pc = prev?.cur || {};
+    const plan = aiPlan(cl, c.world.players, prev ? totals(pc).tin - (pc.sales || 0) - (pc.loanIn || 0) - (pc.borrow || 0) - (pc.owner || 0) - (pc.writeoff || 0) : 0);
+    // In debt: sell up to three of the highest earners; wages above 90% of income: sell one. A player nobody will buy
+    // is released, which saves his future wages but brings in no money.
+    const cuts = cl.balance < 0 ? 3 : plan.ratio > 0.9 ? 1 : 0;
+    for (let n = 0; n < cuts && cl.squad.length > 20 && (n === 0 || cl.balance < 0); n++) {
       const top = cl.squad.map(id => c.world.players[id]).sort((a, b) => b.wage - a.wage)[0];
       const buyer = c.world.clubs.filter(x => x.id !== cl.id && x.id !== club.id && x.balance > top.value * 2 && x.division <= cl.division).sort((a, b) => b.balance - a.balance)[0];
       cl.squad = cl.squad.filter(id => id !== top.id);
-      if (buyer) { buyer.squad.push(top.id); top.clubId = buyer.id; transfer(c.world, buyer, cl, top.value, 'buys', 'sales', `${top.name} (debt sale)`); }
-      else { top.clubId = null; c.world.freeAgents.push(top.id); post(c.world, cl, 'otherIn', top.wage * 20, `${top.name} released: wages saved`); } // pre-F5 rule, kept for now
+      if (buyer) { buyer.squad.push(top.id); top.clubId = buyer.id; transfer(c.world, buyer, cl, top.value, 'buys', 'sales', `${top.name} (${cl.balance < 0 ? 'debt' : 'wage'} sale)`); }
+      else { top.clubId = null; c.world.freeAgents.push(top.id); }
+    }
+    // Wages well inside income and cash to spare: replace the weakest player with a better signing.
+    if (plan.rich && cl.squad.length >= 24) {
+      const weak = cl.squad.map(id => c.world.players[id]).sort((a, b) => a.ovr - b.ovr || b.age - a.age)[0];
+      cl.squad = cl.squad.filter(id => id !== weak.id); weak.clubId = null; c.world.freeAgents.push(weak.id);
     }
     const need = Math.max(0, 24 - cl.squad.length);
-    const level = DIV_LEVEL[cl.division] + (cl.strength - DIV_LEVEL[cl.division]) * 0.5;
+    const level = DIV_LEVEL[cl.division] + (cl.strength - DIV_LEVEL[cl.division]) * 0.5 + (plan.rich ? 1.5 : 0);
     for (let i = 0; i < need; i++) {
       if (rng.chance(0.4)) { const p = academyIntake(cl, c.season, rng, 1)[0]; c.world.players[p.id] = p; cl.squad.push(p.id); continue; }
       const counts = {}; for (const id of cl.squad) { const q = c.world.players[id]; counts[q.pos] = (counts[q.pos] || 0) + 1; }
       const pos = Object.entries(MIX).sort((x, y) => (counts[x[0]] || 0) / x[1] - (counts[y[0]] || 0) / y[1])[0][0];
       const p = makePlayer(rng, { pos, target: level + 0.5 + Math.min(2.5, Math.max(0, cl.balance) / 25e6) + rng.normal(0, 3), age: rng.int(21, 29), season: c.season, clubId: cl.id });
       c.world.players[p.id] = p; cl.squad.push(p.id); post(c.world, cl, 'buys', -Math.round(p.value * 0.25), `${p.name} signed`);
+    }
+    // One building project a summer when the club can afford it: a bigger ground if last season sold out, otherwise
+    // the first facility below level 4 that costs under 15% of the bank balance (commercial ones first).
+    if (!projects(cl).length && cl.balance > 0) {
+      const occ = prev?.att?.n ? prev.att.sum / prev.att.n / prev.att.cap : 0, o = expansionOptions(cl)[0];
+      if (occ > 0.95 && o && o.cost < cl.balance * 0.3) startProject(c.world, cl, 'stadium', o);
+      else { const k = ['commercial', 'hospitality', 'training', 'medical', 'academy', 'scouting'].find(k => lvl(cl, k) < 4 && upgradeCost(cl, k) < cl.balance * 0.15); if (k) startProject(c.world, cl, k); }
     }
     cl.budget = Math.max(0, Math.round(cl.balance * 0.35 / 1e5) * 1e5);
   }
@@ -636,7 +656,7 @@ export function endSeason(c) {
     addNews(c, `${p.name} steps up from the academy to fill a squad gap.`);
   }
   while (club.squad.length < 18) { const p = academyIntake(club, c.season, rng, 1)[0]; c.world.players[p.id] = p; club.squad.push(p.id); }
-  club.budget = Math.max(0, Math.round(club.balance * 0.35 / 1e5) * 1e5);
+  club.budget = Math.max(0, Math.round(club.balance * 0.35 / 1e5) * 1e5); club.shift = 0; // budget moves last one season
   const wagePrev = club.wageBudget;
   // Reset for the new division, wage bill and stadium; raises the board granted carry over.
   club.wageBudget = Math.ceil(wageBudgetFor(club, c.world.players) * (1 + (club.wageBoost || 0)) / 5000) * 5000;
@@ -648,6 +668,7 @@ export function endSeason(c) {
   c.round = 0; c.scoutPoints = 3;
   setupSeason(c);
   ensureLineup(c);
+  controlRound(c, true); // financial control at the start of the season (strategy.js)
   if (!c.sacked) adjust(c, 'fresh', (55 - c.board.confidence) * 0.3);
   addNews(c, `Season ${c.season} begins. Board objective: ${c.board.objective.label}.`);
   const nextSquad = squad(c);
@@ -714,7 +735,7 @@ export function takeJob(c, clubId) {
     if (old.squad.length < 30) { p.clubId = old.id; old.squad.push(id); } else { p.clubId = null; c.world.freeAgents.push(id); }
   }
   const spell = c.spells?.at(-1); if (spell) Object.assign(spell, { endSeason: c.season, endRound: c.round });
-  c.academy = []; c.userClubId = nw.id; c.sacked = false; c.offers = null;
+  c.academy = []; c.userClubId = nw.id; c.sacked = false; c.offers = null; c.fctl = null; // a new club starts with a clean financial record
   c.results = []; c.lastSummer = null; c.trainReport = null; c.lineup = { xi: [], subs: [], captain: null };
   setClock(c.world, c.season, c.round); itemise(old, false, c.season); itemise(nw, true, c.season);
   c.board = { confidence: clamp(58 + (c.rep - offer.need) * 0.6, 45, 75), drivers: {}, reviews: [], asked: {} };

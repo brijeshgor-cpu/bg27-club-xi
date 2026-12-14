@@ -1,6 +1,6 @@
 // The Finance screen: Overview (balance, budgets, period totals, balance chart, insights, history, records),
 // Matchday (season tickets, ticket prices, expected crowds, supporters), Commercial (broadcasting and sponsorship
-// deals) and Infrastructure (facilities and investment). Finance F5 adds a Budgets tab.
+// deals), Facilities (stadium and facilities) and Budgets (budget moves, scenarios, risks, borrowing, restrictions).
 // All figures come from the ledger (core/ledger.js) via core/fininfo.js.
 import * as C from '../core/career.js';
 import * as F from '../core/fininfo.js';
@@ -8,6 +8,7 @@ import { CATS, INCOME, SPEND } from '../core/ledger.js';
 import * as IF from '../core/infra.js';
 import * as M from '../core/matchday.js';
 import * as CM from '../core/commercial.js';
+import * as ST from '../core/strategy.js';
 import { seasonLabel, dayLabel } from '../core/calendar.js';
 import { fmtMoney } from '../core/transfers.js';
 import { wageBill } from '../core/negotiation.js';
@@ -15,13 +16,13 @@ import { icon } from './icons.js';
 import { esc } from './util.js';
 
 const sign = v => (v > 0 ? '+' : '') + fmtMoney(v);
-const TABS = [['overview', 'Overview'], ['matchday', 'Matchday'], ['commercial', 'Commercial'], ['infra', 'Facilities']];
+const TABS = [['overview', 'Overview'], ['budgets', 'Budgets'], ['matchday', 'Matchday'], ['commercial', 'Commercial'], ['infra', 'Facilities']];
 const PERIODS = [['month', 'This month'], ['lastMonth', 'Last month'], ['season', 'This season'], ['lastSeason', 'Last season']];
 
 export function viewFinance(S, { header, nav }) {
   const c = S.career, ui = (S.ui.fin ||= { tab: 'overview', period: 'season' });
   const seg = `<div class="seg sm2" style="margin-bottom:12px">${TABS.map(([k, l]) => `<button class="${ui.tab === k ? 'on' : ''}" data-act="finTab" data-k="${k}">${l}</button>`).join('')}</div>`;
-  const body = ui.tab === 'infra' ? infra(c) : ui.tab === 'matchday' ? matchday(c, ui) : ui.tab === 'commercial' ? commercial(c) : overview(c, ui);
+  const body = ui.tab === 'budgets' ? budgets(c, ui) : ui.tab === 'infra' ? infra(c) : ui.tab === 'matchday' ? matchday(c, ui) : ui.tab === 'commercial' ? commercial(c) : overview(c, ui);
   return `${header({ title: 'Finance', back: 'finBack', help: 'finance' })}<main>${seg}${body}</main>${nav()}`;
 }
 
@@ -90,6 +91,77 @@ export function mountFinance(root) {
     };
     svg.addEventListener('pointermove', show); svg.addEventListener('pointerdown', show);
   }
+  // Budget slider: live read-out while dragging (the move itself needs the button).
+  const sl = root.querySelector('input[data-change="budgetSlide"]'), out = root.querySelector('.fmove');
+  if (sl && out) sl.addEventListener('input', () => { out.innerHTML = moveText(+sl.value, +sl.dataset.tb, +sl.dataset.wb, +sl.dataset.wl); });
+  const la = root.querySelector('input[data-change="loanAmt"]'), lo = root.querySelector('.floan');
+  if (la && lo) la.addEventListener('input', () => { lo.innerHTML = loanText(+la.value, +la.dataset.rate, +la.dataset.yrs, +la.dataset.left); });
+}
+
+const moveText = (v, tb, wb, wl) => v === 0 ? 'Drag to move money between the budgets.'
+  : `Transfer budget ${fmtMoney(tb)} \u2192 <b>${fmtMoney(tb - v * ST.WEEKS)}</b> \u00b7 wage budget ${fmtMoney(wb)} \u2192 <b>${fmtMoney(wb + v)}</b>/wk<br><span class="muted">${v > 0 ? `If the extra wages are used in full: ${fmtMoney(v * wl)} more spent by the summer (${wl} weeks).` : `${fmtMoney(-v * ST.WEEKS)} more to spend on fees; ${fmtMoney(-v)}/wk less room for new contracts.`}</span>`;
+const loanText = (amt, rate, yrs, left) => { const t = ST.loanTerms(amt, rate, yrs); return `${fmtMoney(amt)} over ${yrs} seasons at ${(rate * 100).toFixed(1)}%: <b>${fmtMoney(t.pay)}</b> a month (${t.n} payments) \u00b7 total ${fmtMoney(t.total)}, of which interest ${fmtMoney(t.interest)}<br><span class="muted">This season\u2019s forecast: +${fmtMoney(amt)} now, \u2212${fmtMoney(t.pay * Math.min(left, t.n))} in repayments by the summer.</span>`; };
+
+/** Budgets: health and consequences, the budget slider, three forecasts, commitments, risks and borrowing. */
+function budgets(c, ui) {
+  const cl = C.userClub(c), h = F.health(c), x = ST.ctl(c), R = ST.budgetRange(c), sc = ST.scenarios(c), cm = ST.commitments(c), rk = ST.risks(c), fc = F.forecast(c);
+  const wl = fc.weeksLeft + 14, v = Math.max(-R.down, Math.min(R.up, ui.move || 0));
+  const stage = x.stage >= 1 ? `<b class="red">Restrictions in force</b>: transfer budget frozen, wages capped at the current bill, no new building work or loans. They lift when health is back to Caution.`
+    : h.i === 0 ? `<b class="red">Critical for ${x.bad} month${x.bad === 1 ? '' : 's'}</b>. Two months in a row brings restrictions; four, emergency owner money (once every three seasons); six, administration and a ${ST.DEDUCTION}-point deduction.`
+    : h.i === 1 ? '<b>At risk</b>: no penalties yet, but the board is watching. Act before the balance goes below zero.' : 'No restrictions. The board checks the finances every month.';
+  const ded = c.fctl?.ded?.[c.season];
+  const top = `<div class="card"><div class="row between"><div class="sm muted">Financial health</div><div class="fhealth ${h.i <= 1 ? 'red' : ''}"><span class="dots">${[0, 1, 2, 3, 4].map(i => `<i class="${i <= h.i ? 'on' : ''}"></i>`).join('')}</span> ${h.label}</div></div>
+    <div class="sm" style="margin-top:6px">${esc(h.why)}</div><div class="sm muted" style="margin-top:6px">${stage}${ded ? ` <b class="red">${ded} points deducted this season.</b>` : ''}</div></div>`;
+  const slider = R.up || R.down ? `<input type="range" class="frange" min="${-R.down}" max="${R.up}" step="${ST.STEP}" value="${v}" data-change="budgetSlide" data-tb="${cl.budget}" data-wb="${R.wb}" data-wl="${wl}" aria-label="Move money between transfer and wage budgets">
+    <div class="row between sm muted"><span>\u2190 more for fees</span><span>more for wages \u2192</span></div>
+    <p class="sm fmove" style="min-height:40px">${moveText(v, cl.budget, R.wb, wl)}</p>
+    <button class="btn" data-act="budgetMove" ${v ? '' : 'disabled'}>Move ${fmtMoney(Math.abs(v * ST.WEEKS))} ${v >= 0 ? 'into wages' : 'into transfers'}</button>`
+    : `<p class="note">${ST.restricted(c) ? 'Budgets are frozen while restrictions are in force.' : 'Nothing to move: the transfer budget is empty and the wage budget is fully used.'}</p>`;
+  const bud = `<div class="h2">Budgets</div><div class="kv">
+    <div><span>Bank balance</span><b class="${cl.balance < 0 ? 'red' : ''}">${fmtMoney(cl.balance)}</b><span>the real money</span></div>
+    <div><span>Transfer budget</span><b>${fmtMoney(cl.budget)}</b></div>
+    <div><span>Wage budget</span><b>${fmtMoney(R.wb)}</b><span>a week</span></div>
+    <div><span>Committed wages</span><b class="${R.bill > R.wb ? 'red' : ''}">${fmtMoney(R.bill)}</b><span>a week</span></div>
+    <div><span>Room for new wages</span><b>${fmtMoney(Math.max(0, R.wb - R.bill))}</b><span>a week</span></div>
+    ${R.shift ? `<div><span>Moved this season</span><b>${R.shift > 0 ? '+' : '\u2212'}${fmtMoney(Math.abs(R.shift))}/wk</b><span>${R.shift > 0 ? 'into wages' : 'into transfers'}</span></div>` : ''}</div>
+    <div class="card" style="margin-top:10px">${slider}</div>
+    <p class="note">\u00a3${ST.WEEKS} of transfer budget buys \u00a31 a week of wage room (a year of wages), at the same rate both ways, so moving money back and forth never creates any. Budgets are limits on spending, not extra cash: everything is paid from the bank balance. Moves last until the summer, when the board sets new budgets. You cannot cut the wage budget below the wages you already pay.</p>`;
+  const cell = (s, f) => `<td class="num ${f(s) < 0 ? 'red' : ''}">${fmtMoney(f(s))}</td>`;
+  const scen = `<div class="h2">Season forecast: three cases</div><div class="card" style="overflow-x:auto"><table class="ledger"><thead><tr><th style="text-align:left"></th>${sc.map(s => `<th>${s.label}</th>`).join('')}</tr></thead><tbody>
+    <tr><td>Bank balance now</td>${sc.map(() => `<td class="num">${fmtMoney(fc.now)}</td>`).join('')}</tr>
+    <tr><td>Income to come</td>${sc.map(s => cell(s, s => s.income)).join('')}</tr>
+    <tr><td>Spending to come</td>${sc.map(s => cell(s, s => -s.spend)).join('')}</tr>
+    <tr><td>Finishing</td>${sc.map(s => `<td class="num">${C.ordinal(s.pos)}</td>`).join('')}</tr>
+    <tr class="net"><td>End of season</td>${sc.map(s => cell(s, s => s.end)).join('')}</tr></tbody></table>
+    <p class="note" style="margin-bottom:0">Conservative: crowds 12% down and four places lower. Optimistic: crowds 8% up and three places higher. None of them counts promotion, cup runs or player sales.</p></div>`;
+  const run = F.running(fc);
+  const com = `<div class="h2">Commitments</div><div class="kv">
+    <div><span>Regular profit or loss</span><b class="${run.net - (cl.debt ? cl.debt.pay * 10 : 0) < 0 ? 'red' : ''}">${sign(Math.round(run.net - (cl.debt ? cl.debt.pay * 10 : 0)))}</b><span>a normal season at today\u2019s levels</span></div>
+    <div><span>Wages on contract</span><b>${fmtMoney(cm.wages)}</b><span>after this season</span></div>
+    <div><span>Loan to repay</span><b>${cm.loan ? fmtMoney(cm.loan) : 'None'}</b>${cm.loan ? `<span>${fmtMoney(cm.loanBal)} borrowed still owed</span>` : ''}</div></div>
+    ${rk.length ? `<div class="h2">Risks</div><div class="card stack">${rk.map(t => `<div class="row" style="align-items:flex-start">${icon('pulse')}<span>${esc(t)}</span></div>`).join('')}</div>` : ''}`;
+  return `${top}${bud}${scen}${com}${loanBlock(c, cl, ui, fc)}`;
+}
+
+function loanBlock(c, cl, ui, fc) {
+  const L = cl.debt;
+  if (L) return `<div class="h2">Club loan</div><div class="kv">
+    <div><span>Borrowed</span><b>${fmtMoney(L.amount)}</b><span>${(L.rate * 100).toFixed(1)}% over ${L.years} seasons</span></div>
+    <div><span>Still owed</span><b>${fmtMoney(L.bal)}</b></div>
+    <div><span>Monthly payment</span><b>${fmtMoney(L.pay)}</b><span>${L.left} to go</span></div>
+    <div><span>Left to pay</span><b>${fmtMoney(L.pay * L.left)}</b><span>with interest</span></div></div>
+    <button class="btn" style="margin-top:10px" data-act="loanRepay" ${cl.balance < L.bal ? 'disabled' : ''}>Repay ${fmtMoney(L.bal)} now</button>
+    <p class="note">Repaying early costs nothing extra and saves ${fmtMoney(L.pay * L.left - L.bal)} of interest.</p>`;
+  const o = ST.loanOffer(c);
+  if (!o.ok) return `<div class="h2">Borrowing</div><p class="note">${esc(o.why)} Loans are optional: up to a season\u2019s regular income, one at a time, repaid monthly over two to five seasons.</p>`;
+  const yrs = ST.LOAN_TERMS.includes(ui.loanYrs) ? ui.loanYrs : 3, amt = Math.max(1e5, Math.min(o.max, ui.loanAmt || Math.round(o.max / 2 / 1e5) * 1e5)), left = fc.inst;
+  return `<div class="h2">Borrowing</div><div class="card">
+    <div class="row between sm"><span>Amount</span><span class="muted">up to ${fmtMoney(o.max)} (a season\u2019s regular income)</span></div>
+    <input type="range" class="frange" min="100000" max="${o.max}" step="100000" value="${amt}" data-change="loanAmt" data-rate="${o.rate}" data-yrs="${yrs}" data-left="${left}" aria-label="Loan amount">
+    <div class="seg sm2" style="margin:8px 0">${ST.LOAN_TERMS.map(y => `<button class="${y === yrs ? 'on' : ''}" data-act="loanYrs" data-v="${y}">${y} seasons</button>`).join('')}</div>
+    <p class="sm floan">${loanText(amt, o.rate, yrs, left)}</p>
+    <button class="btn" data-act="loanTake" data-v="${amt}" data-y="${yrs}">Borrow ${fmtMoney(amt)}</button></div>
+    <p class="note">Rate ${(o.rate * 100).toFixed(1)}% for a club rated ${esc(o.health)} (4.5% Excellent, 6% Stable). Repayments come off automatically each month of the season. Useful for building work that pays for itself; borrowing to pay wages only delays the problem.</p>`;
 }
 
 function forecastCard(fc) {
