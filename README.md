@@ -1,4 +1,4 @@
-# BG27 Club XI — Phase 1
+# BG27 Club XI
 
 Pick your team. Set your tactics. Build your legacy.
 
@@ -9,25 +9,32 @@ This is a mobile-first football management game in plain HTML, CSS and JavaScrip
 ```bash
 python3 -m http.server 8765   # any static server works; ES modules need http://, not file://
 open http://localhost:8765
-node test/calibrate.mjs 100000   # engine and world test suite (~4 min), writes test/results.txt
+tools/suite.sh                     # full suite in parallel (about 1 hour on 4 cores), logs in suite-out/
+node test/calibrate.mjs 20000 1-6   # match checks (calibration, tactics, fatigue, subs, attributes, determinism)
+node test/calibrate.mjs 0 7        # ten-season world run on its own (about 8 min)
+node test/calibrate.mjs 100000     # everything; only a full run writes test/results.txt
 ```
 
-## What is in Phase 1
+## What is in the game
 
 | Area | Status |
 |---|---|
-| Mobile-first UI (Home, Squad, Tactics, Transfers, League), dark mode, iPad/desktop two-column | Done |
-| Seeded world: 4 divisions × 20 clubs, ~25 players each, fictional names and badges | Done |
-| Squad selection, subs, captain, auto-pick, rotate tired, academy promotion | Done |
-| Six formations; mentality, style, pressing and width; tactical assessment; scouting report | Done |
-| Match engine (18 × 5-minute segments, event-driven, UI-independent) | Done |
-| Live match centre: commentary, momentum, stats, assistant, animated key highlights from engine data, pause, speed, subs, tactics | Done |
-| Instant / Quick / Interactive modes on one engine | Done |
-| Post-match: scorers, ratings, stats, Manager Review, fitness/morale, injuries, MOTM | Done |
-| Fixtures, tables, top scorers, history, promotion/play-off/relegation zones and play-offs | Done |
-| IndexedDB saves (3 slots, versioned, autosave, export/import), duplicate-simulation guard | Done |
-| Pulled forward from Phase 2/3 (basic): transfers with AI clubs trading, training, finances, investments, board objectives and sacking, ageing, retirement, multi-season | Basic versions |
-| Not yet: domestic cup, club events, manager reputation profile, job offers, extra game modes, contracts and wage negotiation | Phase 2–4 |
+| Mobile-first UI (Home, Squad, Tactics, Transfers, League, Finances), dark mode, iPad/desktop two-column, help on every screen | Done |
+| Seeded world: 4 divisions × 20 clubs, fictional clubs in real towns; every career starts in League Two | Done |
+| Squad: selection, subs, captain, auto-pick, rotation, availability with return dates, academy | Done |
+| Tactics: six formations plus custom, mentality, eight playing styles with match-ups, pressing, width, player runs, inverted full-backs, scouting report | Done |
+| Match engine: ball-by-ball, calibrated against 12,240 real matches (engine 6.2; `docs/ENGINE.md`) | Done |
+| Live match centre: commentary, animated highlights, momentum, assistant and Smart Pause, in-match subs, roles and tactics | Done |
+| Post-match: ratings, Manager Review, what-if replays of your decisions, shot book and analysis | Done |
+| League, play-offs, promotion and relegation; National Cup | Done |
+| Transfers, loans, contracts and wage negotiation; recruitment by fit | Done |
+| Training, development, ageing, retirement | Done |
+| Finances: ledger, matchday and ticketing, commercial and TV, stadium and facilities, budgets, forecasts and borrowing (`docs/FINANCE.md`) | Done |
+| Manager reputation, board (confidence, reviews, ultimatums, requests), sacking and job offers | Done |
+| IndexedDB saves (3 slots, versioned with upgrades, autosave, export/import) | Done |
+| Club events (takeovers, player unrest and the like) | Not yet |
+| Extra game modes (challenges, sandbox) | Not yet |
+| Open balance items (style edge cases, money piling up at the top) | See `docs/ENGINE.md` section 30 and `docs/FINANCE.md` section 9 |
 
 ## Architecture
 
@@ -55,8 +62,18 @@ src/core/            pure game logic, runs in Node and the browser
   board.js           confidence drivers, mid-season reviews, ultimatums, requests to the board
   review.js          Manager Review and outcome probabilities
   career.js          orchestration: rounds, play-offs, season rollover, board, news
+  calendar.js        season calendar: dates for league, cup and summer
+  ledger.js          the finance ledger, the single source of truth for every club's cash
+  matchday.js        supporters, rivals, ticket prices and the attendance demand model
+  commercial.js      broadcasting money and commercial deals
+  infra.js           the stadium and six club facilities
+  strategy.js        budget moves, three-scenario forecasts, borrowing
+  fininfo.js         Finance screen read-outs: forecast, health, insights, history
+  highlights.js      which moments get an animated highlight, and the story each tells
+  scouting.js        recruitment by suitability: where a player fits and whether he suits your style
+  whatif.js          the rest of a match replayed with and without each of your decisions
   save.js            IndexedDB, then localStorage, then memory; versioned migrate()
-src/ui/              rendering only (app.js, match.js, post.js, icons.js, badge.js)
+src/ui/              rendering only (app.js, match.js, post.js, analysis.js, finance.js, help.js, icons.js, badge.js, logo.js, util.js)
 test/calibrate.mjs   automated engine and world tests
 test/negotiation.mjs transfer, loan, contract and save-upgrade tests
 test/cup.mjs         cup entry, bracket, determinism and save-upgrade tests
@@ -74,6 +91,17 @@ test/analysis.mjs    phases and zones add up to the match; the model's expectati
 test/assistant.mjs   live player stats match the engine, advice never changes the match and helps when followed
 test/engine-equiv.mjs results identical to an older engine copy (node test/engine-equiv.mjs <old src/core> [N])
 test/save.mjs        real v1–v4 saves (test/fixtures) upgrade, play on, round-trip, stay deterministic
+test/availability.mjs return dates for injured and suspended players are right
+test/tactics-custom.mjs custom formations and player runs (no run = no change; runs move play the right way)
+test/finance.mjs     the ledger: every club's books balance, nothing posted twice, saves keep the books
+test/matchday.mjs    rivals, the demand model, ticket prices, gate money, supporter mood
+test/commercial.mjs  season tickets, broadcasting, sponsorship deals
+test/infra.mjs       facility costs and benefits, building projects, the stadium
+test/strategy.mjs    budget moves never create money, forecasts, borrowing and repayment
+test/exploits.mjs    finance exploits stay closed
+test/career.mjs, test/quick.mjs, test/fixed.mjs, test/breakdown.mjs  print season and match statistics (no pass/fail)
+tools/diag.mjs       engine diagnostics: baseline, seasons, fairness, experiments, trace, stylegrid
+tools/econ.mjs       long multi-career economy runs
 ```
 
 ### How the engine works

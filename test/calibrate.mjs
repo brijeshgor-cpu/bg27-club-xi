@@ -1,4 +1,6 @@
-// Automated engine and world tests. Usage: node test/calibrate.mjs [matches=100000]
+// Automated engine and world tests. Usage: node test/calibrate.mjs [matches=100000] [sections=1-7]
+// Sections: 1 calibration, 2 tactical balance, 3 fatigue, 4 substitutions, 5 attributes, 6 determinism, 7 ten seasons.
+// e.g. `20000 1-6` for the match checks, `0 7` for the ten-season run alone. Only a full run writes test/results.txt.
 import { generateWorld } from '../src/core/gen.js';
 import { simulate, createMatch, step, finish } from '../src/core/engine.js';
 import { setupPair, bestXI } from '../src/core/ai.js';
@@ -9,6 +11,10 @@ import { previewWorld, newCareer, quickRound, endSeason, divTable, SEASON_END } 
 import { writeFileSync } from 'fs';
 
 const N = +process.argv[2] || 100000;
+const SECT = (() => { const a = process.argv[3]; if (!a) return null; const set = new Set();
+  for (const part of a.split(',')) { const [x, y = x] = part.split('-').map(Number); for (let k = x; k <= y; k++) set.add(k); }
+  return set; })();
+const on = k => !SECT || SECT.has(k);
 const out = []; const log = (...a) => { const s = a.join(' '); console.log(s); out.push(s); };
 const w = generateWorld('calibration-world');
 const sq = c => c.squad.map(id => w.players[id]);
@@ -20,8 +26,8 @@ const N2 = 1; const BASE = { formation: '4-3-3', mentality: 'Balanced', style: '
 let fails = 0; const check = (ok, label) => { log(`${ok ? 'PASS' : 'FAIL'}  ${label}`); if (!ok) fails++; };
 
 // 1. Calibration with AI managers on both sides --------------------------------------
-log(`# 1. Calibration (${N.toLocaleString()} matches, AI tactics, all divisions)`);
-{
+if (on(1)) {
+  log(`# 1. Calibration (${N.toLocaleString()} matches, AI tactics, all divisions)`);
   const rng = stream('cal'); let g = 0, hw = 0, d = 0, aw = 0, z = 0, sh = 0, onT = 0, xg = 0, y = 0, r = 0, inj = 0, inc = 0;
   const gapB = {}; const t0 = Date.now();
   for (let i = 0; i < N; i++) {
@@ -78,8 +84,8 @@ function play(rng, n, tA, tBfn, opts = {}) {
 const randT = rng => ({ mentality: rng.pick(OPTIONS.mentality), style: rng.pick(OPTIONS.style), press: rng.pick(OPTIONS.press), width: rng.pick(OPTIONS.width), formation: rng.pick(FORMATION_NAMES) });
 
 // 2. Tactical balance -----------------------------------------------------------------
-log('\n# 2. Tactical balance: every mentality × style × press × width combination vs random opponents (4-3-3, 500 matches each)');
-{
+if (on(2)) {
+  log('\n# 2. Tactical balance: every mentality × style × press × width combination vs random opponents (4-3-3, 500 matches each)');
   const rows = [];
   for (const m of OPTIONS.mentality) for (const s of OPTIONS.style) for (const p of OPTIONS.press) for (const wd of OPTIONS.width) {
     const r = play(stream('tac', m, s, p, wd), 500, { mentality: m, style: s, press: p, width: wd }, randT, { tag: `${m}${s}${p}${wd}` });
@@ -109,8 +115,8 @@ log('\n# 2. Tactical balance: every mentality × style × press × width combina
 }
 
 // 3. Fatigue and rotation ---------------------------------------------------------------
-log('\n# 3. Fatigue');
-{
+if (on(3)) {
+  log('\n# 3. Fatigue');
   const fresh = play(stream('fat'), 6000, {}, () => ({}), { fitA: 100, tag: 'fa' });
   const tired = play(stream('fat'), 6000, {}, () => ({}), { fitA: 74, tag: 'fa' });
   log(`XI at 100 fitness ppg ${fresh.ppg.toFixed(2)} (xG ${fresh.xf.toFixed(2)}–${fresh.xa.toFixed(2)}) | XI at 74 fitness ppg ${tired.ppg.toFixed(2)} (xG ${tired.xf.toFixed(2)}–${tired.xa.toFixed(2)})`);
@@ -120,8 +126,8 @@ log('\n# 3. Fatigue');
 }
 
 // 4. Substitutions influence later events ----------------------------------------------
-log('\n# 4. Substitutions');
-{
+if (on(4)) {
+  log('\n# 4. Substitutions');
   const rng = stream('subs'); let withX = 0, noX = 0, n = 4000, segW = 0, segN = 0; const dd = [];
   for (let i = 0; i < n; i++) {
     const [h, a] = pair(rng); const hp = sq(h), ap = sq(a); resetFit(rng, [...hp, ...ap], 85);
@@ -142,8 +148,8 @@ log('\n# 4. Substitutions');
 }
 
 // 5. Player attributes affect individual performance -----------------------------------
-log('\n# 5. Player attributes');
-{
+if (on(5)) {
+  log('\n# 5. Player attributes');
   const rng = stream('attr'); const buckets = {};
   for (let i = 0; i < 6000; i++) {
     const [h, a] = pair(rng); const hp = sq(h), ap = sq(a); resetFit(rng, [...hp, ...ap]);
@@ -158,8 +164,8 @@ log('\n# 5. Player attributes');
 }
 
 // 6. Determinism -----------------------------------------------------------------------
-log('\n# 6. Determinism');
-{
+if (on(6)) {
+  log('\n# 6. Determinism');
   const a = generateWorld('seed-x'), b = generateWorld('seed-x'), c = generateWorld('seed-y');
   check(JSON.stringify(a) === JSON.stringify(b), 'Same seed builds an identical world');
   check(JSON.stringify(a.clubs.map(x => x.name)) !== JSON.stringify(c.clubs.map(x => x.name)), 'Different seeds build different worlds');
@@ -170,8 +176,8 @@ log('\n# 6. Determinism');
 }
 
 // 7–9. Multi-season world -----------------------------------------------------------------
-log('\n# 7. League rules, finances and world balance over 10 seasons');
-{
+if (on(7)) {
+  log('\n# 7. League rules, finances and world balance over 10 seasons');
   const world = previewWorld('long-run'); const userId = world.clubs.find(c => c.division === 2).id;
   const c = newCareer(world, userId, 'Test');
   let ok = true; const t0 = Date.now();
@@ -203,4 +209,4 @@ log('\n# 7. League rules, finances and world balance over 10 seasons');
 }
 
 log(`\n${fails ? fails + ' check(s) failed' : 'All checks passed'}`);
-writeFileSync(new URL('./results.txt', import.meta.url), out.join('\n') + '\n');
+if (!SECT) writeFileSync(new URL('./results.txt', import.meta.url), out.join('\n') + '\n');

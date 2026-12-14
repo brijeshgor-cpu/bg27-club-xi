@@ -3,3 +3,4 @@ node_modules/
 *.log
 diag-out/
 econ-out/
+suite-out/
