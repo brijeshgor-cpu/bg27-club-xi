@@ -4,6 +4,7 @@
 //   node tools/diag.mjs seasons [seasons=8]                   full careers: tables, points spread, streaks vs chance
 //   node tools/diag.mjs fairness [matches=4000]               symmetry, home advantage, after-scoring and late-goal checks
 //   node tools/diag.mjs experiments [pairs=1500]              paired-seed managerial decision experiments  (EXP=<text> runs only matching experiments)
+//   node tools/diag.mjs stylegrid [samples=4000]               every style against every opposing style (paired: one match, eight styles)
 //   node tools/diag.mjs trace <seed>                          one match, every event with the factors behind each shot
 //
 // Results print as a table and are written to diag-out/<mode>.json and .csv. Runs on all CPU cores.
@@ -14,7 +15,7 @@ import { mkdirSync, writeFileSync, readFileSync } from 'fs';
 import { fileURLToPath } from 'url';
 import { generateWorld } from '../src/core/gen.js';
 import { simulate, createMatch, finish, ENGINE_VERSION } from '../src/core/engine.js';
-import { setupPair, bestXI } from '../src/core/ai.js';
+import { setupPair, bestXI, styleSuits } from '../src/core/ai.js';
 import { stream } from '../src/core/rng.js';
 import { FORMATIONS } from '../src/core/player.js';
 import { OPTIONS } from '../src/core/tactics.js';
@@ -91,6 +92,14 @@ const JOBS = {
     return out;
   },
   experiments: ({ i, name }) => EXPS[name](i),
+  // One sample: the same match played with each of the eight styles for the tested side; the opponent plays style Y.
+  stylegrid: ({ i }) => {
+    const b = expBase(i, 'grid'), Y = OPTIONS.style[i % OPTIONS.style.length], opp = side(b, { players: b.opp, ...b.os }, { ...b.os.tactics, style: Y });
+    const R = b.ms.ratings, out = {};
+    for (const X of OPTIONS.style) { const r = runPair(b, side(b, b.ms, { ...b.ms.tactics, style: X }, { players: b.mp }), opp); out[X] = [r.pts, r.gf - r.ga, r.xf, r.xa, r.poss]; }
+    const O = b.os.ratings, edge = { Possession: R.passing - O.stamina, 'Tiki-taka': R.passing - O.stamina, Gegenpressing: R.stamina - O.passing, 'Counter-attacking': R.atkPace - O.defPace, Direct: R.att - O.def, 'Wing play': R.wide - O.wide, 'Low block': O.att - R.att };
+    return { Y, d: b.d, edge, gap: avg(b.ms.ratings) - avg(b.os.ratings), suits: Object.fromEntries(OPTIONS.style.map(X => [X, styleSuits(R, X)])), R: { pas: R.passing, sta: R.stamina, pace: R.atkPace, wide: R.wide, wc: R.wideCount }, out };
+  },
 };
 
 // ---------- paired decision experiments ----------
@@ -330,6 +339,32 @@ async function experiments(n) {
   save('experiments', { pairs: n, rows }, rows);
 }
 
+/** Style against style. Each cell: points for style X minus points for Balanced in the same match, opponent fixed. */
+async function stylegrid(n) {
+  const S = OPTIONS.style, P = await runAll('stylegrid', Array.from({ length: n }, (_, i) => ({ i })));
+  console.log(`Engine ${ENGINE_VERSION} · style grid, ${n} samples (each one match played with all ${S.length} styles)\n`);
+  const cell = (rows, X, k = 0) => ci(rows.map(r => r.out[X][k] - r.out.Balanced[k]));
+  const f = ([m, e]) => `${m >= 0 ? '+' : ''}${m.toFixed(2)}${Math.abs(m) > e ? '*' : ' '}`;
+  const table = (title, groups) => {
+    console.log(title); console.log('  ' + 'style'.padEnd(18) + groups.map(([g]) => g.slice(0, 10).padStart(11)).join(''));
+    for (const X of S.slice(1)) console.log('  ' + X.padEnd(18) + groups.map(([, rows]) => (rows.length > 30 ? f(cell(rows, X)) : '  -').padStart(11)).join(''));
+    console.log('  ' + 'n'.padEnd(18) + groups.map(([, rows]) => String(rows.length).padStart(11)).join('') + '\n');
+  };
+  table('Points vs Balanced, by the opponent\'s style (* = 95% interval excludes 0)', [['all', P], ...S.map(Y => [Y, P.filter(r => r.Y === Y)])]);
+  table('By strength gap (your XI minus theirs)', [['underdog<-3', P.filter(r => r.gap < -3)], ['even', P.filter(r => Math.abs(r.gap) <= 3)], ['favour>3', P.filter(r => r.gap > 3)]]);
+  console.log('By squad fit (styleSuits): points vs Balanced when the squad suits the style / does not');
+  for (const X of S.slice(1)) { const y = P.filter(r => r.suits[X]), no = P.filter(r => !r.suits[X]); console.log(`  ${X.padEnd(18)} suits ${y.length > 30 ? f(cell(y, X)) : '  -'} (n ${y.length})   not ${no.length > 30 ? f(cell(no, X)) : '  -'} (n ${no.length})`); }
+  console.log('\nBy the match-up the style relies on (your edge over this opponent: bottom / middle / top third)');
+  for (const X of S.slice(1)) { const v = P.map(r => r.edge[X]).sort((a, b) => a - b), lo = v[Math.floor(v.length / 3)], hi = v[Math.floor(2 * v.length / 3)];
+    const g = [P.filter(r => r.edge[X] < lo), P.filter(r => r.edge[X] >= lo && r.edge[X] < hi), P.filter(r => r.edge[X] >= hi)];
+    console.log(`  ${X.padEnd(18)} ${g.map(rows => f(cell(rows, X)).padStart(7)).join(' ')}   (edge cut points ${lo.toFixed(1)} / ${hi.toFixed(1)})`); }
+  console.log('\nWhat each style does to the match (mean over all samples; goal-difference spread = how much it gambles)');
+  console.log('  ' + 'style'.padEnd(18) + 'pts'.padStart(7) + 'xG for'.padStart(8) + 'xG ag'.padStart(8) + 'poss'.padStart(7) + 'GD sd'.padStart(7));
+  for (const X of S) { const m = k => mean(P.map(r => r.out[X][k])), gd = P.map(r => r.out[X][1]), sd = Math.sqrt(mean(gd.map(x => (x - mean(gd)) ** 2)));
+    console.log('  ' + X.padEnd(18) + m(0).toFixed(3).padStart(7) + m(2).toFixed(2).padStart(8) + m(3).toFixed(2).padStart(8) + m(4).toFixed(1).padStart(7) + sd.toFixed(2).padStart(7)); }
+  save('stylegrid', { samples: n, rows: P.length }, S.slice(1).flatMap(X => S.map(Y => { const c = cell(P.filter(r => r.Y === Y), X); return { style: X, vs: Y, pts: +c[0].toFixed(3), ci95: +c[1].toFixed(3) }; })));
+}
+
 function trace(seed) {
   const { cfg } = aiMatchCfg(+seed || 0, 3, 'trace'); cfg.seed = String(seed);
   const st = createMatch(cfg); st.trace = [];
@@ -350,6 +385,7 @@ if (isMainThread && process.argv[1] === fileURLToPath(import.meta.url)) {
   else if (mode === 'seasons') await seasons(+arg || 8);
   else if (mode === 'fairness') await fairness(+arg || 4000);
   else if (mode === 'experiments') await experiments(+arg || 1500);
+  else if (mode === 'stylegrid') await stylegrid(+arg || 4000);
   else if (mode === 'trace') trace(arg ?? '1');
   else console.log('modes: baseline [n] | seasons [n] | fairness [n] | experiments [n] | trace <seed>');
 }

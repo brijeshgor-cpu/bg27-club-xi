@@ -57,6 +57,7 @@ export function createMatch(cfg) {
   st.homeK = 1 + (HOME_K - 1) * st.crowd;
   for (const s of st.sides) { for (const pl of s.onPitch) initPl(st, s, pl); ensureSlots(s); }
   st.pre = st.sides.map(s => ratingsOf(st, s));
+  for (const s of st.sides) s.edgeR = [st.pre[s.idx], st.pre[1 - s.idx]]; // the style match-ups (sim.js sty)
   push(st, { t: 0, min: 0, type: 'kickoff' });
   kickoffShape(st, 0); st.hooks.frame('kickoff', { cut: true });
   scheduleInjuries(st);

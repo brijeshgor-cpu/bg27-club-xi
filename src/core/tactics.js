@@ -68,6 +68,24 @@ export function teamRatings(onPitch, home = false) {
   };
 }
 
+/*
+ * Style match-ups (engine 6.1). Every style is a bet on one contest between your players and these opponents; its
+ * benefit (movement, the counter-press, compactness, the break...) grows with your edge in that contest and fades when
+ * you are on the wrong side of it, while its costs stay the same. -1..1, 0 = an even contest.
+ *   Possession, Tiki-taka   your passing against theirs: can you keep it from them?
+ *   Gegenpressing           your stamina against theirs: can you out-run them for 90 minutes?
+ *   Counter-attacking       your forwards' pace against their defenders' (forwards are usually about 4 quicker)
+ *   Direct                  your attack against their defence: do your forwards win the long ball?
+ *   Wing play               your wide players against theirs
+ *   Low block               their midfield against yours: sitting deep is cheap when you would not have had the ball
+ */
+export const STYLE_EDGE = {
+  Possession: (R, O) => R.passing - O.passing, 'Tiki-taka': (R, O) => R.passing - O.passing,
+  Gegenpressing: (R, O) => R.stamina - O.stamina, 'Counter-attacking': (R, O) => R.atkPace - O.defPace - 4,
+  Direct: (R, O) => R.att - O.def, 'Wing play': (R, O) => R.wide - O.wide, 'Low block': (R, O) => O.mid - R.mid,
+};
+export const styleEdge = (R, O, style) => (R && O && STYLE_EDGE[style] ? Math.max(-1, Math.min(1, STYLE_EDGE[style](R, O) / 6)) : 0);
+
 const M = { Defensive: 0, Balanced: 1, Attacking: 2 };
 const P = { Low: 0, Medium: 1, High: 2 };
 

@@ -6,7 +6,7 @@
 // bottom). Each side also has its own frame: depth d (0 = own goal line, 1 = opponent's) and across u
 // (0 = the attacker's left). Distances are in metres on a 105 × 68 pitch.
 import { familiarity, conditionMult, formIndex, FORMATIONS, exAttr, hasTrait } from './player.js';
-import { runOf, RUN_FOR, tacticFam, chemOf, FAM_NEW } from './tactics.js';
+import { runOf, RUN_FOR, tacticFam, chemOf, FAM_NEW, styleEdge } from './tactics.js';
 
 export const LX = 105, LY = 68;
 const clamp = (v, a = 0, b = 1) => (v < a ? a : v > b ? b : v);
@@ -34,15 +34,18 @@ const tri = x => { const f = x - Math.floor(x); return f < 0.5 ? 4 * f - 1 : 3 -
 //   push   how far players get forward in settled possession; second: pile forward for the second ball
 //   cap    the deepest the side will start pressing from (a low block waits)
 const STY0 = { keep: 1, short: 0, loft: 0, fwd: 0, trans: 0.8, tempo: 1.1, move: 1, press: 1, cp: 0, wing: 0, line: 0, narrow: 1, block: 1, push: 0, second: 0, carry: 1, clear: 0, cap: 1 };
+// gain: the settings that are the style's payoff. They scale with the side's edge in the style's match-up (tactics.js
+// STYLE_EDGE): ×(1 + 0.9 × edge), so from a tenth of the listed value on the wrong side of it to nearly double with a
+// clear edge. Every other setting is a cost and does not scale.
 export const STYLES = {
   Balanced: { ...STY0 },
-  Possession: { ...STY0, keep: 1.08, short: 0.0015, loft: -0.002, trans: 0.4, tempo: 1.6 },
-  'Tiki-taka': { ...STY0, keep: 1.1, short: 0.002, loft: -0.003, trans: 0.6, tempo: 0.6, move: 0.65, press: 1.15 }, // engine 6.0: press 1.3 → 1.15 (it lost chances and gained nothing)
-  Gegenpressing: { ...STY0, trans: 1.15, tempo: 0.9, cp: 1 },
-  'Counter-attacking': { ...STY0, keep: 1.05, trans: 1.4, tempo: 0.9, line: -0.04, narrow: 0.9, block: 1.3, push: -0.02 },
-  Direct: { ...STY0, keep: 0.9, fwd: 0.009, tempo: 0.8, carry: 0.95, clear: 0.002, second: 1 },
-  'Wing play': { ...STY0, wing: 1 },
-  'Low block': { ...STY0, keep: 1.04, trans: 0.9, line: -0.07, narrow: 0.84, block: 1.7, clear: 0.002, cap: 0.55 }, // engine 6.0: block 1.55 → 1.7
+  Possession: { ...STY0, keep: 1.08, short: 0.0015, loft: -0.002, trans: 0.4, tempo: 1.6, move: 0.9, gain: ['move'] }, // engine 6.1: move (patient circulation finds the free man)
+  'Tiki-taka': { ...STY0, keep: 1.1, short: 0.002, loft: -0.003, trans: 0.6, tempo: 0.6, move: 0.65, press: 1.15, gain: ['move'] }, // engine 6.0: press 1.3 → 1.15 (it lost chances and gained nothing)
+  Gegenpressing: { ...STY0, trans: 1.15, tempo: 0.9, cp: 1, gain: ['cp'] },
+  'Counter-attacking': { ...STY0, keep: 1.05, trans: 1.4, tempo: 0.9, line: -0.04, narrow: 0.9, block: 1.3, push: -0.02, gain: ['trans', 'block'] },
+  Direct: { ...STY0, keep: 0.9, fwd: 0.009, tempo: 0.8, carry: 0.95, clear: 0.002, second: 1, gain: ['fwd', 'second'] },
+  'Wing play': { ...STY0, wing: 1, gain: ['wing'] },
+  'Low block': { ...STY0, keep: 1.04, trans: 0.9, line: -0.07, narrow: 0.84, block: 1.7, clear: 0.002, cap: 0.55, gain: ['narrow', 'block'] }, // engine 6.0: block 1.55 → 1.7
 };
 export const styleOf = t => STYLES[t.style] || (t.style === 'Counter' ? STYLES['Counter-attacking'] : STY0);
 /**
@@ -53,10 +56,13 @@ export const styleOf = t => STYLES[t.style] || (t.style === 'Counter' ? STYLES['
 function sty(s) {
   const k = `${s.tactics.style}|${s.tactics.formation}`;
   if (s._styK === k) return s._sty;
-  const b = styleOf(s.tactics), [ff, fs] = tacticFam(s.club, s.tactics), L = clamp((fs - FAM_NEW) / 0.4);
+  const b0 = styleOf(s.tactics), [ff, fs] = tacticFam(s.club, s.tactics), L = clamp((fs - FAM_NEW) / 0.4);
+  // The match-up: the style's payoff settings grow or fade with the side's edge over this opponent (ratings at kick-off).
+  const E = s.edgeR ? styleEdge(s.edgeR[0], s.edgeR[1], s.tactics.style === 'Counter' ? 'Counter-attacking' : s.tactics.style) : 0, b = { ...b0 };
+  for (const g of b0.gain || []) b[g] = STY0[g] + (b0[g] - STY0[g]) * (1 + 0.9 * E);
   let ch = 0; for (const q of s.onPitch) ch += chemOf(q.p, s.club?.id); ch /= Math.max(1, s.onPitch.length);
   const co = Math.min(1, 0.4 * ff + 0.3 * fs + 0.3 * ch);
-  s._styK = k; s._sty = { ...b, move: 1 - (1 - b.move) * L, block: 1 + (b.block - 1) * L, cp: b.cp * L, org: 1 - 0.07 * (1 - co) };
+  s._styK = k; s._sty = { ...b, edge: E, move: 1 - (1 - b.move) * L, block: 1 + (b.block - 1) * L, cp: b.cp * L, org: 1 - 0.07 * (1 - co) };
   return s._sty;
 }
 // How readily each role shoots when a chance is on (the chance itself comes from where he is).
