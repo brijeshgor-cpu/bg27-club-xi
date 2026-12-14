@@ -7,8 +7,8 @@ The finance system is built in six phases (F1–F6), in the order agreed in the 
 | F1 Foundations | Season calendar, ledger, finance engine, Finance screen (Overview), history and records, diagnostics tool and baseline, save migration | **Done** |
 | F2 Matchday | Rivals, attendance demand model for all clubs, ticket pricing, secondary matchday revenue, supporter satisfaction, fanbase, real attendance feeding the crowd effect | **Done** |
 | F3 Commercial | Season tickets, sponsorship offers, commercial deals, broadcasting, finance news | **Done** |
-| F4 Infrastructure | Stadium expansion with build times; training, academy, medical, scouting, commercial and hospitality facilities | Next |
-| F5 Strategy | Transfer/wage budget slider, forecasts with scenarios, financial health consequences, AI financial decisions, borrowing | |
+| F4 Infrastructure | Stadium expansion with build times; training, academy, medical, scouting, commercial and hospitality facilities | **Done** |
+| F5 Strategy | Transfer/wage budget slider, forecasts with scenarios, financial health consequences, AI financial decisions, borrowing | Next |
 | F6 Calibration | 10–20-season multi-career runs, exploit tests, then engine Phase 6 on the finished game | |
 
 **Scale.** The game keeps its own money scale (a League Two club turns over about £4m a season, a Premier Division
@@ -58,7 +58,7 @@ arrive with F2, F3 and F5, so no tab is ever empty.
   balance) and records (record crowd, best matchday, record sale, highest income, transfer balance).
 - **Matchday** (F2, F3): season tickets, ticket prices, expected crowds and supporters (section 5 and 6).
 - **Commercial** (F3): broadcasting money and sponsorship deals and offers (section 6).
-- **Facilities** (was Infrastructure): capacity, average crowd, full houses, facility levels and the existing investments.
+- **Facilities** (F4, was Infrastructure): the stadium and its expansion options, and the six facilities (section 7).
 
 **Forecast** (`fininfo.js`): balance now + home gates still to come (at this season's average gate) + sponsorship and
 wages for the remaining weeks + prize money for the current position (or squad-strength rank before six matches) − 14
@@ -295,3 +295,57 @@ income carries on; the first sale is next summer.
   matchday money at real-world size and scales TV down, so TV can't dominate without breaking that scale. The
   stated aim was a steep TV gap between divisions and a real choice between security and upside, not the real
   mix.
+
+## 7. Infrastructure (F4, `src/core/infra.js`)
+
+**Facilities.** Six facilities at levels 1–5 (`club.facilities`). The effect at each level is
+`BENEFIT = [0, 15%, 27%, 36%, 42%]`, so each step adds less (+15, +12, +9, +6 points). Upgrading from level L costs
+`base × L^1.6`, takes `4 + 4L` weeks, and adds `upkeep × (L − 1)` a season.
+
+| Facility | Base cost | Upkeep per level | Plugs into |
+|---|---|---|---|
+| Training ground | £1.2m | £120k | Weekly development `× (1 + benefit)` (level 5: ×1.42, was ×1.6 with the old linear rule); summer growth `× (1 + 0.8 × benefit)`; Tactics training keeps up to a third more of its learning |
+| Youth academy | £1.0m | £100k | Academy intake quality, as before |
+| Medical centre | £0.8m | £80k | Each week an injured player (2+ weeks out) recovers a week early with chance `0.6 × benefit`; training knocks `× (1 − 0.6 × benefit)` |
+| Scouting network | £0.5m | £60k | Scouting points regenerate `× (1 + benefit)`, cap 6 → 8; unscouted potential ranges narrow by `0.8 × benefit` |
+| Commercial operation | £0.9m | £70k | Commercial deal values `× (1 + 0.6 × benefit)` and shop spending `× (1 + 0.25 × benefit)`, both relative to the division's usual level |
+| Hospitality | £1.1m | £90k | Food, drink and premium spending per head `× (1 + 0.8 × benefit)`, relative to the division's usual level |
+
+- **The usual level** for commercial and hospitality is 3 in the Premier Division, 2 in the Championship and 1 below.
+  AI clubs sit at it, so the world's income is unchanged. A promoted club below the standard earns a little less;
+  building above it earns more. AI training, academy, medical and scouting stay at level 1, so the world's player
+  development balance is unchanged; these four are your edge, paid for in cash and upkeep.
+- **Projects** (`club.projects`): paid in full when work starts (also off the transfer budget, as before). One per
+  facility at a time. Building advances one week per round and 14 weeks over the summer. News when finished. The
+  board's "facility" request now starts a free project (training, academy, medical or scouting) that still takes
+  time.
+
+**Stadium.**
+- **Options:** two at a time. A corner infill (+20%, 16 weeks, 5% of seats closed) and a new stand (to the next
+  size in the brief's ladder 3k / 5k / 8k / 12k / 18k / 25k / 40k / 60k, 34 weeks, 12% closed, +15% for complexity).
+- **Price per new seat** by the size reached: £300–£3,000 (for example a stand to 12,000 seats costs about
+  £750 a seat).
+- **While building:** closed seats cut the capacity the demand model sees (`openSeats`).
+- **Upkeep:** £12 / £8 / £6 / £5 per seat per season, by division (every club). Upkeep is paid in ten instalments
+  (new ledger category `upkeep`).
+- **The investment case:** 19 ordinary games at today's price, with season tickets, at the new capacity against the
+  old, less the extra upkeep. It gives net extra money a season, the payback in years (never, when there are empty
+  seats already), how full the ground would be, and unmet demand. Capacity never grows the fanbase.
+- **Name:** the stadium has a name (town plus Park, Road, Lane and so on), or "<sponsor> Stadium" while a
+  naming-rights deal runs.
+
+**Forecast.** Upkeep instalments still to pay. Regular running includes a year of upkeep.
+
+**Save version 10.** Every club gains the four new facilities (AI commercial and hospitality at their division's
+usual level) and a stadium name. Old stadium investments keep their capacity.
+
+**Tests.** `test/infra.mjs` (27 checks) covers:
+- rising costs with falling gains;
+- projects that are paid up front, take time, are one at a time, need the money and stop at level 5;
+- upkeep rising with level;
+- the effect of each facility (hospitality spend, deal values, development with diminishing returns over 40 paired
+  weeks, fewer training knocks, narrower estimates);
+- the two stadium options, the investment case (pays back with unmet demand, never with empty seats), closed seats
+  while building, no free fans;
+- ten upkeep instalments, building over the summer, the board's free project, the v9 → v10 upgrade and balanced
+  books.
