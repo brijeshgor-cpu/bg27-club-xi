@@ -786,7 +786,11 @@ Balanced), but they cannot move results. **Why:** defending organisation is a we
 Halving one side's organisation for a whole match adds only 0.19 xG to the other (+12%); a 20% cut adds 0.03.
 Organisation acts on passing risk and interceptions; chances come from positions (who is where when the ball arrives)
 and the shot itself (bodies in the lane, the shooter). A payoff that touches organisation for part of a match
-therefore cannot pay. **For the next attempt:** a style's payoff has to change positions or shots. For example,
+therefore cannot pay. Other levers, one side changed for a whole match (300 Championship matches each, home xG; base 1.57 for / 1.23 against):
+defenders' horizontal spacing ×1.3 → 1.63; gaps between their lines ×1.4 → 1.78; our forwards 3% higher → 1.66 (and
+1.29 against), 6% higher → 1.69 (1.30). No single lever moves chances by more than about 13% over a whole match, each
+with its own cost; Counter-attacking and Low block work because they stack several in one situation (the break, the deep
+block). **For the next attempt:** a style's payoff has to change positions or shots. For example,
 Possession pulling the block apart, so their horizontal spacing grows as a spell goes on and gaps open in the shot
 lanes; Gegenpressing wins putting the ball in front of fewer defenders (the break, as Counter-attacking already
 does); Wing play crosses met by more of your players in the box.
