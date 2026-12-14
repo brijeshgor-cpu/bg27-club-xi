@@ -115,7 +115,7 @@ function budgets(c, ui) {
   const slider = R.up || R.down ? `<input type="range" class="frange" min="${-R.down}" max="${R.up}" step="${ST.STEP}" value="${v}" data-change="budgetSlide" data-tb="${cl.budget}" data-wb="${R.wb}" data-wl="${wl}" aria-label="Move money between transfer and wage budgets">
     <div class="row between sm muted"><span>\u2190 more for fees</span><span>more for wages \u2192</span></div>
     <p class="sm fmove" style="min-height:40px">${moveText(v, cl.budget, R.wb, wl)}</p>
-    <button class="btn" data-act="budgetMove" ${v ? '' : 'disabled'}>Move ${fmtMoney(Math.abs(v * ST.WEEKS))} ${v >= 0 ? 'into wages' : 'into transfers'}</button>`
+    <button class="btn" data-act="budgetMove" ${v ? '' : 'disabled'}>${v ? `Move ${fmtMoney(Math.abs(v * ST.WEEKS))} ${v > 0 ? 'into wages' : 'into transfers'}` : 'Move money'}</button>`
     : `<p class="note">${ST.restricted(c) ? 'Budgets are frozen while restrictions are in force.' : 'Nothing to move: the transfer budget is empty and the wage budget is fully used.'}</p>`;
   const bud = `<div class="h2">Budgets</div><div class="kv">
     <div><span>Bank balance</span><b class="${cl.balance < 0 ? 'red' : ''}">${fmtMoney(cl.balance)}</b><span>the real money</span></div>
@@ -123,7 +123,7 @@ function budgets(c, ui) {
     <div><span>Wage budget</span><b>${fmtMoney(R.wb)}</b><span>a week</span></div>
     <div><span>Committed wages</span><b class="${R.bill > R.wb ? 'red' : ''}">${fmtMoney(R.bill)}</b><span>a week</span></div>
     <div><span>Room for new wages</span><b>${fmtMoney(Math.max(0, R.wb - R.bill))}</b><span>a week</span></div>
-    ${R.shift ? `<div><span>Moved this season</span><b>${R.shift > 0 ? '+' : '\u2212'}${fmtMoney(Math.abs(R.shift))}/wk</b><span>${R.shift > 0 ? 'into wages' : 'into transfers'}</span></div>` : ''}</div>
+    ${R.shift ? `<div><span>Moved this season</span><b>${fmtMoney(Math.abs(R.shift))}</b><span>a week ${R.shift > 0 ? 'into wages' : 'into transfers'}</span></div>` : ''}</div>
     <div class="card" style="margin-top:10px">${slider}</div>
     <p class="note">\u00a3${ST.WEEKS} of transfer budget buys \u00a31 a week of wage room (a year of wages), at the same rate both ways, so moving money back and forth never creates any. Budgets are limits on spending, not extra cash: everything is paid from the bank balance. Moves last until the summer, when the board sets new budgets. You cannot cut the wage budget below the wages you already pay.</p>`;
   const cell = (s, f) => `<td class="num ${f(s) < 0 ? 'red' : ''}">${fmtMoney(f(s))}</td>`;

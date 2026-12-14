@@ -152,7 +152,7 @@ export function risks(c) {
   if (run.share > 0.8) out.push(`Wages take ${Math.round(run.share * 100)}% of regular income: above 80% leaves no margin.`);
   else if (run.share > 0.65) out.push(`Wages take ${Math.round(run.share * 100)}% of regular income.`);
   if (weeklyWages(cl, c.world.players) > (cl.wageBudget || 0)) out.push('The wage bill is above the board’s wage budget.');
-  if (cl.debt) out.push(`Loan repayments of ${money(cl.debt.pay * instalments())} a season until ${cl.debt.left} instalments are paid.`);
+  if (cl.debt) out.push(`Loan repayments of ${money(cl.debt.pay * instalments())} a season (${cl.debt.left} monthly payments left).`);
   const t = divTable(c, fc.div), pos = t.findIndex(r => r.id === cl.id) + 1, n = t.length;
   if (fc.div < 3 && c.round >= 6 && pos > n - 4) out.push('Relegation would cut broadcasting and sponsorship income sharply next season.');
   if (restricted(c)) out.push('The club is under financial restrictions until its health recovers to Caution.');

@@ -42,7 +42,9 @@ function homeLeft(c, club) {
  */
 export function forecast(c) {
   const club = userClub(c), f = club.fin, d = club.division, P = c.world.players;
-  const wages = weeklyWages(club, P), comm = guaranteed(club, c.season), sponsor = comm / LEAGUE_ROUNDS;
+  // Slots still open before the first match count at their first offer, which your assistant signs if you don't.
+  const pend = club.comm?.offers?.s === c.season ? Object.values(club.comm.offers.slots).reduce((t, o) => t + (o[0]?.g || 0), 0) : 0;
+  const wages = weeklyWages(club, P), comm = guaranteed(club, c.season) + pend, sponsor = comm / LEAGUE_ROUNDS;
   const H = club.supp ? holdersFor(c, club) : 0;
   const gatePer = club.supp ? typicalGame(c, club, club.supp.price, divTable, H).net : 0; // net matchday money, ordinary game
   const stYear = club.supp ? (stSold(c, club) ? club.supp.st.n * club.supp.st.price : stDemand(c, club).revenue) : 0;
