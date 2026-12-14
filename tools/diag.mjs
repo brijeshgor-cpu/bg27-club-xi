@@ -18,7 +18,7 @@ import { simulate, createMatch, finish, ENGINE_VERSION } from '../src/core/engin
 import { setupPair, bestXI, styleSuits } from '../src/core/ai.js';
 import { stream } from '../src/core/rng.js';
 import { FORMATIONS } from '../src/core/player.js';
-import { OPTIONS } from '../src/core/tactics.js';
+import { OPTIONS, styleEdge } from '../src/core/tactics.js';
 import { previewWorld, newCareer, quickRound } from '../src/core/career.js';
 import { LEAGUE_ROUNDS } from '../src/core/league.js';
 import { expectedPpg } from '../src/core/board.js';
@@ -97,7 +97,7 @@ const JOBS = {
     const b = expBase(i, 'grid'), Y = OPTIONS.style[i % OPTIONS.style.length], opp = side(b, { players: b.opp, ...b.os }, { ...b.os.tactics, style: Y });
     const R = b.ms.ratings, out = {};
     for (const X of OPTIONS.style) { const r = runPair(b, side(b, b.ms, { ...b.ms.tactics, style: X }, { players: b.mp }), opp); out[X] = [r.pts, r.gf - r.ga, r.xf, r.xa, r.poss]; }
-    const O = b.os.ratings, edge = { Possession: R.passing - O.stamina, 'Tiki-taka': R.passing - O.stamina, Gegenpressing: R.stamina - O.passing, 'Counter-attacking': R.atkPace - O.defPace, Direct: R.att - O.def, 'Wing play': R.wide - O.wide, 'Low block': O.att - R.att };
+    const O = b.os.ratings, edge = Object.fromEntries(OPTIONS.style.map(X => [X, styleEdge(R, O, X)])); // the engine's own match-up measure (tactics.js)
     return { Y, d: b.d, edge, gap: avg(b.ms.ratings) - avg(b.os.ratings), suits: Object.fromEntries(OPTIONS.style.map(X => [X, styleSuits(R, X)])), R: { pas: R.passing, sta: R.stamina, pace: R.atkPace, wide: R.wide, wc: R.wideCount }, out };
   },
 };
@@ -357,7 +357,7 @@ async function stylegrid(n) {
   console.log('\nBy the match-up the style relies on (your edge over this opponent: bottom / middle / top third)');
   for (const X of S.slice(1)) { const v = P.map(r => r.edge[X]).sort((a, b) => a - b), lo = v[Math.floor(v.length / 3)], hi = v[Math.floor(2 * v.length / 3)];
     const g = [P.filter(r => r.edge[X] < lo), P.filter(r => r.edge[X] >= lo && r.edge[X] < hi), P.filter(r => r.edge[X] >= hi)];
-    console.log(`  ${X.padEnd(18)} ${g.map(rows => f(cell(rows, X)).padStart(7)).join(' ')}   (edge cut points ${lo.toFixed(1)} / ${hi.toFixed(1)})`); }
+    console.log(`  ${X.padEnd(18)} ${g.map(rows => f(cell(rows, X)).padStart(7)).join(' ')}   (edge cut points ${lo.toFixed(2)} / ${hi.toFixed(2)}, -1..1)`); }
   console.log('\nWhat each style does to the match (mean over all samples; goal-difference spread = how much it gambles)');
   console.log('  ' + 'style'.padEnd(18) + 'pts'.padStart(7) + 'xG for'.padStart(8) + 'xG ag'.padStart(8) + 'poss'.padStart(7) + 'GD sd'.padStart(7));
   for (const X of S) { const m = k => mean(P.map(r => r.out[X][k])), gd = P.map(r => r.out[X][1]), sd = Math.sqrt(mean(gd.map(x => (x - mean(gd)) ** 2)));

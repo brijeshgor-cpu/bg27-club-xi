@@ -35,17 +35,17 @@ const tri = x => { const f = x - Math.floor(x); return f < 0.5 ? 4 * f - 1 : 3 -
 //   cap    the deepest the side will start pressing from (a low block waits)
 const STY0 = { keep: 1, short: 0, loft: 0, fwd: 0, trans: 0.8, tempo: 1.1, move: 1, press: 1, cp: 0, wing: 0, line: 0, narrow: 1, block: 1, push: 0, second: 0, carry: 1, clear: 0, cap: 1 };
 // gain: the settings that are the style's payoff. They scale with the side's edge in the style's match-up (tactics.js
-// STYLE_EDGE): ×(1 + 0.9 × edge), so from a tenth of the listed value on the wrong side of it to nearly double with a
-// clear edge. Every other setting is a cost and does not scale.
+// STYLE_EDGE): ×(1 + edge), so from nothing on the clearly wrong side of it (4 rating points) to double with a clear
+// edge. Every other setting is a cost and does not scale.
 export const STYLES = {
   Balanced: { ...STY0 },
-  Possession: { ...STY0, keep: 1.08, short: 0.0015, loft: -0.002, trans: 0.4, tempo: 1.6, move: 0.9, gain: ['move'] }, // engine 6.1: move (patient circulation finds the free man)
+  Possession: { ...STY0, keep: 1.08, short: 0.0015, loft: -0.002, trans: 0.4, tempo: 1.6, move: 0.86, gain: ['move'] }, // engine 6.1: move (patient circulation finds the free man)
   'Tiki-taka': { ...STY0, keep: 1.1, short: 0.002, loft: -0.003, trans: 0.6, tempo: 0.6, move: 0.65, press: 1.15, gain: ['move'] }, // engine 6.0: press 1.3 → 1.15 (it lost chances and gained nothing)
   Gegenpressing: { ...STY0, trans: 1.15, tempo: 0.9, cp: 1, gain: ['cp'] },
   'Counter-attacking': { ...STY0, keep: 1.05, trans: 1.4, tempo: 0.9, line: -0.04, narrow: 0.9, block: 1.3, push: -0.02, gain: ['trans', 'block'] },
   Direct: { ...STY0, keep: 0.9, fwd: 0.009, tempo: 0.8, carry: 0.95, clear: 0.002, second: 1, gain: ['fwd', 'second'] },
-  'Wing play': { ...STY0, wing: 1, gain: ['wing'] },
-  'Low block': { ...STY0, keep: 1.04, trans: 0.9, line: -0.07, narrow: 0.84, block: 1.7, clear: 0.002, cap: 0.55, gain: ['narrow', 'block'] }, // engine 6.0: block 1.55 → 1.7
+  'Wing play': { ...STY0, wing: 1.3, gain: ['wing'] },
+  'Low block': { ...STY0, keep: 1.04, trans: 0.9, line: -0.07, narrow: 0.84, block: 1.85, clear: 0.002, cap: 0.55, gain: ['narrow', 'block'] }, // engine 6.1: block 1.7 → 1.85; 6.0: 1.55 → 1.7
 };
 export const styleOf = t => STYLES[t.style] || (t.style === 'Counter' ? STYLES['Counter-attacking'] : STY0);
 /**
@@ -59,7 +59,7 @@ function sty(s) {
   const b0 = styleOf(s.tactics), [ff, fs] = tacticFam(s.club, s.tactics), L = clamp((fs - FAM_NEW) / 0.4);
   // The match-up: the style's payoff settings grow or fade with the side's edge over this opponent (ratings at kick-off).
   const E = s.edgeR ? styleEdge(s.edgeR[0], s.edgeR[1], s.tactics.style === 'Counter' ? 'Counter-attacking' : s.tactics.style) : 0, b = { ...b0 };
-  for (const g of b0.gain || []) b[g] = STY0[g] + (b0[g] - STY0[g]) * (1 + 0.9 * E);
+  for (const g of b0.gain || []) b[g] = STY0[g] + (b0[g] - STY0[g]) * (1 + E);
   let ch = 0; for (const q of s.onPitch) ch += chemOf(q.p, s.club?.id); ch /= Math.max(1, s.onPitch.length);
   const co = Math.min(1, 0.4 * ff + 0.3 * fs + 0.3 * ch);
   s._styK = k; s._sty = { ...b, edge: E, move: 1 - (1 - b.move) * L, block: 1 + (b.block - 1) * L, cp: b.cp * L, org: 1 - 0.07 * (1 - co) };
@@ -181,7 +181,7 @@ export function target(st, s, pl, inPoss, bd, bu, oppLine) {
     if (S.second && st.pos && st.t - st.pos.long < 5 && !BACK.has(role)) d += 0.05; // get up to the knock-down
     u = 0.5 + (sx - 0.5) * WIDTH[t.width] * (WIDE.has(role) ? 1.08 + 0.06 * S.wing : 1) + (bu - 0.5) * 0.18;
     if (S.wing && (role === 'FB' || role === 'WB') && pl.run !== 'invert' && pl.run !== 'stay') d += 0.08 * clamp((bd - 0.35) / 0.3);
-    if ((role === 'WG' || role === 'WM') && pl.run !== 'outside' && bd > 0.58) u += (0.5 - u) * 0.3 * (1 - 0.6 * S.wing) * clamp((bd - 0.58) / 0.2);
+    if ((role === 'WG' || role === 'WM') && pl.run !== 'outside' && bd > 0.58) u += (0.5 - u) * 0.3 * Math.max(0, 1 - 0.6 * S.wing) * clamp((bd - 0.58) / 0.2);
     const run = pl.run && RUN_FOR[role] && RUN_FOR[role].indexOf(pl.run) >= 0 ? pl.run : null, ph = clamp((bd - 0.35) / 0.3);
     if (run === 'overlap') { d += 0.17 * ph; u += (sx < 0.5 ? -0.03 : 0.03); }
     else if (run === 'invert') { const k = clamp((bd - 0.22) / 0.2); u += (0.5 + (sx < 0.5 ? -0.13 : 0.13) - u) * 0.95 * k; d = Math.min(d + 0.13 * k, Math.max(d, bd - 0.05)); } // steps into midfield, behind the ball
