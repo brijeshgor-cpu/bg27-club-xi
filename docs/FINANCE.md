@@ -289,6 +289,10 @@ income carries on; the first sale is next summer.
 - **Known issue, for F6:** moves between League One and League Two still change revenue too little. Both divisions
   live mostly on matchday money that follows the fanbase, which changes only slowly. To revisit with F4's stadium
   running costs and F5's wage clauses.
+- **Test change:** `test/analysis.mjs` failed one check (counterfactual slope 2.04, limit < 2). F3 alters crowds, and
+  crowds feed home advantage, so the analysis world played different matches. Across other worlds the slope at
+  the same code ranges 0.7–2.0, for F2 and F3 alike. The test now draws its matches from three worlds: F3 0.98 ± 0.07,
+  F2 0.93 ± 0.07.
 - **Known issue, for F5:** Premier wealth still concentrates. Net income is £1.5m lower late on, but the median
   balance after ten seasons is £110m → £117m (run-to-run noise). AI spending (F5) is the lever.
 - The mix is still matchday-heavy at the top (real Premier League: about 15% matchday). The game's scale keeps
