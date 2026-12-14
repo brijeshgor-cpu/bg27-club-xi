@@ -6,8 +6,8 @@ The finance system is built in six phases (F1–F6), in the order agreed in the 
 |---|---|---|
 | F1 Foundations | Season calendar, ledger, finance engine, Finance screen (Overview), history and records, diagnostics tool and baseline, save migration | **Done** |
 | F2 Matchday | Rivals, attendance demand model for all clubs, ticket pricing, secondary matchday revenue, supporter satisfaction, fanbase, real attendance feeding the crowd effect | **Done** |
-| F3 Commercial | Season tickets, sponsorship offers, commercial deals, broadcasting, finance news | Next |
-| F4 Infrastructure | Stadium expansion with build times; training, academy, medical, scouting, commercial and hospitality facilities | |
+| F3 Commercial | Season tickets, sponsorship offers, commercial deals, broadcasting, finance news | **Done** |
+| F4 Infrastructure | Stadium expansion with build times; training, academy, medical, scouting, commercial and hospitality facilities | Next |
 | F5 Strategy | Transfer/wage budget slider, forecasts with scenarios, financial health consequences, AI financial decisions, borrowing | |
 | F6 Calibration | 10–20-season multi-career runs, exploit tests, then engine Phase 6 on the finished game | |
 
@@ -56,7 +56,9 @@ arrive with F2, F3 and F5, so no tab is ever empty.
   month, last month, this season or last season; the bank balance after every round (this season and last, tap or drag
   to read a date); the season forecast line by line; club history (each season's income, spending, net and closing
   balance) and records (record crowd, best matchday, record sale, highest income, transfer balance).
-- **Infrastructure:** capacity, average crowd, full houses, facility levels and the existing investments.
+- **Matchday** (F2, F3): season tickets, ticket prices, expected crowds and supporters (section 5 and 6).
+- **Commercial** (F3): broadcasting money and sponsorship deals and offers (section 6).
+- **Facilities** (was Infrastructure): capacity, average crowd, full houses, facility levels and the existing investments.
 
 **Forecast** (`fininfo.js`): balance now + home gates still to come (at this season's average gate) + sponsorship and
 wages for the remaining weeks + prize money for the current position (or squad-strength rank before six matches) − 14
@@ -190,3 +192,106 @@ fanbase changes with promotion and relegation, balanced books, and the v7 → v8
   head cut in the top two divisions) and recorded here.
 - Lower-league debt after ten seasons is 11% (League One) and 16% (League Two), against 10% and 9% in F1, from four
   careers: within run-to-run noise but to watch in F5.
+
+## 6. Commercial (F3, `src/core/commercial.js`; season tickets in `src/core/matchday.js`)
+
+Three new income streams replace the flat weekly sponsorship (`SPONSOR` now only feeds the wage-budget estimate) and
+part of the league prize money. New ledger categories: `stix` (Season tickets) and `tv` (Broadcasting).
+
+**Season tickets** (every club, league home games only).
+- Price: `supp.stp`, for 19 games. Default and AI price: 19 match tickets at the club's price, less 20%, rounded to
+  £5. You set yours between 0.5 and 2.5 times 19 normal tickets until sales close.
+- Sale: AI clubs sell when the season is set up; your club at your first match (or first round), in
+  `closePreseason()`, which also signs any commercial slot you left open. Paid up front (`st:<season>`).
+- Demand: `fans × share (60/50/44/40%) × mood (0.7 + 0.6 × sat/100) × squad expectation (0.9–1.1) × value ×
+  saving`, at most 85% of capacity and of the fanbase. `value = e^(−1.4 × (price per game / (0.8 × normal) − 1))`;
+  `saving` falls to 0.5 when the ticket saves nothing on match tickets, and to 0 when it costs more. Revenue peaks a
+  little below the default price, so the default is not the money-maximising choice.
+- On the day: holders keep their seats; 88–96% of them come (seeded). Match tickets fill `capacity − holders`, sold
+  to `demand − 0.9 × holders`. Only match tickets are posted as Tickets; food and shop money counts everyone. Cup
+  ties and play-off semi-finals are sold separately.
+- The trade-off: certain money up front and fuller grounds for dull games (a test checks this), against 20% less per
+  holder and seats that can't be resold on big days. Supporters' mood moves by up to ±3 at the sale, with the
+  discount.
+
+**Broadcasting.**
+- Equal share per club: £4.2m / £750k / £320k / £260k a season (Premier → League Two), in 10 instalments (every
+  fourth league round, August–May).
+- Live TV: each league round the 3 / 2 / 1 / 1 most attractive fixtures (both fanbases, derbies, two top-six sides)
+  are shown live, with a facility fee of £120k / £25k / £10k / £8k to both clubs. Every play-off game is live. The
+  picks use expected finish, not the live table, so they are known in advance (Commercial tab).
+- Merit payment: the league prize money, top prize cut from £15m / £2m / £700k / £300k to £8m / £1.4m / £450k /
+  £200k.
+- Parachute: a relegated club gets 50% then 25% of the TV share it lost, for two seasons, paid with the
+  instalments, stopping if it goes back up. Replaces the old one-off "relegation payment".
+
+**Commercial deals.**
+- Five slots, as shares of a club's commercial value: main shirt 42%, kit 22%, partners 12%, training ground 9%
+  (from 9,000 fans) and stadium naming rights 15% (from 22,000).
+- Value: `COMM[div] (£5.0m / £2.7m / £2.3m / £2.0m) × (fans / division norm)^0.7 (0.5–2.5) × last season
+  (1.06 → 0.94 by finish; 1.05 promoted, 0.95 relegated) × mood (0.92–1.08)`, plus a commercial-facility hook for F4.
+- AI clubs sign the plain deal for one or two seasons.
+- Your club gets three offers per open slot each summer:
+  - a one-season deal paying the most for certain;
+  - two of: a 2–3 season deal at +4%; 72% guaranteed plus a promotion bonus (1.2×) or a Premier top-six bonus
+    (0.9×); 65% plus a win bonus (2.8% per league win); or 85% plus a cup bonus (5% per round won).
+
+  The bonus offers are worth more than the safe one only for a side that does better than average.
+- Guaranteed money is paid weekly over the 38 league rounds; bonuses are paid when earned. Deals can't be cancelled
+  and have no signing fee, so renegotiating gains nothing. Deals run across a change of division until they end.
+
+**News.** Offers waiting (season start), season tickets on sale, the season-ticket sale (with the change on last
+season), deals the assistant signed, your first live TV game of the season, sponsor bonuses (cup, promotion,
+top six). Monthly profit, wage-warning and forecast-loss messages are left for F5 (with financial health and board
+consequences), to avoid repetitive news.
+
+**Forecast.** Adds season tickets still to sell, the remaining guaranteed sponsorship, remaining TV instalments
+and parachute, and the live games already picked. Regular running (health, wage insight) uses a full year of each.
+
+**Save version 9.** Every club gets a season-ticket price and commercial deals. A save upgraded in pre-season sells
+season tickets as normal. A mid-season save marks this season sold (none sold) and signs your safest offers, so
+income carries on; the first sale is next summer.
+
+**Tests.** `test/commercial.mjs` (36 checks) covers:
+- season tickets: price, saving and demand; revenue peaking at a middle price; holders filling dull games and holding
+  seats on big days; cup ties excluded; no double counting; one sale, paid up front;
+- deals: deals by fanbase and division; three offers and the security-against-bonus structure; one deal per slot, no
+  up-front money; auto-signing;
+- broadcasting: 10 TV instalments; live-TV fees by division; big clubs on TV more; weekly deal payments in full; win
+  bonuses per win; parachutes, and stopping on promotion; deals carrying over;
+- the merit payment, the new season reopening sales, forecast parts, the v8 → v9 upgrade, determinism and balanced
+  books.
+
+**F3 economy** (`node tools/econ.mjs run 10 4 F3-baseline`, against F2; ledger clean every season):
+
+| Division | Revenue F2 → F3 | Net F2 → F3 (late) | In debt, seasons 9–10 | Income mix: matchday / commercial / TV + merit | Season tickets per seat |
+|---|---|---|---|---|---|
+| Premier | £47m → £47m | +£11.5m → +£10.0m | 1% → 0% | 59% / 11% / 24% | 74% |
+| Championship | £15m → £15m | +£1.8m → +£1.5m | 4% → 1% | 63–66% / 17% / 13–14% | 61% |
+| League One | £6.9m → £7.1m | −£0.2m → −£0.1m | 11% → 11% | 58–61% / 27% / 9–10% | 51% |
+| League Two | £3.9m → £4.0m | −£0.2m → +£0.3m | 16% → 4% | 49–50% / 37–39% / 9–11% | 43% |
+
+- Revenue the season after a move (F2 → F3), by the division moved from:
+
+  | Move | F2 | F3 |
+  |---|---|---|
+  | Promoted from the Championship | +59% | +44% |
+  | Promoted from League One | +28% | +20% |
+  | Promoted from League Two | +16% | +9% |
+  | Relegated from the Premier | −35% | −20% |
+  | Relegated from the Championship | −20% | −13% |
+  | Relegated from League One | −12% | −2% |
+
+  Parachutes and deals that carry over now soften moves, as in real football.
+- **One tuning pass** (recorded): the first run had League Two's commercial base above League One's and AI deals
+  of up to three seasons, so relegation from League One cost nothing (0%). The base was made to fall by division
+  and AI deals shortened to one or two seasons: now −2%.
+- **Known issue, for F6:** moves between League One and League Two still change revenue too little. Both divisions
+  live mostly on matchday money that follows the fanbase, which changes only slowly. To revisit with F4's stadium
+  running costs and F5's wage clauses.
+- **Known issue, for F5:** Premier wealth still concentrates. Net income is £1.5m lower late on, but the median
+  balance after ten seasons is £110m → £117m (run-to-run noise). AI spending (F5) is the lever.
+- The mix is still matchday-heavy at the top (real Premier League: about 15% matchday). The game's scale keeps
+  matchday money at real-world size and scales TV down, so TV can't dominate without breaking that scale. The
+  stated aim was a steep TV gap between divisions and a real choice between security and upside, not the real
+  mix.

@@ -126,6 +126,11 @@ Every check in the suite passes. Known weaknesses:
 
 ## Changelog
 
+- **Finances, phase F3: commercial (save version 9; old saves upgrade).** Details in `docs/FINANCE.md` section 6.
+  - Season tickets: set the price in the summer on the Matchday tab, with expected sales, renewals, revenue and the discount on match tickets. They are paid up front and reserve a seat at every home league game; match tickets sell in the seats left.
+  - Broadcasting: each division's TV deal in ten monthly payments, a fee for each live TV game (the biggest fixtures each round), the merit payment for league position and two seasons of parachute payments after relegation.
+  - Sponsorship and commercial deals replace the flat weekly sponsorship: shirt sponsor, kit supplier, partners, training ground and stadium naming rights (the last two open up as the fanbase grows). Choose between three offers per slot: security, a longer deal, or less guaranteed money with promotion, win or cup bonuses. Deals can't be cancelled.
+  - New Commercial tab; the Infrastructure tab is renamed Facilities. Finance news for season-ticket sales, sponsor offers and bonuses, and live TV games.
 - **Finances, phase F2: matchday (save version 8; old saves upgrade).** Details in `docs/FINANCE.md` section 5.
   - Ticket prices: set a default price and a price for any single home match on the new Finance → Matchday tab, with the expected crowd and money at each price.
   - Crowds come from a demand model for every club: fanbase, league position, form, the visitors, derbies, what is at stake, supporter mood and price, capped by capacity. The real crowd now drives the home-crowd effect in matches.
