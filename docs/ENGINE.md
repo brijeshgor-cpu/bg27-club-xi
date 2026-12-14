@@ -1,7 +1,7 @@
 # BG27 Club XI match engine: audit, baseline and realism work
 
-Engine version **6.0** (`ENGINE_VERSION` in `src/core/engine.js`). Bump it with any change meant to move results.
-Phase 6 (engine 6.0, calibration pass on the finished game) is section 28, at the end.
+Engine version **6.1** (`ENGINE_VERSION` in `src/core/engine.js`). Bump it with any change meant to move results.
+Phase 6 (engine 6.0, calibration pass on the finished game) is section 28; the style match-ups (engine 6.1) are section 29, at the end.
 Phase 4 (engine 4.0, contextual play: 4a sections 16–20, 4b sections 21–23) is at the end of this file, after Phase 3 (engine 3.0, tactical realism) and Phase 2 (engine 2.0); sections 1–6 are the
 Phase 1 audit of engine 1.0, kept as the baseline.
 
@@ -9,6 +9,7 @@ Phase 1 audit of engine 1.0, kept as the baseline.
 
 | Command | What it does | Time (4 cores) |
 |---|---|---|
+| `node tools/diag.mjs stylegrid 6000` | every style against every opposing style, one match played eight times; split by strength gap, squad fit and the style's match-up | about 9 min |
 | `node tools/benchmarks.mjs <csv dir> > data/benchmarks.json` | real English football targets from football-data.co.uk | seconds |
 | `node tools/diag.mjs baseline 2500` | 10,000 AI-vs-AI matches, per division, against the real targets (engine 6.0: spread over three generated worlds; `DIAG_WORLD=<seed>` for one; per-match records in `diag-out/baseline-matches.json`) | ~1 min |
 | `node tools/diag.mjs seasons 16` | 16 careers × one full season: tables, spread, streaks | ~3 min |
@@ -720,3 +721,61 @@ unchanged. `engine-equiv` does not apply (it checks presentation-only changes ag
 3. **League Two points spread** 24% wider than real in one season's tables.
 4. **Projection bias** on Attacking mentality (carried over from Phase 5).
 5. **Traits** too rare in play to measure.
+
+# Engine 6.1: style match-ups
+
+## 29. Each style is a bet on one match-up
+
+**Problem (engine 6.0).** Balanced edged every style, and a squad that suited a style gained nothing from it
+(`stylegrid 8000`: Possession −0.06 whether the squad suited it or not, Wing play −0.09 with good wide players and
+−0.02 without; style against style, almost every cell noise). The cause: Balanced simply takes the best-value option
+on every touch. A style's preferences (shorter passes, more crosses) move players off that option, so on their own they
+can only cost; its real payoffs (movement, the counter-press, compactness) were the same whoever played them.
+
+**Design.** Each style now leans on one contest between your players and this opponent's (`tactics.js` `STYLE_EDGE`,
+`styleEdge` −1..1 = rating edge / 4). Its payoff settings (`gain` in `sim.js` `STYLES`) scale ×(1 + edge): nothing on the
+clearly wrong side, double with a clear edge. Its costs (patience, risk, the line, who is caught upfield) do not scale.
+
+| Style | Match-up | Payoff that scales |
+|---|---|---|
+| Possession, Tiki-taka | your passing vs theirs | movement to receive (Possession gains some: 0.86) |
+| Gegenpressing | your stamina vs theirs | the counter-press |
+| Counter-attacking | your forwards' pace vs their defenders' (−4: forwards are usually quicker) | the break, the compact block |
+| Direct | your attack vs their defence | the long ball, the second ball |
+| Wing play | your wide players vs theirs | width and delivery (1 → 1.3) |
+| Low block | their midfield vs yours | compactness near goal (block 1.7 → 1.85) |
+
+Ratings are the kick-off XIs (`st.pre`); substitutions do not move the match-up. AI managers keep their own style only
+when they are not on the wrong side of it against this opponent (`ai.js` `styleSuits(R, style, O)`), and a pragmatist
+facing a much stronger side picks Low block unless the break suits better.
+
+**Result** (`stylegrid 6000`, points vs Balanced in the same match; * = 95% interval excludes 0):
+
+| Style | All | Edge: bottom / middle / top third | Underdog / even / favourite | 6.0, all |
+|---|---|---|---|---|
+| Possession | −0.05* | −0.01 / −0.14* / +0.00 | +0.07 / −0.07* / −0.07 | −0.06* |
+| Tiki-taka | −0.01 | +0.01 / −0.07 / +0.04 | +0.11* / −0.04 / +0.01 | −0.03 |
+| Gegenpressing | −0.04 | −0.03 / −0.03 / −0.04 | +0.03 / −0.04 / −0.07 | −0.01 |
+| Counter-attacking | +0.03 | −0.06 / +0.04 / **+0.10*** | +0.05 / −0.01 / +0.14* | −0.01 |
+| Direct | +0.04 | −0.00 / +0.05 / +0.07 | +0.07 / +0.03 / +0.03 | +0.04 |
+| Wing play | −0.06* | −0.01 / −0.08* / −0.10* | +0.01 / −0.07* / −0.11 | −0.06* |
+| Low block | −0.08* | **−0.13*** / −0.14* / +0.04 | **+0.12*** / −0.10* / −0.16* | −0.07* |
+
+One tuning pass (edge scale /6 → /4, ×(1 + 0.9 edge) → ×(1 + edge), the three base values above), one verification.
+
+- **Works:** Low block is now an underdog's tool (+0.12 as underdog, −0.16 as favourite) and pays when their
+  midfield is the stronger one. Counter-attacking pays with quick forwards (+0.10 in the top third) and as favourite.
+  Direct leans the right way, weakly.
+- **Does not:** Possession, Tiki-taka, Gegenpressing and Wing play are flat (Wing play slightly reversed). Scaling
+  shows their payoff settings barely move results at all: movement, the counter-press and width change how the match
+  looks (possession, xG for and against) more than who wins. They need a different payoff, which is a design task, not
+  a constant: for example Possession tiring and pulling apart a block over long spells, Gegenpressing winning the ball
+  high from poor passers, Wing play settled by the aerial contest in the box.
+
+**Calibration note.** `calibrate.mjs` "No combination dominates" failed on engine 6.0 too (best +0.34 over the mean,
+Attacking/Gegenpressing/Low/Narrow). It takes the best of over 200 combinations at 500 matches each (±0.1), so most of
+that margin is the maximum of noise; the top five share no style. Recorded, not chased.
+
+**Still wrong, in priority order:**
+1. **Possession, Tiki-taka, Gegenpressing, Wing play** have no working payoff (above).
+2. Carried from section 28: goals 4–11% high, League Two spread, projection bias on Attacking, traits too rare.
