@@ -69,7 +69,7 @@ const fresh = (name, div = 2) => { const w = previewWorld(name), c = newCareer(w
   paid = -(books.repay || 0) - (books.interest || 0);
   check(paid > 0 && me.debt && me.debt.left < 20, `repayments come off automatically (${20 - me.debt.left} paid so far, £${paid})`);
   const owed = me.debt.bal, b1 = me.balance, r = ST.repayLoan(c);
-  check(!r.error && me.balance === b1 - owed && !me.debt && r.saved > 0, `early repayment clears the balance and saves £${r.saved} of interest`);
+  check(!r.error && me.balance === b1 - owed - r.fee && r.fee > 0 && !me.debt && r.saved > 0, `early repayment clears the balance plus a month’s interest (£${r.fee}) and saves £${r.saved} of interest`);
   check(audit(c.world).length === 0, 'the ledger balances after borrowing and repaying');
   // Weak clubs cannot borrow.
   me.balance = -1e6;

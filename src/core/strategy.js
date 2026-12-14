@@ -100,15 +100,19 @@ export function loanRound(c, cl, round) {
   return { interest, principal };
 }
 
-/** Repay the whole balance now (no fee: the interest still to come is saved). */
+/** Early-repayment fee: a month's interest on the balance (F6: stops borrowing and repaying between instalments for free). */
+export const repayFee = L => Math.round(L.bal * L.rate / instalments());
+/** Repay the whole balance now, plus a month's interest; the rest of the interest still to come is saved. */
 export function repayLoan(c) {
   const cl = userClub(c), L = cl.debt;
   if (!L) return { error: 'No loan to repay.' };
-  if (cl.balance < L.bal) return { error: `You need ${money(L.bal)} in the bank to repay the loan.` };
+  const fee = repayFee(L);
+  if (cl.balance < L.bal + fee) return { error: `You need ${money(L.bal + fee)} in the bank to repay the loan.` };
   post(c.world, cl, 'repay', -L.bal, 'Loan repaid early');
-  const saved = L.pay * L.left - L.bal;
+  post(c.world, cl, 'interest', -fee, 'Early repayment: a month\u2019s interest');
+  const saved = L.pay * L.left - L.bal - fee;
   cl.debt = null;
-  return { saved };
+  return { saved, fee };
 }
 
 /** Repayments due in the rest of this season. */
