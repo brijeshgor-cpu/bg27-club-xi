@@ -437,3 +437,17 @@ time, automatic repayments, early repayment and balanced books; the consequence 
 restrictions after two months, owner later, administration last), the points deduction, the write-off through
 the ledger, frozen budgets, restrictions lifting; AI clubs getting no money from nowhere and starting projects;
 the v10 → v11 upgrade.
+
+### Economy after F5 (`node tools/econ.mjs run 10 4 F5-baseline`, ledger clean)
+
+| Division (late seasons) | Net | Median balance | Facility level | In debt |
+|---|---|---|---|---|
+| Premier | 2.95m (F4 9.01m) | 63.3m (F4 104m) | 2.94 | 0% |
+| Championship | 240k (F4 1.36m) | 15.3m (F4 22.8m) | 2.31 | 0% |
+| League One | −443k (F4 −40k) | 7.5m (F4 5.9m) | 1.91 | 4% |
+| League Two | 179k (F4 500k) | 3.9m (F4 3.5m) | 1.42 | 6% |
+
+AI clubs now spend surplus on building and stronger signings, so Premier cash grows more slowly. Clubs in debt
+stay at 2–3% a season despite most clubs building in the first summer. Wealth still concentrates (Gini 0.47 → 0.61
+over ten seasons); revenue after a move: promoted +21%, relegated −10%. No gross misses; nothing tuned. Full suite
+green, calibration 10/10.
