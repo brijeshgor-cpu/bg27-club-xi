@@ -7,9 +7,13 @@ import { phases, impacts, zones, keyMoments, halves, bestSpells, shotChannel } f
 let fails = 0;
 const check = (ok, msg) => { console.log(`${ok ? 'PASS' : 'FAIL'} ${msg}`); if (!ok) fails++; };
 const N = Number(process.argv[2] || 300);
-const w = previewWorld('analysis-test'), c = newCareer(w, w.clubs.find(x => x.division === 1).id, 'Analyst');
+// Matches come from three worlds: one world's fixtures and squads can move the counterfactual slope a long way
+// (0.7 to 2.0 across worlds at the same code), so a single world made the slope check fragile (F3 finding).
 const cfgs = [];
-while (cfgs.length < N) { const cfg = matchConfig(c, 'interactive'); if (cfg) cfgs.push(cfg); quickRound(c); if (c.round >= SEASON_END || c.sacked) { c.round = 0; c.sacked = false; } }
+for (const [k, name] of ['analysis-test', 'analysis-test-2', 'analysis-test-3'].entries()) {
+  const w = previewWorld(name), c = newCareer(w, w.clubs.find(x => x.division === 1).id, 'Analyst'), n = Math.round(N * (k + 1) / 3);
+  while (cfgs.length < n) { const cfg = matchConfig(c, 'interactive'); if (cfg) cfgs.push(cfg); quickRound(c); if (c.round >= SEASON_END || c.sacked) { c.round = 0; c.sacked = false; } }
+}
 const SHOT = new Set(['goal', 'save', 'miss', 'block']);
 const near = (a, b, tol = 0.02) => Math.abs(a - b) <= tol;
 const TACS = [{ mentality: 'Attacking' }, { mentality: 'Defensive' }, { style: 'Counter-attacking' }, { press: 'High' }, { width: 'Wide' }, { style: 'Direct', mentality: 'Attacking' }];
