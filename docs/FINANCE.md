@@ -9,7 +9,7 @@ The finance system is built in six phases (F1–F6), in the order agreed in the 
 | F3 Commercial | Season tickets, sponsorship offers, commercial deals, broadcasting, finance news | **Done** |
 | F4 Infrastructure | Stadium expansion with build times; training, academy, medical, scouting, commercial and hospitality facilities | **Done** |
 | F5 Strategy | Transfer/wage budget slider, forecasts with scenarios, financial health consequences, AI financial decisions, borrowing | **Done** |
-| F6 Calibration | 10–20-season multi-career runs, exploit tests, then engine Phase 6 on the finished game | Next |
+| F6 Calibration | 10–20-season multi-career runs, exploit tests, then engine Phase 6 on the finished game | **Done** (engine Phase 6 next) |
 
 **Scale.** The game keeps its own money scale (a League Two club turns over about £4m a season, a Premier Division
 club about £40m). Real football is used for ratios (wages as a share of revenue, the mix of income, the gaps between
@@ -451,3 +451,63 @@ AI clubs now spend surplus on building and stronger signings, so Premier cash gr
 stay at 2–3% a season despite most clubs building in the first summer. Wealth still concentrates (Gini 0.47 → 0.61
 over ten seasons); revenue after a move: promoted +21%, relegated −10%. No gross misses; nothing tuned. Full suite
 green, calibration 10/10.
+
+## 9. Calibration (F6)
+
+**Long runs.** `node tools/econ.mjs run 20 4 <label>`: four careers of 20 seasons (6,400 club-seasons, about 17
+minutes on four cores). The world table now also prints, per season, the average rating of the best 16 players
+(Premier / League Two), the average weekly wage a player and wages as a share of revenue.
+
+**Finding 1: rating and wage inflation (gross miss, fixed).** Over 20 seasons the average Premier squad rating rose
+72.6 → 76.3. Wages rise 14% a rating point (`weeklyWage`), so wages a player rose 57% while revenue stayed flat;
+from season 15 clubs sold their top earners to the richest clubs, which then had the same problem (transfer fees
+×8), and world cash fell 24% from its peak by season 20. Premier clubs lost £9–10m a season in the late seasons.
+Cause: AI signings were aimed up to 4.5 rating points above the club's level, driven by cash in the bank (+2.5 at
+£62.5m) and the F5 rich-club rule (+1.5), whatever the wage bill could carry; wage sales went to buyers that could
+not afford the wages. One pass (career.js summer, strategy.js `SHED`, `WAGE_ROOM`):
+- the cash bonus on signings applies only to clubs whose wages are under 60% of income, and is at most +1
+  (£50m in the bank);
+- a club buying another's top earner in a wage sale must keep its wages within 75% of its regular income;
+- clubs sell a top earner above 80% of regular income (was 90%).
+
+| 20 seasons × 4 careers | Before | After |
+|---|---|---|
+| Premier squad rating, season 1 → 20 | 72.6 → 76.3 | 72.6 → 74.5 |
+| Premier wage a player | £21.5k → £33.9k a week | £21.3k → £25.8k |
+| World cash per career, peak → season 20 | 2.30bn → 1.76bn | 2.98bn → 2.92bn |
+| Premier net, last two seasons | −£9.2m | +£0.4m |
+| Premier transfer fees out, last two seasons | £17.2m | £5.9m |
+| Clubs in debt, season 20 | 4% | 5% |
+
+Still open (recorded, not tuned): ratings still drift about +2 in 20 seasons through development (better training
+facilities make every club's players improve), so late-season wage ratios creep up (Premier 62% → 77%) and debt
+rises to about 5% by season 20; Premier wealth is again concentrated (median balance £111m late, Gini 0.64). A
+proper fix indexes wages and values to the world's rating level; that is a player-model change for engine Phase 6.
+
+**Finding 2: League One ↔ League Two moves (fixed).** Promotion from League Two lifted revenue only +7% (relegation
+from League One −4%), against +40% / −18% at the top. Cause: a club's commercial value was measured against its own
+division's typical fanbase, so the same club was worth about 24% less to sponsors after promotion. One pass:
+`COMM` League One 2.3m → 2.5m and League Two 2.0m → 1.75m; `TV_SHARE` League One 0.32m → 0.40m and League Two
+0.26m → 0.22m. Median revenue change the season after a move:
+
+| Move | Before | After |
+|---|---|---|
+| Championship → Premier / back | +40% / −18% | +38% / −19% |
+| League One → Championship / back | +14% / −11% | +12% / −7% |
+| League Two → League One / back | +7% / −4% | +13% / −8% |
+
+**Finding 3: interest-free loans (fixed).** Borrowing just after a monthly instalment and repaying before the next
+cost nothing. Early repayment now costs a month's interest (`repayFee`); the Finance screen and help say so.
+
+**Exploit tests** (`test/exploits.mjs`, all pass):
+- ticket prices: for every club with empty seats the best price lies strictly between the floor and the ceiling;
+  the top price makes supporters angry, and a season at it leaves average mood far lower (23 against 53) and brings
+  in less matchday money;
+- season tickets at £1 fill 85% of the ground at most and bring in far less over a season;
+- sponsor offers are seeded, so asking again (or reloading) gives the same offers; a signed slot can't be signed
+  again;
+- ten borrow-and-repay cycles each cost money; the books balance;
+- one stadium project and one project per facility at a time, nothing above level 5, each level costs much more
+  than the last; expanding a ground with empty seats never pays back;
+- budget moves end in the summer, when the board sets new budgets from the bank balance.
+Budget reallocation round trips were already covered by `test/strategy.mjs`.
