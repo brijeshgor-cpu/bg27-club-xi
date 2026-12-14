@@ -33,14 +33,16 @@ const tri = x => { const f = x - Math.floor(x); return f < 0.5 ? 4 * f - 1 : 3 -
 //   line / narrow / block   out-of-possession depth, horizontal compactness and organisation near goal
 //   push   how far players get forward in settled possession; second: pile forward for the second ball
 //   cap    the deepest the side will start pressing from (a low block waits)
-const STY0 = { keep: 1, short: 0, loft: 0, fwd: 0, trans: 0.8, tempo: 1.1, move: 1, press: 1, cp: 0, wing: 0, line: 0, narrow: 1, block: 1, push: 0, second: 0, carry: 1, clear: 0, cap: 1 };
+//   wear   long spells on the ball pull the defending side apart (engine 6.1b): their organisation drops as the
+//          possession goes on
+const STY0 = { keep: 1, short: 0, loft: 0, fwd: 0, trans: 0.8, tempo: 1.1, move: 1, press: 1, cp: 0, wing: 0, line: 0, narrow: 1, block: 1, push: 0, second: 0, carry: 1, clear: 0, cap: 1, wear: 0 };
 // gain: the settings that are the style's payoff. They scale with the side's edge in the style's match-up (tactics.js
 // STYLE_EDGE): ×(1 + edge), so from nothing on the clearly wrong side of it (4 rating points) to double with a clear
 // edge. Every other setting is a cost and does not scale.
 export const STYLES = {
   Balanced: { ...STY0 },
-  Possession: { ...STY0, keep: 1.08, short: 0.0015, loft: -0.002, trans: 0.4, tempo: 1.6, move: 0.86, gain: ['move'] }, // engine 6.1: move (patient circulation finds the free man)
-  'Tiki-taka': { ...STY0, keep: 1.1, short: 0.002, loft: -0.003, trans: 0.6, tempo: 0.6, move: 0.65, press: 1.15, gain: ['move'] }, // engine 6.0: press 1.3 → 1.15 (it lost chances and gained nothing)
+  Possession: { ...STY0, keep: 1.08, short: 0.0015, loft: -0.002, trans: 0.4, tempo: 1.6, move: 0.86, wear: 1, gain: ['move', 'wear'] }, // engine 6.1: move (patient circulation finds the free man); 6.1b: wear
+  'Tiki-taka': { ...STY0, keep: 1.1, short: 0.002, loft: -0.003, trans: 0.6, tempo: 0.6, move: 0.65, press: 1.15, wear: 0.6, gain: ['move', 'wear'] }, // engine 6.0: press 1.3 → 1.15 (it lost chances and gained nothing)
   Gegenpressing: { ...STY0, trans: 1.15, tempo: 0.9, cp: 1, gain: ['cp'] },
   'Counter-attacking': { ...STY0, keep: 1.05, trans: 1.4, tempo: 0.9, line: -0.04, narrow: 0.9, block: 1.3, push: -0.02, gain: ['trans', 'block'] },
   Direct: { ...STY0, keep: 0.9, fwd: 0.009, tempo: 0.8, carry: 0.95, clear: 0.002, second: 1, gain: ['fwd', 'second'] },
@@ -306,11 +308,13 @@ export function kickoffShape(st, kickSide) {
 
 // ---------- possession bookkeeping ----------
 function setPoss(st, side, pl, how) {
-  if (st.dbg && st.pos) st.dbg.push({ side: st.poss, d: st.pos.d, how: st.pos.how, entry: !!st.pos.entry || st.pos.shot, shot: st.pos.shot, dur: st.t - st.pos.t, tr: st.t - st.pos.t });
+  if (st.dbg && st.pos) st.dbg.push({ side: st.poss, d: st.pos.d, how: st.pos.how, entry: !!st.pos.entry || st.pos.shot, shot: st.pos.shot, dur: st.t - st.pos.t, tr: st.t - st.pos.t, cpw: st.pos.cpw });
   endPoss(st);
+  // Won back within 5 s of losing it, in their half, by a counter-pressing side: they are caught out of shape (6.1b).
+  const P0 = st.pos, ns = st.sides?.[side], cpw = P0 && ns && side !== st.poss && st.t - P0.t < 5 && how !== 'restart' && how !== 'kickoff' && pl && fl(side, pl.x) > 0.45 ? sty(ns).cp : 0;
   st.poss = side; st.car = pl || null; if (st.nPoss) st.nPoss[side]++;
   if (pl) { st.bx = pl.x; st.by = pl.y; }
-  st.pos = { t: st.t, d: pl ? fl(side, pl.x) : 0.5, how, entry: null, shot: false, long: -99, chain: [] };
+  st.pos = { t: st.t, d: pl ? fl(side, pl.x) : 0.5, how, entry: null, shot: false, long: -99, chain: [], cpw };
 }
 /** A possession that reached the final third without a shot leaves an attack record (for momentum and channels). */
 function endPoss(st) {
@@ -439,7 +443,10 @@ function oppCtx(st, o, side) {
   const n = o.onPitch.length, C = st._ctx || (st._ctx = { ox: new Float64Array(16), oy: new Float64Array(16), od: new Float64Array(16), os: new Float64Array(16), og: new Uint8Array(16), dp: new Float64Array(16), q: [], pq: 1, near: 0, n: 0 });
   C.n = n; C.q = o.onPitch; C.near = 0; C.pq = 1; let pd = 99;
   // A side sitting in a compact block (low press, defensive mentality) is better organised near its own goal.
-  const blockK = (o.tactics.press === 'Low' ? 1.45 : o.tactics.press === 'High' ? 0.84 : 1) * (o.tactics.mentality === 'Defensive' ? 1.18 : 1) * sty(o).block, org = sty(o).org;
+  const blockK = (o.tactics.press === 'Low' ? 1.45 : o.tactics.press === 'High' ? 0.84 : 1) * (o.tactics.mentality === 'Defensive' ? 1.18 : 1) * sty(o).block;
+  // 6.1b: a long spell on the ball wears the defence down (Possession, Tiki-taka); a counter-press win leaves it out of shape (Gegenpressing).
+  const A = st.sides[side], age = st.pos ? st.t - st.pos.t : 0, wear = sty(A).wear * 0.1 * clamp((age - 12) / 25), cpw = st.pos?.cpw && age < 6 ? 0.18 * Math.min(1.5, st.pos.cpw) : 0;
+  const org = sty(o).org * (1 - wear) * (1 - cpw);
   for (let i = 0; i < n; i++) {
     const q = o.onPitch[i];
     const qd = dist(q.x, q.y, st.bx, st.by); if (qd < 5) C.near++;
@@ -675,7 +682,8 @@ function cross(st, s, o, c, corner) {
   const inA = s.onPitch.filter(q => q !== c && q.role !== 'GK' && dist(q.x, q.y, tx, ty) < R);
   const inD = o.onPitch.filter(q => q.role !== 'GK' && dist(q.x, q.y, tx, ty) < R + 1);
   const gk = keeper(o);
-  const quality = clamp(0.25 + eff(st, c, 'pas') / 200 + (corner ? 0.1 : 0), 0.2, 0.8);
+  const W = corner ? 0 : sty(s).wing; // 6.1b: wingers holding the touchline cross with time, and the box is stretched
+  const quality = clamp(0.25 + eff(st, c, 'pas') / 200 + (corner ? 0.1 : 0) + 0.05 * W, 0.2, 0.85);
   st.bx = tx; st.by = ty;
   if (!rng.chance(quality) || !inA.length) {
     st.hooks.frame('cross', { f: c, z: 1, bad: true });
@@ -687,7 +695,7 @@ function cross(st, s, o, c, corner) {
     setPoss(st, o.idx, gk, 'gk'); return;
   }
   const air = (q, def) => (def ? eff(st, q, 'hea') * 0.5 + eff(st, q, 'str') * 0.25 + eff(st, q, 'ant') * 0.25 : eff(st, q, 'hea') * 0.6 + eff(st, q, 'str') * 0.25 + eff(st, q, 'ant') * 0.15) * airW(q);
-  const A = inA.reduce((t, q) => t + air(q, false), 0), D = inD.reduce((t, q) => t + air(q, true), 0) * 1.25;
+  const A = inA.reduce((t, q) => t + air(q, false), 0), D = inD.reduce((t, q) => t + air(q, true), 0) * 1.25 * (1 - 0.08 * Math.min(2.5, W));
   st.last = { pl: c, t: st.t, cross: true };
   if (rng.chance(A / (A + D + 1e-6))) {
     const h = rng.weighted(inA, q => air(q, false));
