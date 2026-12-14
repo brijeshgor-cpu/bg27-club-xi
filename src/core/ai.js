@@ -1,7 +1,7 @@
 // AI manager: line-up selection, tactical choice, in-match adjustments. Also used as the user's "assistant".
 import { FORMATIONS, FORMATION_NAMES, roleRating, familiarity, conditionMult, formIndex } from './player.js';
 
-import { teamRatings, projectXg } from './tactics.js';
+import { teamRatings, projectXg, styleEdge } from './tactics.js';
 import { stream } from './rng.js';
 
 const SLOT_ORDER = ['GK', 'CB', 'FB', 'WB', 'DM', 'WM', 'ST', 'AM', 'WG', 'CM'];
@@ -68,8 +68,12 @@ export function managerProfile(club) {
   Object.defineProperty(club, '_mp', { value: mp, enumerable: false }); // not saved: always re-derived
   return mp;
 }
-/** Can this XI play the style? Each style leans on something different. */
-export function styleSuits(R, style) {
+/**
+ * Can this XI play the style? Against a known opponent: is it not on the wrong side of the style's match-up
+ * (tactics.js STYLE_EDGE)? Without one, the old rule of thumb on the XI alone. Each style leans on something different.
+ */
+export function styleSuits(R, style, O) {
+  if (O && style !== 'Balanced') return styleEdge(R, O, style) >= -0.15;
   switch (style) {
     case 'Possession': return R.passing >= 61;
     case 'Tiki-taka': return R.passing >= 65;
@@ -98,10 +102,11 @@ export function chooseSetup(club, players, oppRatings, home, rng) {
   else if (gap < -5 || (!home && gap < -3.5)) t.mentality = 'Defensive';
   // His own way of playing if the players can do it; a pragmatist adapts to a mismatch.
   const mp = managerProfile(club);
-  t.style = styleSuits(R, mp.style) ? mp.style : R.atkPace >= 68 ? 'Counter-attacking' : R.passing >= 63 ? 'Possession' : 'Balanced';
-  if (oppRatings && rng ? rng.chance(mp.prag) : mp.prag > 0.5) {
-    if (gap < -5) t.style = R.atkPace >= 64 ? 'Counter-attacking' : 'Low block';
-    else if (gap > 6 && (t.style === 'Low block' || t.style === 'Counter-attacking')) t.style = styleSuits(R, 'Possession') ? 'Possession' : 'Wing play';
+  const O = oppRatings, fits = st => styleSuits(R, st, O), clear = st => (O ? styleEdge(R, O, st) >= 0.3 : st === 'Counter-attacking' ? R.atkPace >= 68 : R.passing >= 63);
+  t.style = fits(mp.style) ? mp.style : clear('Counter-attacking') ? 'Counter-attacking' : clear('Possession') ? 'Possession' : 'Balanced';
+  if (O && rng ? rng.chance(mp.prag) : mp.prag > 0.5) {
+    if (gap < -5) t.style = fits('Counter-attacking') && !fits('Low block') ? 'Counter-attacking' : 'Low block';
+    else if (gap > 6 && (t.style === 'Low block' || t.style === 'Counter-attacking')) t.style = fits('Possession') ? 'Possession' : fits('Wing play') ? 'Wing play' : 'Balanced';
   }
   if (t.style === 'Gegenpressing' && t.press === 'Medium' && gap > -3) t.press = 'High';
   if (R.stamina >= 68 && gap > -2 && t.style !== 'Low block') t.press = 'High';

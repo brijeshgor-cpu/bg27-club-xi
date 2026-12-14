@@ -1,7 +1,7 @@
 # BG27 Club XI match engine: audit, baseline and realism work
 
-Engine version **6.0** (`ENGINE_VERSION` in `src/core/engine.js`). Bump it with any change meant to move results.
-Phase 6 (engine 6.0, calibration pass on the finished game) is section 28, at the end.
+Engine version **6.2** (`ENGINE_VERSION` in `src/core/engine.js`). Bump it with any change meant to move results.
+Phase 6 (engine 6.0, calibration pass on the finished game) is section 28; the style match-ups (engine 6.1) are section 29 and the stacked style payoffs (engine 6.2) section 30, at the end.
 Phase 4 (engine 4.0, contextual play: 4a sections 16–20, 4b sections 21–23) is at the end of this file, after Phase 3 (engine 3.0, tactical realism) and Phase 2 (engine 2.0); sections 1–6 are the
 Phase 1 audit of engine 1.0, kept as the baseline.
 
@@ -9,6 +9,7 @@ Phase 1 audit of engine 1.0, kept as the baseline.
 
 | Command | What it does | Time (4 cores) |
 |---|---|---|
+| `node tools/diag.mjs stylegrid 6000` | every style against every opposing style, one match played eight times; split by strength gap, squad fit and the style's match-up | about 9 min |
 | `node tools/benchmarks.mjs <csv dir> > data/benchmarks.json` | real English football targets from football-data.co.uk | seconds |
 | `node tools/diag.mjs baseline 2500` | 10,000 AI-vs-AI matches, per division, against the real targets (engine 6.0: spread over three generated worlds; `DIAG_WORLD=<seed>` for one; per-match records in `diag-out/baseline-matches.json`) | ~1 min |
 | `node tools/diag.mjs seasons 16` | 16 careers × one full season: tables, spread, streaks | ~3 min |
@@ -720,3 +721,131 @@ unchanged. `engine-equiv` does not apply (it checks presentation-only changes ag
 3. **League Two points spread** 24% wider than real in one season's tables.
 4. **Projection bias** on Attacking mentality (carried over from Phase 5).
 5. **Traits** too rare in play to measure.
+
+# Engine 6.1: style match-ups
+
+## 29. Each style is a bet on one match-up
+
+**Problem (engine 6.0).** Balanced edged every style, and a squad that suited a style gained nothing from it
+(`stylegrid 8000`: Possession −0.06 whether the squad suited it or not, Wing play −0.09 with good wide players and
+−0.02 without; style against style, almost every cell noise). The cause: Balanced simply takes the best-value option
+on every touch. A style's preferences (shorter passes, more crosses) move players off that option, so on their own they
+can only cost; its real payoffs (movement, the counter-press, compactness) were the same whoever played them.
+
+**Design.** Each style now leans on one contest between your players and this opponent's (`tactics.js` `STYLE_EDGE`,
+`styleEdge` −1..1 = rating edge / 4). Its payoff settings (`gain` in `sim.js` `STYLES`) scale ×(1 + edge): nothing on the
+clearly wrong side, double with a clear edge. Its costs (patience, risk, the line, who is caught upfield) do not scale.
+
+| Style | Match-up | Payoff that scales |
+|---|---|---|
+| Possession, Tiki-taka | your passing vs theirs | movement to receive (Possession gains some: 0.86) |
+| Gegenpressing | your stamina vs theirs | the counter-press |
+| Counter-attacking | your forwards' pace vs their defenders' (−4: forwards are usually quicker) | the break, the compact block |
+| Direct | your attack vs their defence | the long ball, the second ball |
+| Wing play | your wide players vs theirs | width and delivery (1 → 1.3) |
+| Low block | their midfield vs yours | compactness near goal (block 1.7 → 1.85) |
+
+Ratings are the kick-off XIs (`st.pre`); substitutions do not move the match-up. AI managers keep their own style only
+when they are not on the wrong side of it against this opponent (`ai.js` `styleSuits(R, style, O)`), and a pragmatist
+facing a much stronger side picks Low block unless the break suits better.
+
+**Result** (`stylegrid 6000`, points vs Balanced in the same match; * = 95% interval excludes 0):
+
+| Style | All | Edge: bottom / middle / top third | Underdog / even / favourite | 6.0, all |
+|---|---|---|---|---|
+| Possession | −0.05* | −0.01 / −0.14* / +0.00 | +0.07 / −0.07* / −0.07 | −0.06* |
+| Tiki-taka | −0.01 | +0.01 / −0.07 / +0.04 | +0.11* / −0.04 / +0.01 | −0.03 |
+| Gegenpressing | −0.04 | −0.03 / −0.03 / −0.04 | +0.03 / −0.04 / −0.07 | −0.01 |
+| Counter-attacking | +0.03 | −0.06 / +0.04 / **+0.10*** | +0.05 / −0.01 / +0.14* | −0.01 |
+| Direct | +0.04 | −0.00 / +0.05 / +0.07 | +0.07 / +0.03 / +0.03 | +0.04 |
+| Wing play | −0.06* | −0.01 / −0.08* / −0.10* | +0.01 / −0.07* / −0.11 | −0.06* |
+| Low block | −0.08* | **−0.13*** / −0.14* / +0.04 | **+0.12*** / −0.10* / −0.16* | −0.07* |
+
+One tuning pass (edge scale /6 → /4, ×(1 + 0.9 edge) → ×(1 + edge), the three base values above), one verification.
+
+- **Works:** Low block is now an underdog's tool (+0.12 as underdog, −0.16 as favourite) and pays when their
+  midfield is the stronger one. Counter-attacking pays with quick forwards (+0.10 in the top third) and as favourite.
+  Direct leans the right way, weakly.
+- **Does not:** Possession, Tiki-taka, Gegenpressing and Wing play are flat (Wing play slightly reversed). Scaling
+  shows their payoff settings barely move results at all: movement, the counter-press and width change how the match
+  looks (possession, xG for and against) more than who wins. They need a different payoff, which is a design task, not
+  a constant: for example Possession tiring and pulling apart a block over long spells, Gegenpressing winning the ball
+  high from poor passers, Wing play settled by the aerial contest in the box.
+
+**Second attempt: new payoffs for the four flat styles** (branch `payoffs`, 96312f8; not merged). One design, one tuning
+pass, one verification (`stylegrid 6000`):
+
+| Style | Payoff tried | Tuning pass | Result (points vs Balanced, all) |
+|---|---|---|---|
+| Possession, Tiki-taka | long spells wear the defence down: their organisation −10% from 12 s to 37 s (Tiki-taka 60%) | ×3 (−30%) | −0.05*, −0.04: no change; Possession xG for 1.26 throughout |
+| Gegenpressing | a ball won back within 5 s in their half leaves them out of shape: organisation −18% for 6 s | plus their players get back 30% slower for 5 s | −0.08* (was −0.04): worse |
+| Wing play | crosses from wingers with time (+0.05 delivery), full-backs drawn wide (−8% defenders' aerial strength) | +0.08, −12% (capped 30%) | −0.05*: no change |
+
+The mechanisms fire (about 12 counter-press wins a match; Possession has 28 spells over 20 s against 24 for
+Balanced), but they cannot move results. **Why:** defending organisation is a weak lever everywhere in this engine.
+Halving one side's organisation for a whole match adds only 0.19 xG to the other (+12%); a 20% cut adds 0.03.
+Organisation acts on passing risk and interceptions; chances come from positions (who is where when the ball arrives)
+and the shot itself (bodies in the lane, the shooter). A payoff that touches organisation for part of a match
+therefore cannot pay. Other levers, one side changed for a whole match (300 Championship matches each, home xG; base 1.57 for / 1.23 against):
+defenders' horizontal spacing ×1.3 → 1.63; gaps between their lines ×1.4 → 1.78; our forwards 3% higher → 1.66 (and
+1.29 against), 6% higher → 1.69 (1.30). No single lever moves chances by more than about 13% over a whole match, each
+with its own cost; Counter-attacking and Low block work because they stack several in one situation (the break, the deep
+block). **For the next attempt:** a style's payoff has to change positions or shots. For example,
+Possession pulling the block apart, so their horizontal spacing grows as a spell goes on and gaps open in the shot
+lanes; Gegenpressing wins putting the ball in front of fewer defenders (the break, as Counter-attacking already
+does); Wing play crosses met by more of your players in the box.
+
+**Calibration note.** `calibrate.mjs` "No combination dominates" failed on engine 6.0 too (best +0.34 over the mean,
+Attacking/Gegenpressing/Low/Narrow). It takes the best of over 200 combinations at 500 matches each (±0.1), so most of
+that margin is the maximum of noise; the top five share no style. Recorded, not chased.
+
+**Still wrong, in priority order:**
+1. **Possession, Tiki-taka, Gegenpressing, Wing play** have no working payoff. Two designs tried (above); the next one
+   must change positions or shots, not organisation.
+2. Carried from section 28: goals 4–11% high, League Two spread, projection bias on Attacking, traits too rare.
+
+# Engine 6.2: stacked style payoffs
+
+## 30. Possession, Tiki-taka, Wing play and Gegenpressing get payoffs that move results
+
+Section 29 showed why one lever cannot carry a style: none moves chances by more than about 13% over a whole match. So
+each style now stacks several in its own moment (`sim.js`; all scaled by the style's match-up edge through `gain`):
+
+| Style | Moment | Payoff |
+|---|---|---|
+| Possession (`circ` 1), Tiki-taka (`circ` 0.85) | a spell on the ball, from 8 s, full at 28 s | the side moves up together (forwards and midfield +0.05, back line +0.03, × circ); the defence being moved about stretches: spacing across ×(1 + 0.25 circ), gaps between the lines ×(1 + 0.3 circ) |
+| Gegenpressing | the ball won back within 5 s of losing it, in their half (`st.pos.cpw`) | counts as a full break (`breakK`), everyone goes, and their players get back 30% slower for 5 s (more with a stamina edge) |
+| Wing play | the ball wide in the final third (or crossed) | striker, No. 10, far winger and a runner from midfield attack the box; the winger crosses with time (+0.06 × wing on delivery); their full-backs are drawn wide (defenders' aerial strength −10% × wing, at most −25%) |
+
+One tuning pass (Gegenpressing's squeeze behind the press 0.06 → 0.03; Tiki-taka circ 0.7 → 0.85), one verification
+(`stylegrid 6000`, points vs Balanced in the same match; * = 95% interval excludes 0):
+
+| Style | All | Edge: bottom / middle / top third | Underdog / even / favourite | 6.1, all |
+|---|---|---|---|---|
+| Possession | +0.03 | −0.01 / −0.02 / **+0.12*** | +0.04 / +0.00 / **+0.16*** | −0.05* |
+| Tiki-taka | +0.04 | −0.01 / −0.03 / **+0.15*** | +0.04 / −0.00 / **+0.22*** | −0.01 |
+| Gegenpressing | −0.02 | −0.09* / +0.03 / −0.00 | +0.00 / −0.02 / −0.03 | −0.04 |
+| Counter-attacking | +0.00 | −0.13* / +0.04 / +0.09* | −0.04 / −0.02 / +0.15* | +0.03 |
+| Direct | +0.03 | +0.00 / +0.06 / +0.03 | +0.03 / +0.02 / +0.04 | +0.04 |
+| Wing play | +0.01 | −0.02 / +0.01 / +0.03 | +0.03 / −0.02 / **+0.12*** | −0.06* |
+| Low block | −0.11* | −0.15* / −0.18* / −0.00 | +0.07 / −0.14* / −0.16* | −0.08* |
+
+Balanced no longer beats every style: five of seven are level or better on average and each now has a context where it
+clearly wins. Styles now beat each other too: Low block loses to Tiki-taka (−0.14*), Wing play (−0.17*) and
+Gegenpressing (−0.13*), the sides that pull a deep block apart or win the ball high. Match character is kept: Possession
+53% of the ball, Gegenpressing the most open matches (goal-difference spread 1.82 against 1.74).
+
+**Still wrong, in priority order:**
+1. **Gegenpressing** has no match-up slope: the break after a win pays (xG for 1.53 against 1.39) but costs about as much
+   behind (1.56 against 1.42). Its payoff needs to land where its cost does not, e.g. a press that only springs on a
+   poor first touch, not on every loss.
+2. **Low block** is the weakest style on average (−0.11*) and only mildly an underdog's tool now (+0.07, n.s.). It is
+   meant to be a narrow tool, but it should be a reliable one.
+3. **Wing play** pays as favourite but barely with its match-up (wide players are a weak proxy for who wins the box).
+4. Carried from sections 28–29: goals 4–11% high, League Two spread, projection bias on Attacking (styles are now a
+   bigger part of results than the projection knows), traits too rare.
+
+**Suite (engine 6.2):** every test file passes. `shape` needed a test fix: a match where the striker leaves in the first
+minutes is now skipped instead of crashing (1 of 480). Calibration with 20,000 matches: all 18 checks in sections 1–6
+pass (no dominant combination, +0.26 ppg; tactics spread 0.58 ppg). Section 7 (10 seasons) passes when run on its own;
+in the combined run it was cut off by the time limit. Top-flight cash still piles up (£33m → £68m average over 10 seasons).

@@ -126,6 +126,14 @@ Every check in the suite passes. Known weaknesses:
 
 ## Changelog
 
+- **Engine 6.2: stacked style payoffs.** Details in `docs/ENGINE.md` section 30.
+  - Possession and Tiki-taka pull a defence apart over long spells; Wing play fills the box for crosses; Gegenpressing turns a quick win-back into a full break.
+  - Five of seven styles now level with or better than Balanced on average, each with a clear best case (Tiki-taka +0.22 points a match as favourite); Low block loses to the sides that pull it apart.
+  - Still open: Gegenpressing gains as much as it gives away; Low block is the weakest style.
+- **Engine 6.1: style match-ups.** Details in `docs/ENGINE.md` section 29.
+  - Each style is a bet on one contest with this opponent (passing, stamina, pace, attack vs defence, wide players, midfield); its payoff grows with your edge there, its costs do not.
+  - Low block is now an underdog's tool; Counter-attacking pays with quick forwards. Possession, Tiki-taka, Gegenpressing and Wing play still need a real payoff (recorded).
+  - AI managers only keep their style when the match-up does not go against them.
 - **Engine 6.0: calibration on the finished game.** Details in `docs/ENGINE.md` section 28.
   - Level late on, both sides now go for the winner (the home side more); AI home managers go attacking from 75'. Draws 29% → 26% (real 22–27%).
   - More fouls (now within about 10% of real), cards unchanged. Tiki-taka and Low block tuned once; Balanced still edges every style (recorded).

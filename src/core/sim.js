@@ -6,7 +6,7 @@
 // bottom). Each side also has its own frame: depth d (0 = own goal line, 1 = opponent's) and across u
 // (0 = the attacker's left). Distances are in metres on a 105 × 68 pitch.
 import { familiarity, conditionMult, formIndex, FORMATIONS, exAttr, hasTrait } from './player.js';
-import { runOf, RUN_FOR, tacticFam, chemOf, FAM_NEW } from './tactics.js';
+import { runOf, RUN_FOR, tacticFam, chemOf, FAM_NEW, styleEdge } from './tactics.js';
 
 export const LX = 105, LY = 68;
 const clamp = (v, a = 0, b = 1) => (v < a ? a : v > b ? b : v);
@@ -33,16 +33,21 @@ const tri = x => { const f = x - Math.floor(x); return f < 0.5 ? 4 * f - 1 : 3 -
 //   line / narrow / block   out-of-possession depth, horizontal compactness and organisation near goal
 //   push   how far players get forward in settled possession; second: pile forward for the second ball
 //   cap    the deepest the side will start pressing from (a low block waits)
-const STY0 = { keep: 1, short: 0, loft: 0, fwd: 0, trans: 0.8, tempo: 1.1, move: 1, press: 1, cp: 0, wing: 0, line: 0, narrow: 1, block: 1, push: 0, second: 0, carry: 1, clear: 0, cap: 1 };
+//   circ   (engine 6.2) circulation: as a spell on the ball goes on, the side moves up together and the defence it is
+//          moving about stretches wider and opens between its lines
+const STY0 = { keep: 1, short: 0, loft: 0, fwd: 0, trans: 0.8, tempo: 1.1, move: 1, press: 1, cp: 0, wing: 0, line: 0, narrow: 1, block: 1, push: 0, second: 0, carry: 1, clear: 0, cap: 1, circ: 0 };
+// gain: the settings that are the style's payoff. They scale with the side's edge in the style's match-up (tactics.js
+// STYLE_EDGE): ×(1 + edge), so from nothing on the clearly wrong side of it (4 rating points) to double with a clear
+// edge. Every other setting is a cost and does not scale.
 export const STYLES = {
   Balanced: { ...STY0 },
-  Possession: { ...STY0, keep: 1.08, short: 0.0015, loft: -0.002, trans: 0.4, tempo: 1.6 },
-  'Tiki-taka': { ...STY0, keep: 1.1, short: 0.002, loft: -0.003, trans: 0.6, tempo: 0.6, move: 0.65, press: 1.15 }, // engine 6.0: press 1.3 → 1.15 (it lost chances and gained nothing)
-  Gegenpressing: { ...STY0, trans: 1.15, tempo: 0.9, cp: 1 },
-  'Counter-attacking': { ...STY0, keep: 1.05, trans: 1.4, tempo: 0.9, line: -0.04, narrow: 0.9, block: 1.3, push: -0.02 },
-  Direct: { ...STY0, keep: 0.9, fwd: 0.009, tempo: 0.8, carry: 0.95, clear: 0.002, second: 1 },
-  'Wing play': { ...STY0, wing: 1 },
-  'Low block': { ...STY0, keep: 1.04, trans: 0.9, line: -0.07, narrow: 0.84, block: 1.7, clear: 0.002, cap: 0.55 }, // engine 6.0: block 1.55 → 1.7
+  Possession: { ...STY0, keep: 1.08, short: 0.0015, loft: -0.002, trans: 0.4, tempo: 1.6, move: 0.86, circ: 1, gain: ['move', 'circ'] }, // engine 6.1: move (patient circulation finds the free man); 6.2: circ
+  'Tiki-taka': { ...STY0, keep: 1.1, short: 0.002, loft: -0.003, trans: 0.6, tempo: 0.6, move: 0.65, press: 1.15, circ: 0.85, gain: ['move', 'circ'] }, // engine 6.0: press 1.3 → 1.15 (it lost chances and gained nothing)
+  Gegenpressing: { ...STY0, trans: 1.15, tempo: 0.9, cp: 1, gain: ['cp'] },
+  'Counter-attacking': { ...STY0, keep: 1.05, trans: 1.4, tempo: 0.9, line: -0.04, narrow: 0.9, block: 1.3, push: -0.02, gain: ['trans', 'block'] },
+  Direct: { ...STY0, keep: 0.9, fwd: 0.009, tempo: 0.8, carry: 0.95, clear: 0.002, second: 1, gain: ['fwd', 'second'] },
+  'Wing play': { ...STY0, wing: 1.3, gain: ['wing'] },
+  'Low block': { ...STY0, keep: 1.04, trans: 0.9, line: -0.07, narrow: 0.84, block: 1.85, clear: 0.002, cap: 0.55, gain: ['narrow', 'block'] }, // engine 6.1: block 1.7 → 1.85; 6.0: 1.55 → 1.7
 };
 export const styleOf = t => STYLES[t.style] || (t.style === 'Counter' ? STYLES['Counter-attacking'] : STY0);
 /**
@@ -53,10 +58,13 @@ export const styleOf = t => STYLES[t.style] || (t.style === 'Counter' ? STYLES['
 function sty(s) {
   const k = `${s.tactics.style}|${s.tactics.formation}`;
   if (s._styK === k) return s._sty;
-  const b = styleOf(s.tactics), [ff, fs] = tacticFam(s.club, s.tactics), L = clamp((fs - FAM_NEW) / 0.4);
+  const b0 = styleOf(s.tactics), [ff, fs] = tacticFam(s.club, s.tactics), L = clamp((fs - FAM_NEW) / 0.4);
+  // The match-up: the style's payoff settings grow or fade with the side's edge over this opponent (ratings at kick-off).
+  const E = s.edgeR ? styleEdge(s.edgeR[0], s.edgeR[1], s.tactics.style === 'Counter' ? 'Counter-attacking' : s.tactics.style) : 0, b = { ...b0 };
+  for (const g of b0.gain || []) b[g] = STY0[g] + (b0[g] - STY0[g]) * (1 + E);
   let ch = 0; for (const q of s.onPitch) ch += chemOf(q.p, s.club?.id); ch /= Math.max(1, s.onPitch.length);
   const co = Math.min(1, 0.4 * ff + 0.3 * fs + 0.3 * ch);
-  s._styK = k; s._sty = { ...b, move: 1 - (1 - b.move) * L, block: 1 + (b.block - 1) * L, cp: b.cp * L, org: 1 - 0.07 * (1 - co) };
+  s._styK = k; s._sty = { ...b, edge: E, move: 1 - (1 - b.move) * L, block: 1 + (b.block - 1) * L, cp: b.cp * L, org: 1 - 0.07 * (1 - co) };
   return s._sty;
 }
 // How readily each role shoots when a chance is on (the chance itself comes from where he is).
@@ -172,10 +180,12 @@ export function target(st, s, pl, inPoss, bd, bu, oppLine) {
     const G = gameState(st, s);
     d = 0.05 + sy * 0.9 + shift + ment * (BACK.has(role) ? 0.03 : 0.02) + S.push + (0.06 * G.chase - 0.025 * G.protect) * (BACK.has(role) ? 0.7 : 1);
     if (st.pos && st.t - st.pos.t < 8 && st.pos.d < 0.55 && !BACK.has(role)) d += 0.075 * S.trans; // breaking forward after winning it: how many go, and how far, is the style
+    else if (st.pos?.cpw && st.t - st.pos.t < 8 && !BACK.has(role)) d += 0.075 * Math.min(1.5, 1 + st.pos.cpw * 0.3); // 6.2: won it high, so everyone goes
+    if (S.circ && st.pos) d += (BACK.has(role) ? 0.03 : 0.05) * S.circ * clamp((st.t - st.pos.t - 8) / 20); // 6.2: keeping it, the side moves up together
     if (S.second && st.pos && st.t - st.pos.long < 5 && !BACK.has(role)) d += 0.05; // get up to the knock-down
     u = 0.5 + (sx - 0.5) * WIDTH[t.width] * (WIDE.has(role) ? 1.08 + 0.06 * S.wing : 1) + (bu - 0.5) * 0.18;
     if (S.wing && (role === 'FB' || role === 'WB') && pl.run !== 'invert' && pl.run !== 'stay') d += 0.08 * clamp((bd - 0.35) / 0.3);
-    if ((role === 'WG' || role === 'WM') && pl.run !== 'outside' && bd > 0.58) u += (0.5 - u) * 0.3 * (1 - 0.6 * S.wing) * clamp((bd - 0.58) / 0.2);
+    if ((role === 'WG' || role === 'WM') && pl.run !== 'outside' && bd > 0.58) u += (0.5 - u) * 0.3 * Math.max(0, 1 - 0.6 * S.wing) * clamp((bd - 0.58) / 0.2);
     const run = pl.run && RUN_FOR[role] && RUN_FOR[role].indexOf(pl.run) >= 0 ? pl.run : null, ph = clamp((bd - 0.35) / 0.3);
     if (run === 'overlap') { d += 0.17 * ph; u += (sx < 0.5 ? -0.03 : 0.03); }
     else if (run === 'invert') { const k = clamp((bd - 0.22) / 0.2); u += (0.5 + (sx < 0.5 ? -0.13 : 0.13) - u) * 0.95 * k; d = Math.min(d + 0.13 * k, Math.max(d, bd - 0.05)); } // steps into midfield, behind the ball
@@ -192,14 +202,19 @@ export function target(st, s, pl, inPoss, bd, bu, oppLine) {
       if (role === 'AM' || role === 'CM' && run !== 'hold') d += Math.max(0, TUNE.midD + (run === 'beyond' ? 0.06 : 0) - d) * k * 0.85;
       else if ((role === 'WG' || role === 'WM') && run !== 'outside' && (sx - 0.5) * (bu - 0.5) < 0) { d += Math.max(0, 0.88 - d) * k; u += (0.5 + (sx < 0.5 ? -0.11 : 0.11) - u) * k; }
     }
+    // 6.2 Wing play: the ball wide in the final third, and the box fills (striker, No. 10, far winger, a runner from midfield).
+    if (S.wing && bd > 0.62 && Math.abs(bu - 0.5) > 0.22 && (role === 'ST' || role === 'AM' || (role === 'WG' || role === 'WM') && (sx - 0.5) * (bu - 0.5) < 0 || role === 'CM' && run !== 'hold')) {
+      const k = 0.45 * Math.min(1, S.wing / 1.3); d += Math.max(0, 0.87 - d) * k; u += (0.5 + (bu < 0.5 ? 0.05 : -0.05) - u) * k * 0.7;
+    }
     d = Math.min(d, Math.max(oppLine, bd) - 0.012); // stay onside
   } else {
     const S = sty(s), lost = st.pos ? st.t - st.pos.t : 99;
     const G = gameState(st, s);
-    const L = K_L[ment + 1] + K_LP[PRESS[t.press]] + S.line + (lost < 6 && bd > 0.4 ? 0.06 * S.cp : 0) + 0.05 * G.chase - 0.02 * G.protect; // a counter-pressing side squeezes up behind the press
+    const A = st.sides[1 - s.idx], sp = sty(A).circ && st.pos ? sty(A).circ * clamp((st.t - st.pos.t - 8) / 20) : 0; // 6.2: being moved about
+    const L = K_L[ment + 1] + K_LP[PRESS[t.press]] + S.line + (lost < 6 && bd > 0.4 ? 0.03 * S.cp : 0) + 0.05 * G.chase - 0.02 * G.protect; // a counter-pressing side squeezes up behind the press (6.2: 0.06 → 0.03; the squeeze cost more than the press won)
     const shift = clamp(bd - 0.4, -0.25, 0.42) * 0.5;
-    d = L + (sy - 0.2) * K_V[ment + 1] + shift;
-    u = 0.5 + (sx - 0.5) * K_H[ment + 1] * S.narrow + (bu - 0.5) * 0.32;
+    d = L + (sy - 0.2) * K_V[ment + 1] * (1 + 0.3 * sp) + shift;
+    u = 0.5 + (sx - 0.5) * K_H[ment + 1] * S.narrow * (1 + 0.25 * sp) + (bu - 0.5) * 0.32;
     if (pl.run === 'stay' || pl.run === 'hold') d -= 0.02;
     d = Math.min(d, oppLine - 0.012); // forwards wait on the shoulder of the last man, ready to break
   }
@@ -262,6 +277,7 @@ export function moveAll(st, dt) {
       let k = inPoss ? (age < 8 && !BACK.has(pl.role) ? 1 : 0.8) : 0.9;
       // Just lost it: how quickly the players ahead of the ball get back depends on how committed the side is.
       if (!inPoss && age < 7 && (!BACK.has(pl.role) || pl.run === 'invert' && pl.role === 'FB' || wingK && (pl.role === 'FB' || pl.role === 'WB') && pl.run !== 'stay')) k *= lag; // an inverted full-back is caught inside too, and so is one who has bombed on
+      if (!inPoss && st.pos?.cpw && age < 5) k *= 1 - 0.3 * Math.min(1.5, st.pos.cpw); // 6.2: caught out of shape by a counter-press win, slow to get back
       const mk = pl.mk;
       if (pl.spT > st.t && !pl.pr) { pl.tx = pl.x; pl.ty = pl.y; pl.tk = 1; continue; } // holding a set-piece position
       if (pl.pr) { pl.tx = st.bx + (gx - st.bx) * 0.012; pl.ty = st.by + (0.5 - st.by) * 0.03; k = 1; }
@@ -300,11 +316,13 @@ export function kickoffShape(st, kickSide) {
 
 // ---------- possession bookkeeping ----------
 function setPoss(st, side, pl, how) {
-  if (st.dbg && st.pos) st.dbg.push({ side: st.poss, d: st.pos.d, how: st.pos.how, entry: !!st.pos.entry || st.pos.shot, shot: st.pos.shot, dur: st.t - st.pos.t, tr: st.t - st.pos.t });
+  if (st.dbg && st.pos) st.dbg.push({ side: st.poss, d: st.pos.d, how: st.pos.how, entry: !!st.pos.entry || st.pos.shot, shot: st.pos.shot, dur: st.t - st.pos.t, tr: st.t - st.pos.t, cpw: st.pos.cpw });
   endPoss(st);
+  // 6.2: won back within 5 s of losing it, in their half, by a counter-pressing side. A break, against a side out of shape.
+  const P0 = st.pos, ns = st.sides?.[side], cpw = P0 && ns && side !== st.poss && st.t - P0.t < 5 && how !== 'restart' && how !== 'kickoff' && pl && fl(side, pl.x) > 0.45 ? sty(ns).cp : 0;
   st.poss = side; st.car = pl || null; if (st.nPoss) st.nPoss[side]++;
   if (pl) { st.bx = pl.x; st.by = pl.y; }
-  st.pos = { t: st.t, d: pl ? fl(side, pl.x) : 0.5, how, entry: null, shot: false, long: -99, chain: [] };
+  st.pos = { t: st.t, d: pl ? fl(side, pl.x) : 0.5, how, entry: null, shot: false, long: -99, chain: [], cpw };
 }
 /** A possession that reached the final third without a shot leaves an attack record (for momentum and channels). */
 function endPoss(st) {
@@ -572,7 +590,7 @@ function pass(st, s, o, c, op) {
 /** How much of a fast break this is (0..1): only just after winning the ball, and as far as the style goes for it. */
 function breakK(st, s) {
   const P = st.pos; if (!P || P.how === 'restart' || P.how === 'kickoff' || st.t - P.t > 9) return 0;
-  return clamp(sty(s).trans / 1.4) * clamp((9 - (st.t - P.t)) / 4);
+  return Math.max(clamp(sty(s).trans / 1.4), P.cpw ? clamp(P.cpw) : 0) * clamp((9 - (st.t - P.t)) / 4); // 6.2: a counter-press win is a full break
 }
 function carry(st, s, o, c, op) {
   const rng = st.rng, dt = op.len / (speed(st, c) * (0.6 + 0.15 * breakK(st, s))); // running with it at full tilt on the break
@@ -669,7 +687,8 @@ function cross(st, s, o, c, corner) {
   const inA = s.onPitch.filter(q => q !== c && q.role !== 'GK' && dist(q.x, q.y, tx, ty) < R);
   const inD = o.onPitch.filter(q => q.role !== 'GK' && dist(q.x, q.y, tx, ty) < R + 1);
   const gk = keeper(o);
-  const quality = clamp(0.25 + eff(st, c, 'pas') / 200 + (corner ? 0.1 : 0), 0.2, 0.8);
+  const W = corner ? 0 : sty(s).wing; // 6.2: wingers holding the touchline cross with time; their full-backs are drawn wide
+  const quality = clamp(0.25 + eff(st, c, 'pas') / 200 + (corner ? 0.1 : 0) + 0.06 * W, 0.2, 0.85);
   st.bx = tx; st.by = ty;
   if (!rng.chance(quality) || !inA.length) {
     st.hooks.frame('cross', { f: c, z: 1, bad: true });
@@ -681,7 +700,7 @@ function cross(st, s, o, c, corner) {
     setPoss(st, o.idx, gk, 'gk'); return;
   }
   const air = (q, def) => (def ? eff(st, q, 'hea') * 0.5 + eff(st, q, 'str') * 0.25 + eff(st, q, 'ant') * 0.25 : eff(st, q, 'hea') * 0.6 + eff(st, q, 'str') * 0.25 + eff(st, q, 'ant') * 0.15) * airW(q);
-  const A = inA.reduce((t, q) => t + air(q, false), 0), D = inD.reduce((t, q) => t + air(q, true), 0) * 1.25;
+  const A = inA.reduce((t, q) => t + air(q, false), 0), D = inD.reduce((t, q) => t + air(q, true), 0) * 1.25 * (1 - Math.min(0.25, 0.1 * W));
   st.last = { pl: c, t: st.t, cross: true };
   if (rng.chance(A / (A + D + 1e-6))) {
     const h = rng.weighted(inA, q => air(q, false));

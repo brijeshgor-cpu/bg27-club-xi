@@ -12,7 +12,7 @@ import { play, kickoffShape, refreshCond, ensureSlots, levelOf } from './sim.js'
 
 export const SEGMENTS = 18;
 /** Match engine version: bumped whenever a change is meant to move results (see docs/ENGINE.md). */
-export const ENGINE_VERSION = '6.0';
+export const ENGINE_VERSION = '6.2';
 const HOME_K = 1.016; // home crowd: a small lift to every home player's effective attributes (scaled by the crowd, below)
 const TYPICAL_CROWD = [40000, 19000, 11000, 6500]; // a typical ground in each division
 const BIG_CHANCE = 0.3; // xG at or above this counts as a big chance
@@ -57,6 +57,7 @@ export function createMatch(cfg) {
   st.homeK = 1 + (HOME_K - 1) * st.crowd;
   for (const s of st.sides) { for (const pl of s.onPitch) initPl(st, s, pl); ensureSlots(s); }
   st.pre = st.sides.map(s => ratingsOf(st, s));
+  for (const s of st.sides) s.edgeR = [st.pre[s.idx], st.pre[1 - s.idx]]; // the style match-ups (sim.js sty)
   push(st, { t: 0, min: 0, type: 'kickoff' });
   kickoffShape(st, 0); st.hooks.frame('kickoff', { cut: true });
   scheduleInjuries(st);
