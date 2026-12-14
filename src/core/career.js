@@ -6,7 +6,7 @@ const DIV_LEVEL = [72, 64.5, 59, 54], MIX = { GK: 3, CB: 4, FB: 4, DM: 2, CM: 4,
 import { roundRobin, table, zone, LEAGUE_ROUNDS, PLAYOFF_SEMI, PLAYOFF_FINAL, SEASON_END } from './league.js';
 import { simulate, createMatch, step, finish } from './engine.js';
 import { chooseSetup, setupPair, bestXI, available, lineupRatings, managerProfile } from './ai.js';
-import { FORMATIONS, setCustomFormation, CUSTOM } from './player.js';
+import { FORMATIONS, setCustomFormation, CUSTOM, setRatingShift } from './player.js';
 import { DEFAULT_TACTICS, projectXg, learnTactics, addChem } from './tactics.js';
 import { outcomeProbs } from './review.js';
 import { trainRound, seasonAgeing, academyIntake, refresh } from './development.js';
@@ -43,6 +43,7 @@ export function newCareer(world, clubId, manager) {
   setupSeason(c);
   const club = userClub(c);
   setClock(world, 1, 0);
+  indexWorld(world, true);
   for (const cl of world.clubs) finOf(cl, 1);
   itemise(club, true, 1);
   const auto = chooseSetup(club, squad(c), null, true);
@@ -54,6 +55,20 @@ export function newCareer(world, clubId, manager) {
 
 export const userClub = c => clubById(c, c.userClubId);
 export const clubById = (c, id) => c.world.clubs.find(x => x.id === id);
+/**
+ * The world's rating level: the average of the best 16 players' ratings at Premier Division clubs. Wages and
+ * values are priced against how far it has moved since the world began (player.js setRatingShift), so a long
+ * career does not inflate them as players develop. `start` records the level the world began at.
+ */
+export function worldLevel(world) {
+  const o = world.clubs.filter(cl => cl.division === 0).flatMap(cl => cl.squad.map(id => world.players[id]?.ovr ?? 0).sort((a, b) => b - a).slice(0, 16));
+  return o.length ? o.reduce((t, v) => t + v, 0) / o.length : 0;
+}
+export function indexWorld(world, start = false) {
+  if (start || world.rlv0 == null) world.rlv0 = +worldLevel(world).toFixed(2);
+  world.rshift = start ? 0 : +(worldLevel(world) - world.rlv0).toFixed(2);
+  setRatingShift(world.rshift);
+}
 export const squad = (c, id = c.userClubId) => clubById(c, id).squad.map(pid => c.world.players[pid]);
 export const divClubs = (c, d) => c.world.clubs.filter(x => x.division === d);
 export const divTable = (c, d) => table(divClubs(c, d).map(x => x.id), c.fixtures[d], deductions(c));
@@ -594,6 +609,7 @@ export function endSeason(c) {
   const expired = contractExpiries(c);
   // Ageing, retirement, replacements.
   const pre = squad(c).map(p => ({ id: p.id, name: p.name, before: p.ovr, age: p.age, start: c.dev?.start?.[p.id] ?? p.ovr }));
+  indexWorld(c.world); // contracts renewed this summer are priced on last season's world level
   const { retired } = seasonAgeing(c.world, c.season, rng, club.id);
   c.lastSummer = { season: c.season, rows: pre.map(r => ({ ...r, after: c.world.players[r.id]?.ovr ?? r.before, retired: retired.includes(r.id) })).sort((a, b) => (b.after - b.before) - (a.after - a.before)) };
   summary.development = c.lastSummer;

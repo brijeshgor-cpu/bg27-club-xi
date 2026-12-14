@@ -1,6 +1,7 @@
 # BG27 Club XI match engine: audit, baseline and realism work
 
-Engine version **4.0** (`ENGINE_VERSION` in `src/core/engine.js`). Bump it with any change meant to move results.
+Engine version **6.0** (`ENGINE_VERSION` in `src/core/engine.js`). Bump it with any change meant to move results.
+Phase 6 (engine 6.0, calibration pass on the finished game) is section 28, at the end.
 Phase 4 (engine 4.0, contextual play: 4a sections 16–20, 4b sections 21–23) is at the end of this file, after Phase 3 (engine 3.0, tactical realism) and Phase 2 (engine 2.0); sections 1–6 are the
 Phase 1 audit of engine 1.0, kept as the baseline.
 
@@ -9,7 +10,7 @@ Phase 1 audit of engine 1.0, kept as the baseline.
 | Command | What it does | Time (4 cores) |
 |---|---|---|
 | `node tools/benchmarks.mjs <csv dir> > data/benchmarks.json` | real English football targets from football-data.co.uk | seconds |
-| `node tools/diag.mjs baseline 2500` | 10,000 AI-vs-AI matches, per division, against the real targets | ~1 min |
+| `node tools/diag.mjs baseline 2500` | 10,000 AI-vs-AI matches, per division, against the real targets (engine 6.0: spread over three generated worlds; `DIAG_WORLD=<seed>` for one; per-match records in `diag-out/baseline-matches.json`) | ~1 min |
 | `node tools/diag.mjs seasons 16` | 16 careers × one full season: tables, spread, streaks | ~3 min |
 | `node tools/diag.mjs fairness 12000` | mirror matches, home advantage, after-scoring, timing | ~5 min |
 | `node tools/diag.mjs experiments 1500` | 11 paired-seed decision experiments (`EXP=press` runs only matching ones) | ~4 min |
@@ -630,3 +631,92 @@ weak matchups (1.35 against Gegenpressing).
    more than predicted. What-if replays measure the real effect, so the manager can see it.
 7. **Traits** too rare in play to measure (all n.s.).
 8. Carried over: possession spread narrower than real.
+
+# Phase 6: calibration on the finished game (engine 6.0)
+
+## 28. What changed, and what it did
+
+One tuning pass per mechanism, one verification run each (CLAUDE.md). Baselines: 4,800 matches (1,200 a division,
+±0.10 goals), now spread over three generated worlds; experiments: 2,000 paired seeds (±0.075 points).
+
+**Finding 1: one world was steering the division numbers.** `League One +21% goals` (Phase 4 and 5 item) is not
+the engine: on two other generated worlds League One scores 2.42 and 2.32, and the "high" division moves (Championship
+3.18 on one, Premier 3.30 on another). A world's particular clubs move a division's goals by about ±15%. The diagnostics
+now sample three worlds (`tools/diag.mjs`), and `DIV_LEVEL` is unchanged (the top-11 rating of each division sits
+1.3–1.7 above it in every world, as designed).
+
+**Finding 2: level games stayed level.** 62% of matches level at 70' ended drawn; nothing in the engine made a side go
+for the win when the scores were level, only when behind. Fix (`sim.js` `gameState`, `ai.js` `inMatchPolicy`): level in
+the last 20 minutes, both sides push through the existing chasing channel, the home side at 0.6 of a chase and the
+away side at 0.3 (readier to settle for a point); AI managers at home, or adventurous ones, go Attacking from 75'.
+
+| | Engine 5.0 | Engine 6.0 | Real |
+|---|---|---|---|
+| Draws (all divisions) | 29.1% | 26.1% | 22–27% |
+| Level at 70' → ends drawn | 61.6% | 52.9% | |
+| Level at half-time → ends drawn | 45.4% | 38.0% | |
+
+**Finding 3: fouls low, cards right.** One pass: ordinary fouls 0.28 → 0.32 a contested tackle, each booked a little
+less often (0.072 → 0.061), penalty-area fouls unchanged (0.08 → 0.07 of the higher base).
+
+Baseline, engine 6.0 (engine / real, 1,200 matches a division over three worlds):
+
+| | Premier | Championship | League One | League Two |
+|---|---|---|---|---|
+| Goals | 3.21 / 2.94 | 2.73 / 2.55 | 2.88 / 2.62 | 2.77 / 2.57 |
+| Draws | 22.8% / 22.2% | 28.0% / 26.6% | 26.0% / 25.4% | 27.5% / 27.1% |
+| Fouls | 20.4 / 21.3 | 19.8 / 22.3 | 21.7 / 22.9 | 23.2 / 22.4 |
+| Yellows | 3.60 / 3.68 | 3.59 / 3.69 | 3.83 / 3.60 | 3.91 / 3.54 |
+| Favourite loses | 26.9% / 20.3% | 28.6% / 26.4% | 29.3% / 24.4% | 32.2% / 27.4% |
+
+Goals are 4–11% high everywhere (sanity band). "Favourite" here is the side with the better squad rating; the real
+figure uses bookmakers' odds, which know form, injuries and home advantage, so the two are not strictly comparable.
+The season tables agree with real points spreads within about 10% in three divisions (`diag.mjs seasons 12`: sd of
+points per game Premier/Championship/League One close to real; League Two 0.36 against 0.29, recorded).
+
+**Finding 4: styles.** At 2,000 pairs, before the pass: Tiki-taka −0.14*, Low block −0.10*, Possession −0.09*,
+Wing play −0.07, Gegenpressing −0.05, Direct −0.01, Counter-attacking −0.01 points against Balanced. Tiki-taka lost
+chances and gained nothing back. One pass: Tiki-taka's one-touch press penalty 1.3 → 1.15; Low block organisation near
+goal 1.55 → 1.7. Verification:
+
+| Style vs Balanced | Points | xG for | xG against |
+|---|---|---|---|
+| Possession | −0.11* | −0.14* | −0.07* |
+| Tiki-taka | −0.12* | −0.08* | −0.02 |
+| Gegenpressing | −0.08* | +0.18* | +0.21* |
+| Counter-attacking | −0.01 | +0.06* | +0.04* |
+| Direct | −0.03 | +0.15* | +0.09* |
+| Wing play | −0.09* | −0.05* | +0.01 |
+| Low block | −0.13* | −0.15* | −0.08* |
+
+The chances moved the intended way; points did not. Balanced is 0.01–0.13 points a game ahead of every style against
+AI opponents with settled tactics. Recorded, not chased (first item below).
+
+**Other experiments (2,000 pairs, engine 6.0):** fit XI vs tired +0.34*; natural positions +0.52*; strong keeper
++0.15*; strong finishers +0.16*; big crowd +0.10*; high vs low press +0.03 (xG +0.28* / +0.31*); attacking vs balanced
+−0.02 (xG +0.26* / +0.29*); defensive −0.02 (xG −0.22* / −0.22*); substitutions +0.02; stronger squad +0.96*;
+passers +8 vs −8 under Balanced / Tiki-taka / Possession +0.66* / +0.63* / +0.60*; familiarity +0.13*; home +0.45*;
+traits all within ±0.05, n.s.
+
+**Projection refit** (`tools/fit-projection.mjs 12000`): held-out xG correlation 0.536 → 0.545, possession 0.600 → 0.604.
+
+**Wage and value index** (`player.js` `setRatingShift`, `career.js` `indexWorld`): see `docs/FINANCE.md` section 9.
+Wages and values are priced on a player's rating minus how far the world's level (best 16 ratings at Premier clubs)
+has moved since the world began. Set each summer before contracts renew; an older save starts its index at today's
+level, so nothing jumps.
+
+**Test suite (engine 6.0):** 26 of 30 pass first time. Changed: `injury` assumed one injury a phase (two in one phase
+are now counted); `invert` possession threshold +0.8 → +0.5 points (fewer draws leave less possession to gain;
+direction unchanged). `manager` failed its early-sacking floor on its eight fixed careers (0 of 32 early seasons, 2 of
+64 overall); twelve fresh careers gave 11 of 48 (23%), inside the 35% ceiling, so that is sample noise and the test is
+unchanged. `engine-equiv` does not apply (it checks presentation-only changes against an older engine).
+`calibrate 20000` part 1 all pass, draws now inside 22–28%.
+
+**Still wrong, in priority order:**
+1. **Balanced beats every other style** by 0.01–0.13 points (Possession, Tiki-taka, Wing play, Low block significant).
+   Styles change the kind of match as intended, but each trade costs a little more than it gains against settled AI
+   sides. A proper fix is a design question (what each style should be best at, and against whom), not a constant.
+2. **Goals 4–11% high** in every division; favourites lose a few points too often (see the note on odds above).
+3. **League Two points spread** 24% wider than real in one season's tables.
+4. **Projection bias** on Attacking mentality (carried over from Phase 5).
+5. **Traits** too rare in play to measure.

@@ -37,12 +37,12 @@ const STY0 = { keep: 1, short: 0, loft: 0, fwd: 0, trans: 0.8, tempo: 1.1, move:
 export const STYLES = {
   Balanced: { ...STY0 },
   Possession: { ...STY0, keep: 1.08, short: 0.0015, loft: -0.002, trans: 0.4, tempo: 1.6 },
-  'Tiki-taka': { ...STY0, keep: 1.1, short: 0.002, loft: -0.003, trans: 0.6, tempo: 0.6, move: 0.65, press: 1.3 },
+  'Tiki-taka': { ...STY0, keep: 1.1, short: 0.002, loft: -0.003, trans: 0.6, tempo: 0.6, move: 0.65, press: 1.15 }, // engine 6.0: press 1.3 → 1.15 (it lost chances and gained nothing)
   Gegenpressing: { ...STY0, trans: 1.15, tempo: 0.9, cp: 1 },
   'Counter-attacking': { ...STY0, keep: 1.05, trans: 1.4, tempo: 0.9, line: -0.04, narrow: 0.9, block: 1.3, push: -0.02 },
   Direct: { ...STY0, keep: 0.9, fwd: 0.009, tempo: 0.8, carry: 0.95, clear: 0.002, second: 1 },
   'Wing play': { ...STY0, wing: 1 },
-  'Low block': { ...STY0, keep: 1.04, trans: 0.9, line: -0.07, narrow: 0.84, block: 1.55, clear: 0.002, cap: 0.55 },
+  'Low block': { ...STY0, keep: 1.04, trans: 0.9, line: -0.07, narrow: 0.84, block: 1.7, clear: 0.002, cap: 0.55 }, // engine 6.0: block 1.55 → 1.7
 };
 export const styleOf = t => STYLES[t.style] || (t.style === 'Counter' ? STYLES['Counter-attacking'] : STY0);
 /**
@@ -97,7 +97,7 @@ export const TUNE = { xg0: -1.78, outCost: 0.055, lvlP: 0.8, tight: 0.8, close: 
 // Competition level: every attribute in a match is scaled by a constant for the division being played (from the typical
 // ability in that division), so a fourth-tier game keeps a realistic tempo. It depends only on the competition, never on
 // the players on the pitch, so nothing one side has changes how the other side plays.
-const DIV_LEVEL = [72, 64.5, 59, 54];
+const DIV_LEVEL = TUNE.divL ?? [72, 64.5, 59, 54];
 export const levelOf = divs => { const k = divs.filter(d => d != null && DIV_LEVEL[d]).map(d => Math.pow(DIV_LEVEL[0] / DIV_LEVEL[d], TUNE.lvlP)); return k.length ? k.reduce((a, b) => a + b, 0) / k.length : 1; };
 export let SPREAD = TUNE.spread ?? 0.4; // how much of an attribute gap shows on the pitch
 export const setSpread = v => { SPREAD = v; };
@@ -148,12 +148,15 @@ function lastLine(s) { let m = 1; for (const q of s.onPitch) if (q.role !== 'GK'
 /**
  * The score and the clock, as the players feel them (whatever the manager has set): from about 55 minutes a side
  * behind takes more risks and gets bodies forward; a side a goal up protects it, sits a little deeper and slows the
- * game down. 0..1 each.
+ * game down; with the scores level, both sides push for a winner in the last 20 minutes. 0..1 each.
  */
 export function gameState(st, s) {
   const o = st.sides[1 - s.idx], gd = s.goals - o.goals, late = clamp((st.t - 3300) / 2100);
   const roar = s.idx === 0 ? 1 + 0.25 * (st.crowd ?? 0) : 1; // the home crowd drives a chasing side on
-  return { chase: gd < 0 ? Math.min(1, late * (gd === -1 ? 1 : 0.7) * roar) : 0, protect: gd > 0 ? late * (gd === 1 ? 1 : 0.5) : 0 };
+  // Level late on, a draw is worth one point and a win three: from 70 minutes both sides start to go for it, the home
+  // side (with its crowd) more than the away side, which is readier to settle. Same channel as chasing, weaker.
+  const level = gd === 0 ? clamp((st.t - 4200) / 1200) * (s.idx === 0 && !st.neutral ? 0.6 : 0.3) * roar : 0;
+  return { chase: gd < 0 ? Math.min(1, late * (gd === -1 ? 1 : 0.7) * roar) : level, protect: gd > 0 ? late * (gd === 1 ? 1 : 0.5) : 0 };
 }
 
 /** Where a player wants to be, in his side's frame. */
@@ -600,7 +603,7 @@ function foul(st, s, o, c, q, kind, inBox) {
   const rng = st.rng, hot = hasTrait(q.p, 'hothead') ? 1.4 : 1;
   // How readily he books: the referee, the crowd leaning on him (the away side is booked a little more), the foul.
   const bias = st.neutral ? 1 : o.idx === 1 ? 1 + 0.1 * st.crowd : 1 - 0.07 * st.crowd;
-  const pc = kind === 'tactical' ? 0.55 : (inBox ? 0.17 : kind === 'transition' ? 0.15 : 0.072);
+  const pc = kind === 'tactical' ? 0.55 : (inBox ? 0.17 : kind === 'transition' ? 0.15 : 0.061); // engine 6.0: more ordinary fouls (real 21-23 a match), each a little less likely to be booked
   const card = rng.chance(Math.min(0.9, (q.yellow ? 0.5 : 1) * pc * st.ref * bias * hot)) ? (rng.chance(kind === 'tactical' ? 0.01 : 0.035 * hot) ? 'red' : 'yellow') : null;
   stat(st, q, 'fouls');
   st.hooks.frame('foul', { f: q, r: c });
@@ -617,7 +620,7 @@ function tackleWon(st, s, o, c, q) {
   const rng = st.rng, d = fl(s.idx, c.x), u = fl(s.idx, c.y);
   const transition = st.t - st.pos.t < 12 && d > 0.4;
   const inBox = d > 0.843 && Math.abs(u - 0.5) < 0.295;
-  const pf = (q.yellow ? 0.45 : 1) * 0.28 * K_FOUL[PRESS[o.tactics.press]] * (1 + (64 - eff(st, q, 'def')) / 90) * (transition ? 1.3 : 1) * (inBox ? 0.08 : d > 0.66 ? 0.75 : 1)
+  const pf = (q.yellow ? 0.45 : 1) * 0.32 * K_FOUL[PRESS[o.tactics.press]] * (1 + (64 - eff(st, q, 'def')) / 90) * (transition ? 1.3 : 1) * (inBox ? 0.07 : d > 0.66 ? 0.75 : 1)
     * (0.85 + 0.15 * st.ref) * (hasTrait(q.p, 'hothead') ? 1.35 : 1); // a strict referee blows for more
   if (rng.chance(pf)) return foul(st, s, o, c, q, transition ? 'transition' : 'normal', inBox);
   stat(st, q, 'tackles');

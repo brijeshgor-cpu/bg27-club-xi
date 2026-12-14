@@ -54,13 +54,20 @@ export function conditionMult(fitness, morale, form) {
   return fit * mor * frm;
 }
 
+// Engine 6.0: wages and values are priced on a player's rating against the world's level, not on the raw number.
+// Players develop, so the average rating drifts up over a long career; without this every contract signed later
+// costs more for the same standing in the game (docs/FINANCE.md section 9). career.js sets the shift each summer.
+let RSHIFT = 0;
+export const setRatingShift = x => { RSHIFT = Number.isFinite(x) ? x : 0; };
+export const ratingShift = () => RSHIFT;
+const priced = p => overall(p) - RSHIFT;
 export function marketValue(p) {
-  const o = overall(p);
+  const o = priced(p);
   const ageF = p.age <= 21 ? 1.35 : p.age <= 25 ? 1.2 : p.age <= 28 ? 1 : p.age <= 31 ? 0.7 : 0.4;
-  const potF = 1 + Math.max(0, p.potential - o) / 40;
+  const potF = 1 + Math.max(0, p.potential - (o + RSHIFT)) / 40;
   return Math.round(Math.pow(1.21, o - 50) * 14000 * ageF * potF / 10000) * 10000 + 25000;
 }
-export const weeklyWage = p => Math.round(Math.pow(1.14, overall(p) - 50) * 1250 / 100) * 100 + 400;
+export const weeklyWage = p => Math.round(Math.pow(1.14, priced(p) - 50) * 1250 / 100) * 100 + 400;
 
 // Formations: slots with role and pitch coords (x across 0..1, y from own goal 0..1).
 export const FORMATIONS = {

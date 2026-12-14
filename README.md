@@ -126,6 +126,11 @@ Every check in the suite passes. Known weaknesses:
 
 ## Changelog
 
+- **Engine 6.0: calibration on the finished game.** Details in `docs/ENGINE.md` section 28.
+  - Level late on, both sides now go for the winner (the home side more); AI home managers go attacking from 75'. Draws 29% → 26% (real 22–27%).
+  - More fouls (now within about 10% of real), cards unchanged. Tiki-taka and Low block tuned once; Balanced still edges every style (recorded).
+  - Wages and transfer values follow the world's rating level, so a long career no longer inflates them (Premier wage a player +4% over 20 seasons, was +21%).
+  - Projection model refit; diagnostics now average over three generated worlds (one world had made League One look 21% high).
 - **Finances, phase F6: calibration.** Details in `docs/FINANCE.md` section 9.
   - 20-season, four-career economy runs found player ratings (and so wages, which rise 14% a rating point) creeping up until clubs lost money in their late seasons. AI clubs now sign players their wage bill can carry: the cash bonus on signings applies only while wages are well inside income, wage sales need a buyer with room for the wages, and clubs sell above 80% of income (was 90%).
   - League One and League Two are further apart (commercial value and TV money), so promotion and relegation between them matter: +13% / −8% revenue the season after (was +7% / −4%).

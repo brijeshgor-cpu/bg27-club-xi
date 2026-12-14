@@ -25,7 +25,7 @@ while (seen < 40 && n < 6000) {
         // a: the assistant fills it when the next phase starts; b: you pick the lowest-rated sub on the bench
         const subs0 = a.sides[u].subsUsed, base = a.seg * 5, next = step(a);
         const auto = next.find(x => x.type === 'sub' && x.pid2 === e.pid);
-        if (auto && auto.min > base && !auto.user && a.sides[u].subsUsed === subs0 + 1 && a.sides[u].onPitch.some(p => p.p.id === auto.pid && p.role === q.role)) autoOk++;
+        if (auto && auto.min > base && !auto.user && a.sides[u].subsUsed === subs0 + next.filter(x => x.type === 'sub' && x.reason === 'injury').length && /* two hurt in one phase: both filled */ a.sides[u].onPitch.some(p => p.p.id === auto.pid && p.role === q.role)) autoOk++;
         if (!same) continue;
         same = false; firsts++;
         const side = b.sides[u], pick = side.bench.filter(p => !side.usedBench.has(p.id)).sort((x, y) => x.ovr - y.ovr)[0];

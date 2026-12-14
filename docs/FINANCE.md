@@ -484,6 +484,24 @@ facilities make every club's players improve), so late-season wage ratios creep 
 rises to about 5% by season 20; Premier wealth is again concentrated (median balance £111m late, Gini 0.64). A
 proper fix indexes wages and values to the world's rating level; that is a player-model change for engine Phase 6.
 
+**Engine Phase 6: wage and value index (done).** Wages and values are now priced on a player's rating minus how far the
+world's level (average of the best 16 ratings at Premier clubs) has moved since the world began (`player.js`
+`setRatingShift`, `career.js` `indexWorld`, set each summer before contracts renew). 20 seasons × 4 careers
+(`econ.mjs run 20 4 E6-long`):
+
+| | After F6 | After engine 6.0 |
+|---|---|---|
+| Premier rating, season 1 → 20 | 72.6 → 74.5 | 72.7 → 75.5 |
+| Premier wage a player, season 1 → 20 | £21.3k → £25.8k | £21.7k → £22.5k |
+| Premier wages/revenue, late | 77% | 63% |
+| Premier net a season, late | +£0.4m | +£5.3m |
+| Clubs in debt, season 20 | 5% | 2% |
+| World cash, season 20 | £2.92bn | £3.72bn |
+
+Still open: with wages no longer rising, money piles up at the top (Premier median balance £114m late, Gini 0.61,
+world cash still rising about £140m a season at season 20). AI clubs have nothing to spend surplus cash on beyond
+facilities; a spending outlet (or ambition that scales with cash) is the next finance item.
+
 **Finding 2: League One ↔ League Two moves (fixed).** Promotion from League Two lifted revenue only +7% (relegation
 from League One −4%), against +40% / −18% at the top. Cause: a club's commercial value was measured against its own
 division's typical fanbase, so the same club was worth about 24% less to sponsors after promotion. One pass:
