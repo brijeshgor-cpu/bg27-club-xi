@@ -81,13 +81,13 @@ const fresh = (name, div = 2) => { const w = previewWorld(name), c = newCareer(w
   const { c, me } = fresh('strat-crisis', 2);
   for (let i = 0; i < 2; i++) qr(c);
   post(c.world, me, 'otherOut', -(me.balance + 40e6), 'test: wiped out');
-  const seen = [];
-  while (c.round < LEAGUE_ROUNDS) { qr(c); const x = ST.ctl(c); seen.push({ r: c.round, bad: x.bad, stage: x.stage, owner: x.owner, admin: x.admin, bal: me.balance }); }
+  const seen = [], heard = new Set();
+  while (c.round < LEAGUE_ROUNDS) { qr(c); for (const n of c.news) heard.add(n.text); const x = ST.ctl(c); seen.push({ r: c.round, bad: x.bad, stage: x.stage, owner: x.owner, admin: x.admin, bal: me.balance }); }
   const first = k => seen.find(s => s[k] != null && (k !== 'stage' || s.stage >= 1));
   const restr = seen.find(s => s.stage >= 1), own = seen.find(s => s.owner != null), adm = seen.find(s => s.admin != null);
-  check(c.news.some(n => /Warning from the board/.test(n.text)), 'a first bad month brings a warning, nothing more');
+  check([...heard].some(t => /Warning from the board/.test(t)), 'a first bad month brings a warning, nothing more');
   check(restr && restr.r >= 8, `restrictions only after two months in the red (round ${restr?.r})`);
-  check(own && own.r > restr.r && c.news.some(n => /emergency funding/.test(n.text)), `the owner steps in later (round ${own?.r})`);
+  check(own && own.r > restr.r && [...heard].some(t => /emergency funding/.test(t)), `the owner steps in later (round ${own?.r})`);
   check(!adm || adm.r > own.r, `administration only after the owner's money (${adm ? `round ${adm.r}` : 'not reached'})`);
   void first;
   // Administration directly.

@@ -14,7 +14,7 @@ import { previewWorld, newCareer, quickRound, endSeason, SEASON_END, SAVE_VERSIO
 import { seasonBooks, totals, audit } from '../src/core/ledger.js';
 import { TICKET } from '../src/core/finance.js';
 
-export const ECON_VERSION = 'F4'; // bump when the economic model changes, so runs can be compared
+export const ECON_VERSION = 'F5'; // bump when the economic model changes, so runs can be compared
 const DIVS = ['Premier', 'Championship', 'League One', 'League Two'];
 
 /** One career: per season, one row per club. */

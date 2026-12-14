@@ -8,8 +8,8 @@ The finance system is built in six phases (F1–F6), in the order agreed in the 
 | F2 Matchday | Rivals, attendance demand model for all clubs, ticket pricing, secondary matchday revenue, supporter satisfaction, fanbase, real attendance feeding the crowd effect | **Done** |
 | F3 Commercial | Season tickets, sponsorship offers, commercial deals, broadcasting, finance news | **Done** |
 | F4 Infrastructure | Stadium expansion with build times; training, academy, medical, scouting, commercial and hospitality facilities | **Done** |
-| F5 Strategy | Transfer/wage budget slider, forecasts with scenarios, financial health consequences, AI financial decisions, borrowing | Next |
-| F6 Calibration | 10–20-season multi-career runs, exploit tests, then engine Phase 6 on the finished game | |
+| F5 Strategy | Transfer/wage budget slider, forecasts with scenarios, financial health consequences, AI financial decisions, borrowing | **Done** |
+| F6 Calibration | 10–20-season multi-career runs, exploit tests, then engine Phase 6 on the finished game | Next |
 
 **Scale.** The game keeps its own money scale (a League Two club turns over about £4m a season, a Premier Division
 club about £40m). Real football is used for ratios (wages as a share of revenue, the mix of income, the gaps between
@@ -353,3 +353,72 @@ usual level) and a stadium name. Old stadium investments keep their capacity.
   while building, no free fans;
 - ten upkeep instalments, building over the summer, the board's free project, the v9 → v10 upgrade and balanced
   books.
+
+## 8. Strategy (F5, `src/core/strategy.js`)
+
+**Budgets are limits, cash is money.** The ledger holds the cash; the transfer budget (`club.budget`) and the wage
+budget (`club.wageBudget`) are the board's limits on spending it. F5 lets the manager trade one for the other.
+
+**The slider** (Finance › Budgets):
+- Rate: 52 weeks. £1 a week more wage room costs £52 of transfer budget, and the other way round. Because the rate
+  is the same both ways, any sequence of moves returns exactly what was moved (tested: 50 round trips).
+- Limits: up to the whole transfer budget into wages; down only as far as the spare wage room (the wage budget never
+  falls below the wages already paid), and never so far that the transfer budget would exceed the cash in the bank.
+- Moves last until the summer, when the board sets new budgets (`club.shift` resets).
+- The read-out shows both budgets before and after, and, for more wages, what using the extra room in full would
+  cost by the summer.
+
+**Forecasts** (`scenarios`): the expected case is the season forecast (section 2). Conservative: crowds −12%, unsold
+season tickets −10%, four places lower. Optimistic: crowds +8%, season tickets +5%, three places higher. Wages are the
+same in every case; no case counts promotion, cup runs or player sales. The forecast now also includes loan
+repayments still due this season, and (fixing an F3 gap) sponsor slots still open in preseason at their first offer.
+- **Commitments:** regular profit or loss (a normal season at today's levels, after loan repayments), wages on
+  contract after this season, and what is left to repay on a loan.
+- **Risks:** overdraft on current form or in the conservative case, wages above 65% / 80% of regular income, a wage
+  bill above budget, loan repayments, the relegation zone (from round 6), restrictions.
+
+**Borrowing** (your club; one loan at a time):
+
+| | |
+|---|---|
+| Who | Clubs rated Stable (6%) or Excellent (4.5%), not under restrictions |
+| How much | Up to one season's regular income, in £100k steps |
+| Term | 2, 3, 4 or 5 seasons, ten monthly payments a season (an annuity) |
+| Ledger | `borrow` (in), `repay` and `interest` (out) |
+| Early repayment | The balance still owed, no fee |
+
+Health counts half of an outstanding loan against reserves and the repayments against regular income, so a club
+that borrows usually drops a band until it repays.
+
+**Consequences** (your club, checked at each monthly instalment round and at the start of each season):
+
+| Months Critical in a row | What happens |
+|---|---|
+| 1 (At risk or Critical) | Warning from the board |
+| 2 | Restrictions: transfer budget frozen at zero, wage budget capped at the current bill, no transfer or loan fees, no new building work or loans, budgets can't be moved |
+| 4, overdrawn | Owner's emergency funding: enough to reach eight weeks of wages in the bank, at most a season's regular income; once every three seasons; board confidence −15 (ledger `owner`) |
+| 6, overdrawn by more than a quarter of a season's income, owner money already used | Administration: 10 points deducted from this season's table, debts written off to a zero balance (ledger `writeoff`), loan cancelled, board confidence −25 |
+
+Restrictions lift at the first monthly check with health back at Caution or better. A health band falling or
+rising to Stable is news; so is a wage bill above budget (once a season). Points deductions are applied in
+`divTable` (`league.table(…, ded)`); the table row carries `ded`. Fictional rules: no real league's.
+
+**AI clubs in the summer** (career.js, using `aiPlan`):
+- Wage ratio = a year of wages / last season's regular income (excluding sales, loan fees and rescue money).
+- In debt: sell up to three of the highest earners (released for nothing if no club can pay). Ratio above 90%:
+  sell one. The old rule that posted "wages saved" as income is gone.
+- Ratio below 60% with more than half a year's wages in the bank: replace the weakest player and sign stronger
+  (+1.5 on the signing target).
+- One building project a summer: an infill if last season averaged above 95% full and it costs under 30% of the
+  bank balance; otherwise the first facility below level 4 costing under 15% (commercial, hospitality, training,
+  medical, academy, scouting).
+
+**Save version 11.** Starts the financial-control record empty; loans and budget moves start at none.
+
+**Tests.** `test/strategy.mjs` covers the slider range, exact round trips, no money created, the wage floor and
+cash cap; the three cases in order, the expected case equal to the forecast, same wages in every case, no
+sales or cup money; contract commitments; borrowing limits, the annuity, the money arriving, one loan at a
+time, automatic repayments, early repayment and balanced books; the consequence ladder in order (warning,
+restrictions after two months, owner later, administration last), the points deduction, the write-off through
+the ledger, frozen budgets, restrictions lifting; AI clubs getting no money from nowhere and starting projects;
+the v10 → v11 upgrade.
