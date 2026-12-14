@@ -42,7 +42,7 @@ const STY0 = { keep: 1, short: 0, loft: 0, fwd: 0, trans: 0.8, tempo: 1.1, move:
 export const STYLES = {
   Balanced: { ...STY0 },
   Possession: { ...STY0, keep: 1.08, short: 0.0015, loft: -0.002, trans: 0.4, tempo: 1.6, move: 0.86, circ: 1, gain: ['move', 'circ'] }, // engine 6.1: move (patient circulation finds the free man); 6.2: circ
-  'Tiki-taka': { ...STY0, keep: 1.1, short: 0.002, loft: -0.003, trans: 0.6, tempo: 0.6, move: 0.65, press: 1.15, circ: 0.7, gain: ['move', 'circ'] }, // engine 6.0: press 1.3 → 1.15 (it lost chances and gained nothing)
+  'Tiki-taka': { ...STY0, keep: 1.1, short: 0.002, loft: -0.003, trans: 0.6, tempo: 0.6, move: 0.65, press: 1.15, circ: 0.85, gain: ['move', 'circ'] }, // engine 6.0: press 1.3 → 1.15 (it lost chances and gained nothing)
   Gegenpressing: { ...STY0, trans: 1.15, tempo: 0.9, cp: 1, gain: ['cp'] },
   'Counter-attacking': { ...STY0, keep: 1.05, trans: 1.4, tempo: 0.9, line: -0.04, narrow: 0.9, block: 1.3, push: -0.02, gain: ['trans', 'block'] },
   Direct: { ...STY0, keep: 0.9, fwd: 0.009, tempo: 0.8, carry: 0.95, clear: 0.002, second: 1, gain: ['fwd', 'second'] },
@@ -211,7 +211,7 @@ export function target(st, s, pl, inPoss, bd, bu, oppLine) {
     const S = sty(s), lost = st.pos ? st.t - st.pos.t : 99;
     const G = gameState(st, s);
     const A = st.sides[1 - s.idx], sp = sty(A).circ && st.pos ? sty(A).circ * clamp((st.t - st.pos.t - 8) / 20) : 0; // 6.2: being moved about
-    const L = K_L[ment + 1] + K_LP[PRESS[t.press]] + S.line + (lost < 6 && bd > 0.4 ? 0.06 * S.cp : 0) + 0.05 * G.chase - 0.02 * G.protect; // a counter-pressing side squeezes up behind the press
+    const L = K_L[ment + 1] + K_LP[PRESS[t.press]] + S.line + (lost < 6 && bd > 0.4 ? 0.03 * S.cp : 0) + 0.05 * G.chase - 0.02 * G.protect; // a counter-pressing side squeezes up behind the press (6.2: 0.06 → 0.03; the squeeze cost more than the press won)
     const shift = clamp(bd - 0.4, -0.25, 0.42) * 0.5;
     d = L + (sy - 0.2) * K_V[ment + 1] * (1 + 0.3 * sp) + shift;
     u = 0.5 + (sx - 0.5) * K_H[ment + 1] * S.narrow * (1 + 0.25 * sp) + (bu - 0.5) * 0.32;
