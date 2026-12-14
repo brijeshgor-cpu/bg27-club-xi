@@ -1,7 +1,7 @@
 // Procedural generation of the football world (seeded).
 import { stream } from './rng.js';
 import { FIRST, LAST, TOWN_A, TOWN_B, CLUB_SUFFIX, REAL_TOWNS, REAL_SUFFIX } from './names.js';
-import { overall, marketValue, weeklyWage, ROLE_WEIGHTS } from './player.js';
+import { overall, marketValue, weeklyWage, ROLE_WEIGHTS, setRatingShift } from './player.js';
 
 export const DIVISIONS = ['Premier Division', 'Championship', 'League One', 'League Two'];
 const DIV_BASE = [72, 64.5, 59, 54], DIV_SPREAD = [5.4, 1.6, 2.6, 1.0], DIV_NOISE = [1.2, 0.7, 1.0, 0.6]; // calibrated to real points-per-game spread (docs/ENGINE.md)
@@ -78,7 +78,7 @@ export function realClubNames(seed) {
 
 export function generateWorld(seed) {
   const rng = stream(seed, 'world');
-  pidCounter = 0;
+  pidCounter = 0; setRatingShift(0); // a new world prices players on its own level
   const used = new Set(), clubs = [], players = {};
   const badges = ['shield', 'round', 'crest', 'diamond', 'hex'], patterns = ['plain', 'stripe', 'half', 'band', 'chevron'], tones = ['#111111', '#E60023', '#8E8E93', '#111111'];
   const biases = ['balanced', 'balanced', 'attack', 'defend', 'press'], real = realClubNames(seed);

@@ -31,9 +31,14 @@ const ci = a => { const m = mean(a); if (a.length < 2) return [m, NaN]; const v 
 const fmt = ([m, e], d = 2) => `${m.toFixed(d)} ±${e.toFixed(d)}`;
 const pct = ([m, e]) => `${(m * 100).toFixed(1)}% ±${(e * 100).toFixed(1)}`;
 
-let W = null; const world = () => (W ||= generateWorld('diag-world'));
-const squadOf = c => c.squad.map(id => ({ ...world().players[id] }));
-function pairIn(rng, d) { const pool = world().clubs.filter(c => c.division === d); const h = rng.pick(pool); let a = rng.pick(pool); while (a === h) a = rng.pick(pool); return [h, a]; }
+// Three generated worlds: one world's particular clubs can move a division's goals by ±15% (engine 6.0 finding), so
+// every sample is spread over all three. DIAG_WORLD=<seed> runs one world only.
+const WORLD_SEEDS = process.env.DIAG_WORLD ? [process.env.DIAG_WORLD] : ['diag-world', 'diag-world-2', 'diag-world-3'];
+const WS = []; const OWNER = new WeakMap();
+const worldAt = k => WS[k] || (WS[k] = (() => { const w = generateWorld(WORLD_SEEDS[k]); for (const c of w.clubs) OWNER.set(c, w); return w; })());
+const world = rng => worldAt(rng ? rng.int(0, WORLD_SEEDS.length - 1) : 0);
+const squadOf = c => c.squad.map(id => ({ ...(OWNER.get(c) || worldAt(0)).players[id] }));
+function pairIn(rng, d) { const pool = world(rng).clubs.filter(c => c.division === d); const h = rng.pick(pool); let a = rng.pick(pool); while (a === h) a = rng.pick(pool); return [h, a]; }
 const freshen = (rng, ps) => { for (const p of ps) p.fitness = 85 + rng.int(0, 15); };
 function aiMatchCfg(i, d, tag) {
   const rng = stream('diag', tag, d, i), [h, a] = pairIn(rng, d), hp = squadOf(h), ap = squadOf(a);
@@ -63,7 +68,7 @@ const JOBS = {
   baseline: ({ i, n }) => { const d = i % 4, k = Math.floor(i / 4); const { cfg, gap } = aiMatchCfg(k, d, 'base'); return matchRecord(simulate(cfg), gap, d); },
   fairness: ({ i }) => {
     // Mirror match: one club against an exact copy of itself on neutral ground, both sides with the same setup.
-    const rng = stream('fair', i), d = i % 4, pool = world().clubs.filter(c => c.division === d), c = rng.pick(pool), p = squadOf(c);
+    const rng = stream('fair', i), d = i % 4, pool = world(rng).clubs.filter(c => c.division === d), c = rng.pick(pool), p = squadOf(c);
     freshen(rng, p); const [s] = setupPair(c, p, c, p, rng);
     const side = { club: c, players: p, xi: s.xi, subs: s.subs, tactics: s.tactics };
     const neutral = simulate({ seed: `fair|${i}`, neutral: true, home: side, away: { ...side, club: { ...c, id: c.id + 'b' } } });
@@ -235,6 +240,7 @@ async function baseline(n) {
   console.log('Result by rating gap (home − away), all divisions: n, home W/D/L');
   for (const lo of [-9, -6, -3, 0, 3, 6, 9]) { const R = recs.filter(r => r.gap >= lo - 1.5 && r.gap < lo + 1.5); if (R.length < 30) continue; console.log(`  ${String(lo).padStart(3)}: ${String(R.length).padStart(6)}  ${(mean(R.map(r => +(r.hg > r.ag))) * 100).toFixed(1)}% / ${(mean(R.map(r => +(r.hg === r.ag))) * 100).toFixed(1)}% / ${(mean(R.map(r => +(r.hg < r.ag))) * 100).toFixed(1)}%`); }
   save('baseline', { matchesPerDivision: n, msPerMatch: ms, rows }, rows);
+  writeFileSync('diag-out/baseline-matches.json', JSON.stringify(recs));
 }
 
 async function seasons(n) {

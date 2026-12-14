@@ -131,6 +131,8 @@ export function inMatchPolicy(side, opp, minute, rng, { tactics = true } = {}) {
     }
     else if (minute >= 70 && diff === 1) { t.mentality = 'Defensive'; t.press = minute >= 80 ? 'Low' : t.press; if (minute >= 80 && prag > 0.6) { t.style = 'Low block'; t.press = 'Low'; } }
     else if (minute >= 55 && diff >= 2) { t.mentality = 'Balanced'; t.press = 'Low'; }
+    // Level late on: a home side, or an adventurous manager, goes for the win (three points against one).
+    else if (minute >= 75 && diff === 0 && (side.idx === 0 || prag < 0.35) && t.mentality !== 'Attacking') t.mentality = 'Attacking';
     if (JSON.stringify(t) !== JSON.stringify(side.tactics)) acts.push({ type: 'tactics', tactics: t });
   }
   // Substitutions: only when the fresh player is genuinely better right now.
