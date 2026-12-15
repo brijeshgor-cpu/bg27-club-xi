@@ -47,7 +47,7 @@ export const STYLES = {
   'Counter-attacking': { ...STY0, keep: 1.05, trans: 1.4, tempo: 0.9, line: -0.04, narrow: 0.9, block: 1.3, push: -0.02, gain: ['trans', 'block'] },
   Direct: { ...STY0, keep: 0.9, fwd: 0.009, tempo: 0.8, carry: 0.95, clear: 0.002, second: 1, gain: ['fwd', 'second'] },
   'Wing play': { ...STY0, wing: 1.3, gain: ['wing'] },
-  'Low block': { ...STY0, keep: 1.04, trans: 0.9, line: -0.07, narrow: 0.84, block: 1.85, clear: 0.002, cap: 0.55, gain: ['narrow', 'block'] }, // engine 6.1: block 1.7 → 1.85; 6.0: 1.55 → 1.7
+  'Low block': { ...STY0, keep: 1.04, trans: 1.15, line: -0.07, narrow: 0.84, block: 1.85, clear: 0.002, cap: 0.55, gain: ['narrow', 'block', 'trans'] }, // engine 6.1: block 1.7 → 1.85; 6.0: 1.55 → 1.7; 6.3: trans 0.9 → 1.15 (breaking into the space they left)
 };
 export const styleOf = t => STYLES[t.style] || (t.style === 'Counter' ? STYLES['Counter-attacking'] : STY0);
 /**
@@ -101,7 +101,7 @@ const FATK = { att: 0.1, def: 0.16, pas: 0.1, pac: 0.32, sta: 0, fin: 0.08, dri:
 // How much playing out of position takes off each attribute (1 = all of the role penalty): reading the role suffers,
 // technique travels with him, physique does not change at all.
 const POSK = { att: 0.6, def: 1, pas: 0.35, pac: 0, sta: 0, fin: 0.3, dri: 0.3, hea: 0.3, str: 0, com: 0.3, ant: 1, wor: 0.5 };
-export const TUNE = { xg0: -1.78, outCost: 0.055, lvlP: 0.8, tight: 0.8, close: 0.95, ot: 0.27, stW: 0.6, range: 0.045, rangeNd: 2.0, boxCost: 0.10, midD: 0.86, ...(globalThis.process?.env?.BG_TUNE ? JSON.parse(globalThis.process.env.BG_TUNE) : {}) }; // tuning hook for tools/diag.mjs
+export const TUNE = { xg0: -1.81, outCost: 0.055, lvlP: 0.8, tight: 0.8, close: 0.95, ot: 0.27, stW: 0.6, range: 0.045, rangeNd: 2.0, boxCost: 0.10, midD: 0.86, ...(globalThis.process?.env?.BG_TUNE ? JSON.parse(globalThis.process.env.BG_TUNE) : {}) }; // tuning hook for tools/diag.mjs
 // Competition level: every attribute in a match is scaled by a constant for the division being played (from the typical
 // ability in that division), so a fourth-tier game keeps a realistic tempo. It depends only on the competition, never on
 // the players on the pitch, so nothing one side has changes how the other side plays.
@@ -210,8 +210,8 @@ export function target(st, s, pl, inPoss, bd, bu, oppLine) {
   } else {
     const S = sty(s), lost = st.pos ? st.t - st.pos.t : 99;
     const G = gameState(st, s);
-    const A = st.sides[1 - s.idx], sp = sty(A).circ && st.pos ? sty(A).circ * clamp((st.t - st.pos.t - 8) / 20) : 0; // 6.2: being moved about
-    const L = K_L[ment + 1] + K_LP[PRESS[t.press]] + S.line + (lost < 6 && bd > 0.4 ? 0.03 * S.cp : 0) + 0.05 * G.chase - 0.02 * G.protect; // a counter-pressing side squeezes up behind the press (6.2: 0.06 → 0.03; the squeeze cost more than the press won)
+    const A = st.sides[1 - s.idx], sp = sty(A).circ && st.pos ? sty(A).circ * clamp((st.t - st.pos.t - 8) / 20) * (1 - 0.6 * compact(s)) : 0; // 6.2: being moved about; 6.3: a compact low block holds its distances
+    const L = K_L[ment + 1] + K_LP[PRESS[t.press]] + S.line + (lost < 6 && bd > 0.4 && s._cpOn ? 0.05 * S.cp : 0) + 0.05 * G.chase - 0.02 * G.protect; // a counter-pressing side squeezes up behind the press (6.2: 0.06 → 0.03; the squeeze cost more than the press won)
     const shift = clamp(bd - 0.4, -0.25, 0.42) * 0.5;
     d = L + (sy - 0.2) * K_V[ment + 1] * (1 + 0.3 * sp) + shift;
     u = 0.5 + (sx - 0.5) * K_H[ment + 1] * S.narrow * (1 + 0.25 * sp) + (bu - 0.5) * 0.32;
@@ -228,7 +228,9 @@ function pressersOf(st, s, bd) {
   const pr = PRESS[s.tactics.press], S = sty(s);
   let n = pr === 0 ? (bd < 0.55 ? 1 : 0) : pr === 1 ? (bd < 0.7 ? 1 : 0) : bd > 0.68 ? 2 : 1;
   if (bd > S.cap) n = 0; // a low block waits for them to come into its half
-  if (S.cp >= 0.5 && st.pos && st.t - st.pos.t < 5 && bd > 0.35) n = 3; // counter-press: the nearest three swarm the ball
+  s._cpOn = false;
+  const cpTry = S.cp >= 0.5 && st.pos && st.t - st.pos.t < 5 && bd > 0.35;
+  if (cpTry) n = 3; // counter-press: the nearest three swarm the ball
   if (bd < 0.3) n = Math.max(n, 2); // near our goal the nearest two always engage
   if (!n) return false;
   let a = null, b = null, c = null, da = 1e9, db = 1e9, dc = 1e9, gk = null, deeper = false;
@@ -238,6 +240,8 @@ function pressersOf(st, s, bd) {
     const k = dist(q.x, q.y, st.bx, st.by);
     if (k < da) { c = b; dc = db; b = a; db = da; a = q; da = k; } else if (k < db) { c = b; dc = db; b = q; db = k; } else if (k < dc) { c = q; dc = k; }
   }
+  // 6.3: the counter-press springs only when someone is close enough to arrive; otherwise the side drops into shape.
+  if (cpTry) { if (da < 2.8) s._cpOn = true; else n = pr === 0 ? (bd < 0.55 ? 1 : 0) : pr === 1 ? (bd < 0.7 ? 1 : 0) : bd > 0.68 ? 2 : 1; }
   if (a) a.pr = true; if (n > 1 && b) b.pr = true; if (n > 2 && c && dc < 22) c.pr = true;
   // The keeper comes out when an attacker is clean through.
   if (gk && st.car && bd < 0.16 && Math.abs(fl(s.idx, st.by) - 0.5) < 0.2 && !deeper) gk.pr = true;
@@ -363,7 +367,7 @@ export function play(st) {
   const fresh = st.pos.how === 'restart' && st.t - st.pos.t < 1 || st.pos.how === 'kickoff';
   // How often he is closed down depends on the defender's quality against the man on the ball.
   const edge = nq ? Math.pow((eff(st, nq, 'def') * 0.5 + eff(st, nq, 'ant') * 0.25 + eff(st, nq, 'wor') * 0.25) / Math.max(30, eff(st, c, 'dri') * 0.5 + eff(st, c, 'pas') * 0.5), 1.5) : 1;
-  const swarm = sty(o).cp && st.t - st.pos.t < 5 && st.pos.how !== 'restart' ? 0.08 * sty(o).cp * Math.min(2, C0near(st, o)) : 0; // counter-press: closed down from more than one side
+  const swarm = sty(o).cp && o._cpOn && st.t - st.pos.t < 5 && st.pos.how !== 'restart' ? 0.08 * sty(o).cp * Math.min(2, C0near(st, o)) * clamp(1 + (63 - eff(st, c, 'com') * 0.5 - eff(st, c, 'pas') * 0.5) / 20, 0.5, 1.8) : 0; // counter-press: closed down from more than one side; 6.3: a poor first touch is what it feeds on
   if (nq && nd < 1.9 && c.role !== 'GK' && !fresh && rng.chance((0.15 + 0.1 * PRESS[o.tactics.press] + swarm + (d > 0.83 ? 0.2 : 0)) * edge)) {
     if (challenge(st, s, o, c, nq, d, u)) return;
   }
@@ -406,7 +410,7 @@ export function play(st) {
     const drib = eff(st, c, 'dri') * 0.65 + eff(st, c, 'pac') * 0.35;
     let crowd = 0; for (let i = 0; i < C.n; i++) { const kx = C.ox[i] - tx * LX, ky = C.oy[i] - ty * LY; if (!C.og[i] && kx * kx + ky * ky < 36) crowd++; }
     const goalSide = block && fl(side, block.x) > d && dist(block.x, block.y, st.bx, st.by) < 1.6;
-    const pWin = block ? (goalSide ? 0.75 : 1) * clamp(0.36 + (drib - (eff(st, block, 'def') * 0.5 + eff(st, block, 'pac') * 0.3 + eff(st, block, 'ant') * 0.2)) / 40 - 0.04 * crowd, 0.1, 0.68) : clamp(0.97 - 0.08 * crowd, 0.5, 0.97);
+    const pWin = block ? (goalSide ? 0.75 : 1) * (hasTrait(c.p, 'flair') ? 1.12 : 1) * clamp(0.36 + (drib - (eff(st, block, 'def') * 0.5 + eff(st, block, 'pac') * 0.3 + eff(st, block, 'ant') * 0.2)) / 40 - 0.04 * crowd, 0.1, 0.68) : clamp(0.97 - 0.08 * crowd, 0.5, 0.97);
     const gain = threat(nd2, nu) * (block ? 0.7 : 1) * outnum(C, nd2);
     let ev = pWin * gain - (1 - pWin) * lossW * (0.02 + 0.8 * threat(1 - d, 1 - u));
     if (block) ev = hasTrait(c.p, 'flair') ? ev * 0.95 : ev * 0.75 - 0.002; // taking a man on is a gamble most players avoid (not a flair player)
@@ -425,7 +429,7 @@ export function play(st) {
   if (!opts.length) { opts.push({ k: 'clear', ev: 0 }); }
   // Choose: better options are much more likely, but players are not perfect.
   const t0f = 1 - Math.min(100, c.fit) / 100 + acute(c); // a tired player's decisions go before his legs do: poorer choices, more so under pressure
-  const cf = s.conf ? s.conf * Math.pow(0.5, (st.t - s.confT) / 420) : 0, clutch = hasTrait(c.p, 'clutch') && st.t > 4500 && Math.abs(s.goals - o.goals) <= 1;
+  const cf = s.conf ? s.conf * Math.pow(0.5, (st.t - s.confT) / 420) : 0, clutch = hasTrait(c.p, 'clutch') && st.t > 4200 && Math.abs(s.goals - o.goals) <= 1; // 6.3: from 70' (was 75')
   const tau = 0.0034 * (1.35 - q) * (1 + 2.2 * t0f * t0f) * (1 - 0.12 * cf) * (clutch ? 0.8 : 1) * (hasTrait(c.p, 'flair') ? 1.08 : 1) * (nd < 2.5 ? 1 + (2.5 - nd) * 0.5 * (C.near > 1 ? 1.5 : 1) : 1); // rushed under pressure
   let best = -1; for (const op of opts) if (op.ev > best) best = op.ev;
   const pick = rng.weighted(opts, op => Math.exp((op.ev - best) / tau));
@@ -438,6 +442,8 @@ export function play(st) {
 }
 
 /** Opponents other than the nearest within 5 m of the ball. */
+/** 6.3: how compact a side's block is, 0 (normal) to 1 (a full low block). */
+const compact = s => clamp((sty(s).block - 1) / 0.85);
 function C0near(st, o) { let n = -1; for (const q of o.onPitch) if (dist(q.x, q.y, st.bx, st.by) < 5) n++; return Math.max(0, n); }
 
 function segDist(px, py, ax, ay, bx, by) {
@@ -450,6 +456,7 @@ function segDist(px, py, ax, ay, bx, by) {
 function oppCtx(st, o, side) {
   const n = o.onPitch.length, C = st._ctx || (st._ctx = { ox: new Float64Array(16), oy: new Float64Array(16), od: new Float64Array(16), os: new Float64Array(16), og: new Uint8Array(16), dp: new Float64Array(16), q: [], pq: 1, near: 0, n: 0 });
   C.n = n; C.q = o.onPitch; C.near = 0; C.pq = 1; let pd = 99;
+  C.sw = o._cpOn && st.pos && st.t - st.pos.t < 5 && st.pos.how !== 'restart' ? sty(o).cp : 0; // 6.3: being swarmed straight after winning it
   // A side sitting in a compact block (low press, defensive mentality) is better organised near its own goal.
   const blockK = (o.tactics.press === 'Low' ? 1.45 : o.tactics.press === 'High' ? 0.84 : 1) * (o.tactics.mentality === 'Defensive' ? 1.18 : 1) * sty(o).block, org = sty(o).org;
   for (let i = 0; i < n; i++) {
@@ -497,7 +504,7 @@ function addPass(st, opts, C, s, c, r, rd, ru, d, u, pas, lossW, style, transiti
     }
   }
   recv *= 2 - style.org; risk *= 2 - style.org; // a side that knows its patterns finds team-mates more easily
-  const press = nd < 3.5 ? (3.5 - nd) / 3.5 * 0.13 * style.press * Math.pow(Math.max(0.5, C.pq) * 68 / Math.max(35, pas), 2) * (1 + 0.35 * (C.near - 1)) * (rd < d ? 0.6 : 1) : 0;
+  const press = nd < 3.5 ? (3.5 - nd) / 3.5 * 0.13 * style.press * Math.pow(Math.max(0.5, C.pq) * 68 / Math.max(35, pas), 2) * (1 + 0.35 * (C.near - 1)) * (rd < d ? 0.6 : 1) * (1 + 0.8 * C.sw * clamp(1 + (63 - pas) / 20, 0.5, 1.8)) : 0; // 6.3: a rushed pass out of a counter-press, worse from a poor passer
   if (rd < d - 0.02) risk *= 0.6; // a ball back to a team-mate facing play: the lanes are behind the press
   const p = clamp((through ? 0.87 : 0.985) - D * Math.max(0.0014, 0.025 - pas * 0.00031) * (lofted ? 1.25 : 1) * (through ? 1.8 : 1) - risk - recv - press, through ? 0.003 : 0.04, 0.985); // a hopeless ball in behind (keeper and defenders there first) is not a 4% lottery for a tap-in
   const offside = !through && rd > Math.max(oppLine, d) + 0.006;
@@ -687,7 +694,7 @@ function cross(st, s, o, c, corner) {
   const inA = s.onPitch.filter(q => q !== c && q.role !== 'GK' && dist(q.x, q.y, tx, ty) < R);
   const inD = o.onPitch.filter(q => q.role !== 'GK' && dist(q.x, q.y, tx, ty) < R + 1);
   const gk = keeper(o);
-  const W = corner ? 0 : sty(s).wing; // 6.2: wingers holding the touchline cross with time; their full-backs are drawn wide
+  const W = corner ? 0 : sty(s).wing * clamp(eff(st, c, 'pas') / 65, 0.6, 1.4); // 6.2: wingers holding the touchline cross with time; their full-backs are drawn wide; 6.3: only as good as the delivery
   const quality = clamp(0.25 + eff(st, c, 'pas') / 200 + (corner ? 0.1 : 0) + 0.06 * W, 0.2, 0.85);
   st.bx = tx; st.by = ty;
   if (!rng.chance(quality) || !inA.length) {
@@ -700,7 +707,7 @@ function cross(st, s, o, c, corner) {
     setPoss(st, o.idx, gk, 'gk'); return;
   }
   const air = (q, def) => (def ? eff(st, q, 'hea') * 0.5 + eff(st, q, 'str') * 0.25 + eff(st, q, 'ant') * 0.25 : eff(st, q, 'hea') * 0.6 + eff(st, q, 'str') * 0.25 + eff(st, q, 'ant') * 0.15) * airW(q);
-  const A = inA.reduce((t, q) => t + air(q, false), 0), D = inD.reduce((t, q) => t + air(q, true), 0) * 1.25 * (1 - Math.min(0.25, 0.1 * W));
+  const A = inA.reduce((t, q) => t + air(q, false), 0), D = inD.reduce((t, q) => t + air(q, true), 0) * 1.25 * (1 - Math.min(0.25, 0.1 * W) * (1 - 0.6 * compact(o))); // 6.3: a low block keeps its numbers in the box
   st.last = { pl: c, t: st.t, cross: true };
   if (rng.chance(A / (A + D + 1e-6))) {
     const h = rng.weighted(inA, q => air(q, false));
@@ -743,7 +750,8 @@ function shoot(st, s, o, c, xg, header, pen) {
   const pressed = st._xgCtx ? st._xgCtx.tight + st._xgCtx.close : 0, cw = pen ? 0.45 : clamp(0.15 + 0.1 * pressed, 0.15, 0.4);
   const tech = header ? eff(st, c, 'hea') * 0.65 + eff(st, c, 'fin') * 0.35 : eff(st, c, 'fin');
   const fin = tech * (1 - cw) + eff(st, c, 'com') * cw;
-  const f = clamp(0.95 * Math.pow(fin / 62, 0.9) * Math.pow(66 / Math.max(15, gkR), 0.9), 0.6, 1.5);
+  const cl = !pen && hasTrait(c.p, 'clutch') && st.t > 4200 && Math.abs(s.goals - o.goals) <= 1 ? 1.1 : 1; // 6.3: a big-moment player keeps his head in front of goal late in a close game
+  const f = clamp(0.95 * Math.pow(fin / 62, 0.9) * Math.pow(66 / Math.max(15, gkR), 0.9) * cl, 0.6, 1.5);
   const pg = Math.min(0.95, xg * f), goal = rng.chance(pg);
   // On target: better chances and better finishers hit the target more; headers and snatched shots less.
   const pOT = clamp(TUNE.ot + 0.8 * pg + (fin - 62) / 250 - (header ? 0.05 : 0) - 0.03 * pressed, 0.12, 0.97);
