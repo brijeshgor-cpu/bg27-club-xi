@@ -955,3 +955,8 @@ Rerun `projcheck` whenever the projection is refitted; the corrections were size
    and an ultimatum came only 8 points above it. Widening the ultimatum margin alone (8 → 12) changed nothing in the
    first five careers. The sacking line is now 22 at average reputation (was 16; range 14–26, was 10–20), with the
    margin at 12: 4 sackings (6%), 3 ultimatums (all passed), first four seasons 9% (ceiling 35%).
+
+*Suite (engine 6.4, final code):* all tests and calibration sections pass. Two test-only fixes: `test/injury.mjs`
+counted the opponent's injury substitute in the same phase as yours (one case in 40), and `test/finance.mjs` now
+keeps its manager in post, since the stricter board can sack a struggling League Two side in its first season.
+Calibration section 2: best combination +0.28 ppg over the average (noise ±0.1, bar passed), spread 0.62 ppg.
