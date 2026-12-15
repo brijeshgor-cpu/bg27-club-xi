@@ -1,7 +1,7 @@
 import { BENEFIT } from './infra.js';
 // Club reports: finance ledger, morale drivers, training and development reviews.
 // Everything here reads engine data (minutes, results, attribute changes, money movements); nothing is invented.
-import { ageGrowth } from './development.js';
+import { ageGrowth, worldDamp } from './development.js';
 import { bestXI } from './ai.js';
 import { CATS, INCOME, SPEND, seasonBooks } from './ledger.js';
 
@@ -94,7 +94,7 @@ export function projectedGrowth(p, club, isUser) {
   const age = p.age + 1, fac = club ? 1 + 0.8 * BENEFIT[(club.facilities.training || 1) - 1] : 1, playF = Math.min(1.3, 0.55 + (p.apps || 0) / 40);
   if (age >= 31) return { delta: -Math.round(0.8 * (age - 29)), playF, note: 'Ageing: expect a decline' };
   if (age > 29 || p.ovr >= p.potential) return { delta: 0, playF, note: p.ovr >= p.potential ? 'At his potential' : 'At his peak' };
-  const d = Math.min(p.potential - p.ovr, Math.round((p.potential - p.ovr) * 0.36 * ageGrowth(age - 1) * playF * fac * (isUser ? 0.75 : 1)));
+  const d = Math.min(p.potential - p.ovr, Math.round((p.potential - p.ovr) * 0.36 * ageGrowth(age - 1) * playF * fac * worldDamp() * (isUser ? 0.75 : 1)));
   return { delta: d, playF, note: playF < 0.8 ? 'Needs more minutes to develop' : playF >= 1.2 ? 'Getting the minutes he needs' : 'Developing' };
 }
 

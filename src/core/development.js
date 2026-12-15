@@ -1,6 +1,6 @@
 import { BENEFIT } from './infra.js';
 // Player development: training, ageing, retirement and academy intake.
-import { overall, marketValue, weeklyWage } from './player.js';
+import { overall, marketValue, weeklyWage, ratingShift } from './player.js';
 import { makePlayer } from './gen.js';
 
 export const TRAINING = {
@@ -16,6 +16,11 @@ export const TRAINING = {
 export const INTENSITY = { Low: { grow: 0.5, tire: 0, injury: 0.5 }, Medium: { grow: 1, tire: 2, injury: 1 }, High: { grow: 1.6, tire: 4.5, injury: 1.8 } };
 
 export const ageGrowth = a => (a <= 20 ? 1.5 : a <= 23 ? 1.15 : a <= 27 ? 0.6 : a <= 30 ? 0.25 : 0.05);
+// Phase C: ratings are measured against the world. When the world's level (career.js indexWorld) has risen since it
+// began, the bar for every rating point is higher, so summer development slows by the same measure: 30% slower for
+// each point of rise, at most half. New players (signings, intakes) are made at fixed levels and anchor the world.
+// Better facilities still put a club ahead of its rivals, but no longer lift the whole world (docs/FINANCE.md 10).
+export const worldDamp = () => Math.max(0.5, 1 - 0.3 * Math.max(0, ratingShift()));
 export const refresh = p => { p.ovr = overall(p); p.value = marketValue(p); p.wage ||= weeklyWage(p); }; // wages change only when a contract is signed
 
 /** Apply one round of training to the user's squad. Returns notable changes. */
@@ -50,8 +55,8 @@ export function trainRound(players, training, facilities, minutesById, rng, log 
 }
 
 /** End-of-season ageing for all players. Returns { retired: [ids] }. */
-export function seasonAgeing(world, season, rng, userClubId) {
-  const retired = [];
+export function seasonAgeing(world, season, rng, userClubId, premium = new Map()) { // premium: AI club id → wage factor (strategy.js reserveOf)
+  const retired = [], damp = worldDamp();
   for (const p of Object.values(world.players)) {
     if (p.retired) continue;
     p.age++;
@@ -59,13 +64,13 @@ export function seasonAgeing(world, season, rng, userClubId) {
     const fac = club ? 1 + 0.8 * BENEFIT[(club.facilities.training || 1) - 1] : 1;
     const playF = Math.min(1.3, 0.55 + (p.apps || 0) / 40);
     let delta = 0;
-    if (p.age <= 29 && p.ovr < p.potential) delta = Math.min(p.potential - p.ovr, Math.round((p.potential - p.ovr) * 0.36 * ageGrowth(p.age - 1) * playF * fac * (p.clubId === userClubId ? 0.75 : 1) + rng.normal(0, 1)));
+    if (p.age <= 29 && p.ovr < p.potential) delta = Math.min(p.potential - p.ovr, Math.round((p.potential - p.ovr) * 0.36 * ageGrowth(p.age - 1) * playF * fac * damp * (p.clubId === userClubId ? 0.75 : 1) + rng.normal(0, 1)));
     if (p.age >= 31) delta = -Math.max(0, Math.round(rng.range(0, 1.6) * (p.age - 29)));
     applyDelta(p, delta, rng);
     if (p.age >= 33 && rng.chance(0.25 + (p.age - 33) * 0.22) || p.age >= 38) { p.retired = true; retired.push(p.id); }
     p.apps = 0; p.goals = 0; p.assists = 0; p.ratingSum = 0; p.ratingN = 0; p.yellows = 0;
     p.fitness = 100; p.injury = 0; p.suspended = 0; p.form = 6.6;
-    if (!p.retired && p.contract <= season && p.clubId !== userClubId) { p.contract = season + rng.int(1, 3); p.wage = weeklyWage(p); } // AI clubs and free agents renew automatically
+    if (!p.retired && p.contract <= season && p.clubId !== userClubId) { p.contract = season + rng.int(1, 3); p.wage = Math.round(weeklyWage(p) * (premium.get(p.clubId) || 1) / 100) * 100; } // AI clubs and free agents renew automatically
   }
   return { retired };
 }
