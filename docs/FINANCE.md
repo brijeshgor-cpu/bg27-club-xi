@@ -9,7 +9,8 @@ The finance system is built in six phases (F1–F6), in the order agreed in the 
 | F3 Commercial | Season tickets, sponsorship offers, commercial deals, broadcasting, finance news | **Done** |
 | F4 Infrastructure | Stadium expansion with build times; training, academy, medical, scouting, commercial and hospitality facilities | **Done** |
 | F5 Strategy | Transfer/wage budget slider, forecasts with scenarios, financial health consequences, AI financial decisions, borrowing | **Done** |
-| F6 Calibration | 10–20-season multi-career runs, exploit tests, then engine Phase 6 on the finished game | **Done** (engine Phase 6 next) |
+| F6 Calibration | 10–20-season multi-career runs, exploit tests, then engine Phase 6 on the finished game | **Done** |
+| Phase C | Rating creep and money piling up at the top (section 10) | **Done** |
 
 **Scale.** The game keeps its own money scale (a League Two club turns over about £4m a season, a Premier Division
 club about £40m). Real football is used for ratios (wages as a share of revenue, the mix of income, the gaps between
@@ -536,3 +537,43 @@ AI clubs signing less extravagantly the auto-managed club does a little better, 
 noise. The floor now asks for at least one early sacking and 3% over all seasons; the 35% ceiling is unchanged.
 
 **Suite.** All 28 test files pass, plus the 10 long calibration checks.
+
+## 10. Phase C: rating creep and money piling up
+
+Baseline (`node tools/econ.mjs run 20 4 C0-base`, engine 6.3): the world's rating level (best 16 at Premier clubs)
+rose 72.7 → 75.5 over 20 seasons, faster after season 12 as AI clubs built training grounds and academies; whole-squad
+averages hardly moved. World cash rose £1.03bn → £3.91bn a career, still £150m a season at the end; the median
+Premier club held £134m late, net +£5.4m a season. AI clubs had nothing to spend it on: summer signings cost a
+quarter of the player's value and facilities stop at level 4.
+
+**C1, rating creep (one pass).** Ratings are measured against the world: when its level has risen since the world
+began, summer development slows, 30% for each point of rise, at most half (`development.js` `worldDamp`; the training
+report's forecast uses the same factor). New players are still made at fixed levels and anchor the world. Better
+facilities still put a club ahead of its rivals but no longer lift everyone.
+
+**C2, money piling up (two mechanisms).** A club's reserve (`strategy.js` `reserveOf`) is 0 below half a year's wages
+in the bank and 1 at two years'. Rich AI clubs then pay more for the same players, as real ones do:
+- fees: a summer signing costs a quarter of its value plus up to half more; with any reserve, half the signings are
+  a real player bought at full value from a lower-division AI club, so the money stays in the pyramid;
+- wages: contracts an AI club signs or renews carry up to 40% more (`WAGE_PREMIUM`). This is the one that counts,
+  since wages are the only flow big enough. As the cash runs down, the premium fades at the next renewal.
+
+The fees alone barely moved anything (Premier median £121m, world cash £4.03bn): AI clubs sign too few players a
+summer. With the wage premium (`econ.mjs run 20 4 C2-try`):
+
+| 20 seasons × 4 careers | Baseline | Phase C |
+|---|---|---|
+| Premier rating, season 1 → 20 | 72.7 → 75.5 | 72.7 → 73.3 |
+| League Two rating, season 1 → 20 | 54.4 → 57.5 | 54.3 → 55.8 |
+| World cash, season 20 | £3.91bn (+£150m a season) | £1.70bn (+£25m a season) |
+| Premier median balance, late | £134m | £50m |
+| Premier net a season, late | +£5.4m | +£1.4m |
+| Premier wages/revenue, late | 64% | 76% |
+| Clubs in debt, season 20 | 2% | 4% |
+| Gini, season 20 | 0.61 | 0.60 |
+
+For your club: players at rich clubs now earn more, so their wage demands when you buy them are higher.
+
+Still open (recorded, not tuned): League Two clubs in debt in the late seasons rise to 15% (from 6%), mostly clubs
+relegated with premium contracts; wealth is still concentrated (Gini 0.60), since the premium spends cash without
+sharing it out.

@@ -34,7 +34,7 @@ node test/calibrate.mjs 100000     # everything; only a full run writes test/res
 | IndexedDB saves (3 slots, versioned with upgrades, autosave, export/import) | Done |
 | Club events (takeovers, player unrest and the like) | Not yet |
 | Extra game modes (challenges, sandbox) | Not yet |
-| Open balance items (style edge cases, money piling up at the top) | See `docs/ENGINE.md` section 30 and `docs/FINANCE.md` section 9 |
+| Open balance items (style edge cases, League Two debt late in long careers) | See `docs/ENGINE.md` section 31 and `docs/FINANCE.md` section 10 |
 
 ## Architecture
 
@@ -154,6 +154,7 @@ Every check in the suite passes. Known weaknesses:
 
 ## Changelog
 
+- **Phase C: economy balance.** Player ratings no longer creep up over long careers (development slows as the world's level rises); rich AI clubs pay more in wages and fees and buy from lower-division clubs, so money no longer piles up at the top (Premier median cash £134m → £50m after 20 seasons). Details in `docs/FINANCE.md` section 10.
 - **Engine 6.3: balance pass (results change).** Gegenpressing springs only when it can win the ball and forces rushed passes; Low block is a real underdog's tool, breaking quickly into the space left; Wing play is only as good as the delivery; Flair and Big-moment traits help a little more; goals about 3% lower; the forecast now knows the style match-ups. Details in `docs/ENGINE.md` section 31.
 - **Engine 6.2: stacked style payoffs.** Details in `docs/ENGINE.md` section 30.
   - Possession and Tiki-taka pull a defence apart over long spells; Wing play fills the box for crosses; Gegenpressing turns a quick win-back into a full break.
