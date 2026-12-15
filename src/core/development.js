@@ -55,7 +55,7 @@ export function trainRound(players, training, facilities, minutesById, rng, log 
 }
 
 /** End-of-season ageing for all players. Returns { retired: [ids] }. */
-export function seasonAgeing(world, season, rng, userClubId) {
+export function seasonAgeing(world, season, rng, userClubId, premium = new Map()) { // premium: AI club id → wage factor (strategy.js reserveOf)
   const retired = [], damp = worldDamp();
   for (const p of Object.values(world.players)) {
     if (p.retired) continue;
@@ -70,7 +70,7 @@ export function seasonAgeing(world, season, rng, userClubId) {
     if (p.age >= 33 && rng.chance(0.25 + (p.age - 33) * 0.22) || p.age >= 38) { p.retired = true; retired.push(p.id); }
     p.apps = 0; p.goals = 0; p.assists = 0; p.ratingSum = 0; p.ratingN = 0; p.yellows = 0;
     p.fitness = 100; p.injury = 0; p.suspended = 0; p.form = 6.6;
-    if (!p.retired && p.contract <= season && p.clubId !== userClubId) { p.contract = season + rng.int(1, 3); p.wage = weeklyWage(p); } // AI clubs and free agents renew automatically
+    if (!p.retired && p.contract <= season && p.clubId !== userClubId) { p.contract = season + rng.int(1, 3); p.wage = Math.round(weeklyWage(p) * (premium.get(p.clubId) || 1) / 100) * 100; } // AI clubs and free agents renew automatically
   }
   return { retired };
 }

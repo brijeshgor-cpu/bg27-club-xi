@@ -205,6 +205,17 @@ export const deductions = (c, season = c.season) => (c.fctl?.ded?.[season] ? { [
 // AI clubs in the summer
 
 /** How an AI club handles money each summer: wage ratio against last season's income, debt sales, investment. */
+/**
+ * Phase C: how much cash an AI club holds beyond its needs, 0 to 1: nothing below half a year's wages in the bank,
+ * all of it at two years'. Rich clubs spend it the way real ones do: they pay more for the same players, in fees
+ * (career.js summer signings) and in wages (up to WAGE_PREMIUM more on contracts they sign or renew).
+ */
+export const WAGE_PREMIUM = 0.4;
+export function reserveOf(cl, players) {
+  const wy = weeklyWages(cl, players) * 54;
+  return wy > 0 ? Math.max(0, Math.min(1, (cl.balance - 0.5 * wy) / (1.5 * wy))) : 0;
+}
+
 export function aiPlan(cl, players, lastIncome) {
   const wagesYear = weeklyWages(cl, players) * 54, ratio = lastIncome > 0 ? wagesYear / lastIncome : 1;
   return { ratio, wagesYear, rich: ratio < 0.6 && cl.balance > wagesYear * 0.5, shed: ratio > SHED || cl.balance < 0 };

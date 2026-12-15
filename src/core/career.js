@@ -24,7 +24,7 @@ import { post, transfer, setClock, snapshot, itemise, finOf, noteCrowd, seasonBo
 import { startReview, finishReview, storeReview, cupBoardBonus } from './season.js';
 import { startRep, seasonRepChange, sackLine, clubNeed, pickOffers, repTier, clamp } from './manager.js';
 import { adjust, boardRound } from './board.js';
-import { controlRound, loanRound, deductions, aiPlan, WAGE_ROOM } from './strategy.js';
+import { controlRound, loanRound, deductions, aiPlan, WAGE_ROOM, WAGE_PREMIUM, reserveOf } from './strategy.js';
 
 export const SAVE_VERSION = 11;
 export { DIVISIONS };
@@ -610,7 +610,8 @@ export function endSeason(c) {
   // Ageing, retirement, replacements.
   const pre = squad(c).map(p => ({ id: p.id, name: p.name, before: p.ovr, age: p.age, start: c.dev?.start?.[p.id] ?? p.ovr }));
   indexWorld(c.world); // contracts renewed this summer are priced on last season's world level
-  const { retired } = seasonAgeing(c.world, c.season, rng, club.id);
+  const premium = new Map(c.world.clubs.filter(x => x.id !== club.id).map(x => [x.id, 1 + WAGE_PREMIUM * reserveOf(x, c.world.players)]));
+  const { retired } = seasonAgeing(c.world, c.season, rng, club.id, premium);
   c.lastSummer = { season: c.season, rows: pre.map(r => ({ ...r, after: c.world.players[r.id]?.ovr ?? r.before, retired: retired.includes(r.id) })).sort((a, b) => (b.after - b.before) - (a.after - a.before)) };
   summary.development = c.lastSummer;
   { const up = c.lastSummer.rows.filter(r => r.after > r.before).slice(0, 3); if (up.length) addNews(c, `Summer development: ${up.map(r => `${r.name} +${r.after - r.before}`).join(', ')}. See Squad › Development.`, 'good'); }
@@ -657,10 +658,10 @@ export function endSeason(c) {
       const pos = Object.entries(MIX).sort((x, y) => (counts[x[0]] || 0) / x[1] - (counts[y[0]] || 0) / y[1])[0][0];
       // Quality follows what the wage bill can carry, not the cash pile (F6): the cash bonus only while wages are well inside income.
       const target = level + 0.5 + (plan.rich ? Math.min(1, Math.max(0, cl.balance) / 50e6) : 0) + rng.normal(0, 3);
-      // Phase C: the price follows the cash pile instead. A club with more than half a year's wages in the bank pays
-      // more, up to the market rate at two years' wages; a well-off club buys a fitting player from a lower-division
-      // AI club when one is available (the fee stays in the pyramid), otherwise from abroad. See docs/FINANCE.md 10.
-      const reserve = plan.wagesYear > 0 ? clamp((cl.balance - 0.5 * plan.wagesYear) / (1.5 * plan.wagesYear), 0, 1) : 0;
+      // Phase C: the price follows the cash pile instead (strategy.js reserveOf): a rich club pays up to the market
+      // rate and up to 40% more in wages; it buys a fitting player from a lower-division AI club when one is
+      // available (the fee stays in the pyramid), otherwise from abroad. See docs/FINANCE.md section 10.
+      const reserve = reserveOf(cl, c.world.players), prem = 1 + WAGE_PREMIUM * reserve;
       if (reserve > 0 && rng.chance(0.5)) {
         const pool = c.world.clubs.filter(x => x.division > cl.division && x.id !== club.id && x.squad.length > 20)
           .flatMap(x => x.squad.map(id => [x, c.world.players[id]]))
@@ -668,12 +669,13 @@ export function endSeason(c) {
         if (pool.length) {
           const [from, q] = rng.pick(pool);
           from.squad = from.squad.filter(id => id !== q.id); cl.squad.push(q.id); q.clubId = cl.id; q.listed = false;
-          q.contract = c.season + rng.int(2, 4); q.wage = Math.max(q.wage, weeklyWage(q));
+          q.contract = c.season + rng.int(2, 4); q.wage = Math.max(q.wage, Math.round(weeklyWage(q) * prem / 100) * 100);
           transfer(c.world, cl, from, q.value, 'buys', 'sales', `${q.name} from ${from.name}`);
           continue;
         }
       }
       const p = makePlayer(rng, { pos, target, age: rng.int(21, 29), season: c.season, clubId: cl.id });
+      p.wage = Math.round(p.wage * prem / 100) * 100;
       c.world.players[p.id] = p; cl.squad.push(p.id); post(c.world, cl, 'buys', -Math.round(p.value * (0.25 + 0.5 * reserve)), `${p.name} signed`);
     }
     // One building project a summer when the club can afford it: a bigger ground if last season sold out, otherwise
