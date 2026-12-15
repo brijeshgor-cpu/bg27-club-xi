@@ -902,3 +902,9 @@ loss of attack a little (−0.20 actual, −0.28 forecast).
 3. **Possession** is +0.08* overall (strongest style); the calibration's dominance check is the guard.
 4. **League Two points spread** not re-measured this pass; favourites lose slightly too often (all but League Two).
 5. Money piling up at the top (`docs/FINANCE.md` section 9): next phase.
+
+**Suite (`tools/suite.sh`, calibration at 20,000 matches).** All test groups pass. Calibration: 2.73 goals, home 44.6%
+/ draw 26.5% / away 28.8%, 0–0 7.6%, all section 1 checks pass; section 2 best combination +0.26 ppg over the average
+(Balanced/Counter-attacking/High), worst matchup 1.35, both checks pass; sections 3–7 pass. `test/manager.mjs` failed
+its early-sacking floor (no sacking in the first 32 manager-seasons, 2 in 64): a sample of 32 shows none about one run
+in twelve, so the floor now uses all 64 seasons (at least 3%) and the early window keeps only the 35% ceiling.

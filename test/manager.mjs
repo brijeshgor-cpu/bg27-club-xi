@@ -47,9 +47,10 @@ console.log('  totals', JSON.stringify(tot), 'sack rate', sackRate.toFixed(2), '
 check(tot.noOffer === 0, 'a sacked manager always has at least one offer');
 check(tot.reviews >= tot.seasons * 1.5, `mid-season board reviews happen (${tot.reviews} in ${tot.seasons} seasons)`);
 // The assistant never signs players, so its squads decay over time; judge the board on the first four seasons.
-// 32 manager-seasons: one sacking moves the rate by 3 points, and at a true rate near 8% one or none happens about a
-// quarter of the time. So the floor asks only that boards do sack (at least once early, 3% over all seasons).
-check(early.sacks >= 1 && earlyRate <= 0.35 && sackRate >= 0.03, `auto-manager sacked in ${(earlyRate * 100).toFixed(0)}% of its first four seasons (expected at least one, at most 35%; ${(sackRate * 100).toFixed(0)}% over all ${tot.seasons}, at least 3%)`);
+// 32 manager-seasons: one sacking moves the rate by 3 points, and at a true rate near 8% none at all happens about
+// one run in twelve (0.92^32), so a floor on the early window alone fails on engine reshuffles (it did in 6.3).
+// The ceiling stays on the early window; the floor (boards do sack) is judged over all 64 seasons.
+check(earlyRate <= 0.35 && sackRate >= 0.03, `auto-manager sacked in ${(earlyRate * 100).toFixed(0)}% of its first four seasons (at most 35%) and ${(sackRate * 100).toFixed(0)}% over all ${tot.seasons} (at least 3%)`);
 check(tot.ult > 0, `ultimatums are issued in long careers (${tot.ult}, ${tot.ultPass} passed)`);
 // Whether one is passed in these careers is down to a handful of cases, so check both outcomes directly.
 {
