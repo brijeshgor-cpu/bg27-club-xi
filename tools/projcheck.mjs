@@ -1,6 +1,6 @@
 // Developer-only: does the projection get the size of a tactical change right?
 //
-//   node tools/projcheck.mjs [pairs=1500]      ONLY=Attacking,Low block runs some changes; SPLIT=1 adds underdog/favourite thirds
+//   node tools/projcheck.mjs [pairs=1500]      ONLY=Attacking,Low block runs some changes; SPLIT=1 adds underdog/favourite thirds; TAG=x draws a fresh set of matches
 //
 // For each tactical option, plays the same matches twice from kick-off (same seed, so the same luck): once with the
 // side's AI-chosen tactics and once with one option changed. Compares the actual change in xG for and against with
@@ -25,14 +25,14 @@ let W = null; const world = () => (W ||= generateWorld('projcheck-world'));
 const squadOf = c => c.squad.map(id => ({ ...world().players[id] }));
 
 export function pair(i, name) {
-  const rng = stream('projcheck', name, i), d = i % 4, pool = world().clubs.filter(c => c.division === d);
+  const rng = stream('projcheck' + (process.env.TAG || ''), name, i), d = i % 4, pool = world().clubs.filter(c => c.division === d);
   const h = rng.pick(pool); let a = rng.pick(pool); while (a === h) a = rng.pick(pool);
   const hp = squadOf(h), ap = squadOf(a);
   for (const p of [...hp, ...ap]) p.fitness = 85 + rng.int(0, 15);
   const [hs, as] = setupPair(h, hp, a, ap, rng);
   const base = { ...hs.tactics, mentality: 'Balanced', press: 'Medium', width: 'Balanced', style: 'Balanced' };
   const alt = { ...base, ...CHANGES[name] };
-  const run = th => simulate({ seed: `projcheck|${name}|${i}`, home: { club: h, players: hp.map(p => ({ ...p })), xi: hs.xi, subs: hs.subs, tactics: th, auto: { subs: true, tactics: false } }, away: { club: a, players: ap.map(p => ({ ...p })), xi: as.xi, subs: as.subs, tactics: as.tactics, auto: { subs: true, tactics: false } } });
+  const run = th => simulate({ seed: `projcheck${process.env.TAG || ''}|${name}|${i}`, home: { club: h, players: hp.map(p => ({ ...p })), xi: hs.xi, subs: hs.subs, tactics: th, auto: { subs: true, tactics: false } }, away: { club: a, players: ap.map(p => ({ ...p })), xi: as.xi, subs: as.subs, tactics: as.tactics, auto: { subs: true, tactics: false } } });
   const A = run(base), B = run(alt), pre = A.pre;
   const proj = t => [projectXg(pre[0], t, pre[1], as.tactics).xg, projectXg(pre[1], as.tactics, pre[0], t).xg];
   const pa = proj(base), pb = proj(alt);

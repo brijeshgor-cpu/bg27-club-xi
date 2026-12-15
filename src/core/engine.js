@@ -12,7 +12,7 @@ import { play, kickoffShape, refreshCond, ensureSlots, levelOf } from './sim.js'
 
 export const SEGMENTS = 18;
 /** Match engine version: bumped whenever a change is meant to move results (see docs/ENGINE.md). */
-export const ENGINE_VERSION = '6.3';
+export const ENGINE_VERSION = '6.4';
 const HOME_K = 1.016; // home crowd: a small lift to every home player's effective attributes (scaled by the crowd, below)
 const TYPICAL_CROWD = [40000, 19000, 11000, 6500]; // a typical ground in each division
 const BIG_CHANCE = 0.3; // xG at or above this counts as a big chance

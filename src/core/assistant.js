@@ -95,7 +95,8 @@ export function tacticalAdvice(st, u, minute, score, knockout = false) {
     const ep = expectedPoints(sc, pr.xf, pr.xa, knockout);
     if (!best || ep > best.ep) best = { k, v, t, ep, pr };
   }
-  if (!best || best.ep - ep0 < 0.1) return null;
+  // A single change is forecast to about ±0.1 points (tools/projcheck.mjs), so only a clearer gain is worth a tip.
+  if (!best || best.ep - ep0 < 0.15) return null;
   return { ...best, ep0, base, gain: best.ep - ep0, rem };
 }
 
