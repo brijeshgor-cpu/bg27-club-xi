@@ -6,7 +6,7 @@ const DIV_LEVEL = [72, 64.5, 59, 54], MIX = { GK: 3, CB: 4, FB: 4, DM: 2, CM: 4,
 import { roundRobin, table, zone, LEAGUE_ROUNDS, PLAYOFF_SEMI, PLAYOFF_FINAL, SEASON_END } from './league.js';
 import { simulate, createMatch, step, finish } from './engine.js';
 import { chooseSetup, setupPair, bestXI, available, lineupRatings, managerProfile } from './ai.js';
-import { FORMATIONS, setCustomFormation, CUSTOM, setRatingShift } from './player.js';
+import { FORMATIONS, setCustomFormation, CUSTOM, setRatingShift, weeklyWage } from './player.js';
 import { DEFAULT_TACTICS, projectXg, learnTactics, addChem } from './tactics.js';
 import { outcomeProbs } from './review.js';
 import { trainRound, seasonAgeing, academyIntake, refresh } from './development.js';
@@ -656,8 +656,25 @@ export function endSeason(c) {
       const counts = {}; for (const id of cl.squad) { const q = c.world.players[id]; counts[q.pos] = (counts[q.pos] || 0) + 1; }
       const pos = Object.entries(MIX).sort((x, y) => (counts[x[0]] || 0) / x[1] - (counts[y[0]] || 0) / y[1])[0][0];
       // Quality follows what the wage bill can carry, not the cash pile (F6): the cash bonus only while wages are well inside income.
-      const p = makePlayer(rng, { pos, target: level + 0.5 + (plan.rich ? Math.min(1, Math.max(0, cl.balance) / 50e6) : 0) + rng.normal(0, 3), age: rng.int(21, 29), season: c.season, clubId: cl.id });
-      c.world.players[p.id] = p; cl.squad.push(p.id); post(c.world, cl, 'buys', -Math.round(p.value * 0.25), `${p.name} signed`);
+      const target = level + 0.5 + (plan.rich ? Math.min(1, Math.max(0, cl.balance) / 50e6) : 0) + rng.normal(0, 3);
+      // Phase C: the price follows the cash pile instead. A club with more than half a year's wages in the bank pays
+      // more, up to the market rate at two years' wages; a well-off club buys a fitting player from a lower-division
+      // AI club when one is available (the fee stays in the pyramid), otherwise from abroad. See docs/FINANCE.md 10.
+      const reserve = plan.wagesYear > 0 ? clamp((cl.balance - 0.5 * plan.wagesYear) / (1.5 * plan.wagesYear), 0, 1) : 0;
+      if (reserve > 0 && rng.chance(0.5)) {
+        const pool = c.world.clubs.filter(x => x.division > cl.division && x.id !== club.id && x.squad.length > 20)
+          .flatMap(x => x.squad.map(id => [x, c.world.players[id]]))
+          .filter(([, q]) => q && q.pos === pos && !q.loan && q.age >= 20 && q.age <= 29 && Math.abs(q.ovr - target) <= 2 && cl.balance > q.value * 1.5 && canAfford(cl, q.wage));
+        if (pool.length) {
+          const [from, q] = rng.pick(pool);
+          from.squad = from.squad.filter(id => id !== q.id); cl.squad.push(q.id); q.clubId = cl.id; q.listed = false;
+          q.contract = c.season + rng.int(2, 4); q.wage = Math.max(q.wage, weeklyWage(q));
+          transfer(c.world, cl, from, q.value, 'buys', 'sales', `${q.name} from ${from.name}`);
+          continue;
+        }
+      }
+      const p = makePlayer(rng, { pos, target, age: rng.int(21, 29), season: c.season, clubId: cl.id });
+      c.world.players[p.id] = p; cl.squad.push(p.id); post(c.world, cl, 'buys', -Math.round(p.value * (0.25 + 0.5 * reserve)), `${p.name} signed`);
     }
     // One building project a summer when the club can afford it: a bigger ground if last season sold out, otherwise
     // the first facility below level 4 that costs under 15% of the bank balance (commercial ones first).

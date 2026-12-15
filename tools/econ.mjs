@@ -15,7 +15,7 @@ import { seasonBooks, totals, audit } from '../src/core/ledger.js';
 import { TICKET } from '../src/core/finance.js';
 import { overall } from '../src/core/player.js';
 
-export const ECON_VERSION = 'F6'; // bump when the economic model changes, so runs can be compared
+export const ECON_VERSION = 'C1'; // bump when the economic model changes, so runs can be compared
 const DIVS = ['Premier', 'Championship', 'League One', 'League Two'];
 
 // Squad strength: the average rating of a club's best 16 players (F6: watches for rating and wage inflation).
