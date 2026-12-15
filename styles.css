@@ -669,3 +669,4 @@ p.oppnotes { padding-left: 0; }
 .fdots i.on { background: var(--red); }
 .frange { width: 100%; accent-color: var(--red); margin: 6px 0 2px; }
 .fmove b, .floan b { font-weight: 700; }
+.evcard { border-left: 4px solid var(--red); }
