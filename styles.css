@@ -8,20 +8,23 @@ LAYOUT single column on phones, a wider two-column board on tablets and desktop
 :root {
   color-scheme: light;
   --bg: #FFFFFF; --bg2: #F5F5F7; --ink: #111111; --ink2: #8E8E93; --red: #E60023; --line: #E5E5E5;
-  --card: #F5F5F7; --chip: #EDEDF0; --fit-ok: #24A148; --fit-mid: #F08C00; --on-red: #FFFFFF; --pitch: #F5F5F7; --pitch-line: #DADADF; --char: #3A3A3C;
+  --card: #F5F5F7; --chip: #EDEDF0; --fit-ok: #24A148; --fit-mid: #F08C00;
+  --rt-r8: #157F3B; --rt-r8-ink: #FFFFFF; --rt-r7: #D3F2DC; --rt-r7-ink: #0E6B30; --rt-r5: #FFE2BF; --rt-r5-ink: #8A4500; --on-red: #FFFFFF; --pitch: #F5F5F7; --pitch-line: #DADADF; --char: #3A3A3C;
   --r: 18px; --safe-b: env(safe-area-inset-bottom, 0px); --safe-t: env(safe-area-inset-top, 0px);
   font-family: -apple-system, BlinkMacSystemFont, "SF Pro Text", "Inter", system-ui, "Segoe UI", Roboto, sans-serif;
 }
 :root[data-theme=dark] {
   color-scheme: dark;
   --bg: #000000; --bg2: #1C1C1E; --ink: #F5F5F7; --ink2: #8E8E93; --line: #2C2C2E; --card: #1C1C1E; --chip: #2C2C2E;
-  --pitch: #161618; --pitch-line: #333336; --char: #D1D1D6;
+  --pitch: #161618; --pitch-line: #333336; --char: #D1D1D6; --fit-ok: #30D158; --fit-mid: #FF9F0A;
+  --rt-r8: #2FBF5B; --rt-r8-ink: #000000; --rt-r7: #133A21; --rt-r7-ink: #5BE38A; --rt-r5: #432800; --rt-r5-ink: #FFB547;
 }
 @media (prefers-color-scheme: dark) {
   :root:not([data-theme=light]) {
     color-scheme: dark;
     --bg: #000000; --bg2: #1C1C1E; --ink: #F5F5F7; --ink2: #8E8E93; --line: #2C2C2E; --card: #1C1C1E; --chip: #2C2C2E;
-    --pitch: #161618; --pitch-line: #333336; --char: #D1D1D6;
+    --pitch: #161618; --pitch-line: #333336; --char: #D1D1D6; --fit-ok: #30D158; --fit-mid: #FF9F0A;
+  --rt-r8: #2FBF5B; --rt-r8-ink: #000000; --rt-r7: #133A21; --rt-r7-ink: #5BE38A; --rt-r5: #432800; --rt-r5-ink: #FFB547;
   }
 }
 * { box-sizing: border-box; min-width: 0; -webkit-tap-highlight-color: transparent; }
@@ -229,8 +232,10 @@ main.full { padding-bottom: calc(24px + var(--safe-b)); }
 .rv.bad .dot { background: var(--red); }
 .rv p { margin: 0; font-size: 15px; color: var(--ink); opacity: .85; }
 .ratingchip { flex: none; min-width: 40px; text-align: center; padding: 3px 8px; border-radius: 8px; font-weight: 700; background: var(--chip); font-variant-numeric: tabular-nums; }
-.ratingchip.hi { background: var(--ink); color: var(--bg); }
-.ratingchip.lo { background: var(--red); color: #fff; }
+.ratingchip.r8 { background: var(--rt-r8); color: var(--rt-r8-ink); }
+.ratingchip.r7 { background: var(--rt-r7); color: var(--rt-r7-ink); }
+.ratingchip.r5 { background: var(--rt-r5); color: var(--rt-r5-ink); }
+.ratingchip.r4 { background: var(--red); color: #fff; }
 .motm { display: flex; align-items: center; gap: 14px; }
 
 /* Start */
@@ -533,10 +538,15 @@ table.halves { width: 100%; border-collapse: collapse; font-size: 15px; }
 .subpitch .sp.gk .ovr { fill: #fff; }
 .subpitch .sp .ovr { font-size: 14px; font-weight: 800; text-anchor: middle; fill: var(--ink); font-variant-numeric: tabular-nums; }
 .subpitch .sp .nm { font-size: 11.5px; font-weight: 600; text-anchor: middle; fill: var(--ink); }
-.subpitch .sp .rt rect { fill: var(--chip); }
-.subpitch .sp .rt text { font-size: 10px; font-weight: 700; text-anchor: middle; fill: var(--ink); }
-.subpitch .sp .rt.hi rect { fill: var(--ink); } .subpitch .sp .rt.hi text { fill: var(--bg); }
-.subpitch .sp .rt.lo rect { fill: var(--red); } .subpitch .sp .rt.lo text { fill: #fff; }
+.subpitch .rt rect { fill: var(--chip); }
+.subpitch .rt text { font-size: 10px; font-weight: 700; text-anchor: middle; fill: var(--ink); }
+.subpitch .rt.r8 rect { fill: var(--rt-r8); } .subpitch .rt.r8 text { fill: var(--rt-r8-ink); }
+.subpitch .rt.r7 rect { fill: var(--rt-r7); } .subpitch .rt.r7 text { fill: var(--rt-r7-ink); }
+.subpitch .rt.r5 rect { fill: var(--rt-r5); } .subpitch .rt.r5 text { fill: var(--rt-r5-ink); }
+.subpitch .rt.r4 rect { fill: var(--red); } .subpitch .rt.r4 text { fill: #fff; }
+.sublegend .rk { display: inline-block; width: 10px; height: 10px; border-radius: 3px; margin: 0 3px 0 6px; vertical-align: -1px; }
+.sublegend .rk.r8 { background: var(--rt-r8); } .sublegend .rk.r7 { background: var(--rt-r7); box-shadow: inset 0 0 0 1px var(--rt-r7-ink); }
+.sublegend .rk.r5 { background: var(--rt-r5); box-shadow: inset 0 0 0 1px var(--rt-r5-ink); } .sublegend .rk.r4 { background: var(--red); }
 .subpitch .sp .yc { fill: #F5C400; }
 .subpitch .sp.sel .dot { fill: var(--red); stroke: var(--red); }
 .subpitch .sp.sel .ovr { fill: #fff; }

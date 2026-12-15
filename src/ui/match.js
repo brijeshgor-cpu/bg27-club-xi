@@ -888,25 +888,27 @@ function subPitchSheet(m) {
   // The keeper has his own spot by the goal; the outfield shape is spread over the rest of the box.
   const out = slots.filter(sl => sl.role !== 'GK').map(sl => sl.y), lo = Math.min(...out), hi = Math.max(...out);
   const W = 300, H = 390, px = x => 28 + x * (W - 56), py = y => H - 118 - ((y - lo) / Math.max(0.05, hi - lo)) * (H - 118 - 46);
+  const tags = [];
   const marks = slots.map(sl => {
     const X = sl.role === 'GK' ? W / 2 : px(sl.x), Y = sl.role === 'GK' ? H - 56 : py(sl.y);
     if (!sl.p && sl.inj) return `<g class="sp empty inj ${m.subOut === 'inj:' + sl.inj.id ? 'sel' : ''}" data-act="mSubOut" data-id="inj:${sl.inj.id}" role="button" aria-label="Open spot: ${sl.role}, ${esc(sl.inj.name)} injured"><circle cx="${X}" cy="${Y}" r="25" class="hit"/><circle cx="${X}" cy="${Y}" r="17"/><text x="${X}" y="${Y + 5}" class="so">+</text><text x="${X}" y="${Y + 31}" class="nm">${sl.role}</text></g>`;
     if (!sl.p) return `<g class="sp empty"><circle cx="${X}" cy="${Y}" r="17"/><text x="${X}" y="${Y + 4}" class="so">–</text><text x="${X}" y="${Y + 31}" class="nm">${sl.role}</text></g>`;
     const p = sl.p, pi = m.pinfo.get(p.id), fit = Math.round(liveFit(m, p.id)), sel = m.subOut === p.id;
     const arc = 2 * Math.PI * 20, rc = ratingCls(p.rating);
+    // Rating tags go in their own layer above every player, so a neighbour's ring never hides one.
+    tags.push(`<g class="rt ${rc}" style="pointer-events:none"><rect x="${X + 9}" y="${Y - 27}" width="26" height="15" rx="5"/><text x="${X + 22}" y="${Y - 16}">${p.rating == null ? '–' : p.rating.toFixed(1)}</text></g>`);
     return `<g class="sp ${sel ? 'sel' : ''} ${sl.role === 'GK' ? 'gk' : ''}" data-act="mSubOut" data-id="${p.id}" role="button" aria-label="${esc(p.name)}, ${sl.role}, overall ${pi?.ovr}, rating ${p.rating == null ? 'none' : p.rating.toFixed(1)}, fitness ${fit}">
       <circle cx="${X}" cy="${Y}" r="25" class="hit"/>
       <circle cx="${X}" cy="${Y}" r="20" class="ring"/><circle cx="${X}" cy="${Y}" r="20" class="fit ${fitCls(fit)}" stroke-dasharray="${(arc * fit / 100).toFixed(1)} ${arc.toFixed(1)}" transform="rotate(-90 ${X} ${Y})"/>
       <circle cx="${X}" cy="${Y}" r="16.5" class="dot"/><text x="${X}" y="${Y + 5}" class="ovr">${pi?.ovr ?? ''}</text>
-      <g class="rt ${rc}"><rect x="${X + 9}" y="${Y - 27}" width="26" height="15" rx="5"/><text x="${X + 22}" y="${Y - 16}">${p.rating == null ? '–' : p.rating.toFixed(1)}</text></g>
       ${p.yellow ? `<rect x="${X - 27}" y="${Y - 26}" width="8" height="11" rx="1.5" class="yc"/>` : ''}
       <text x="${X}" y="${Y + 34}" class="nm">${esc(surnameOf(p.name))}</text></g>`;
   }).join('');
   const pitch = `<svg class="subpitch" viewBox="0 0 ${W} ${H}" role="img" aria-label="Your team on the pitch">
     <rect x="6" y="6" width="${W - 12}" height="${H - 12}" rx="8" class="pf"/><line x1="6" y1="20" x2="${W - 6}" y2="20" class="pl"/>
     <path d="M${W / 2 - 50} ${H - 6}v-40h100v40M${W / 2 - 22} ${H - 6}v-14h44v14" class="pl"/><path d="M${W / 2 - 34} 20a34 34 0 0 0 68 0" class="pl"/>
-    ${marks}</svg>`;
-  const legend = '<div class="sublegend"><span><b class="k ovr">64</b> overall</span><span><b class="k rt">6.8</b> match rating</span><span>fitness ring <i class="fk ok"></i>80+ <i class="fk mid"></i>70–79 <i class="fk lo"></i>under 70</span></div>';
+    ${marks}${tags.join("")}</svg>`;
+  const legend = '<div class="sublegend"><span><b class="k ovr">64</b> overall</span><span>match rating <i class="rk r8"></i>8+ <i class="rk r7"></i>7s <i class="rk r5"></i>5s <i class="rk r4"></i>under 5</span><span>fitness ring <i class="fk ok"></i>80+ <i class="fk mid"></i>70–79 <i class="fk lo"></i>under 70</span></div>';
   let lower;
   const sel = m.subOut && slots.find(sl => sl.p?.id === m.subOut);
   const open = m.subOut?.startsWith('inj:') && slots.find(sl => sl.inj && 'inj:' + sl.inj.id === m.subOut);
