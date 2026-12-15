@@ -8,7 +8,7 @@ LAYOUT single column on phones, a wider two-column board on tablets and desktop
 :root {
   color-scheme: light;
   --bg: #FFFFFF; --bg2: #F5F5F7; --ink: #111111; --ink2: #8E8E93; --red: #E60023; --line: #E5E5E5;
-  --card: #F5F5F7; --chip: #EDEDF0; --on-red: #FFFFFF; --pitch: #F5F5F7; --pitch-line: #DADADF; --char: #3A3A3C;
+  --card: #F5F5F7; --chip: #EDEDF0; --fit-ok: #24A148; --fit-mid: #F08C00; --on-red: #FFFFFF; --pitch: #F5F5F7; --pitch-line: #DADADF; --char: #3A3A3C;
   --r: 18px; --safe-b: env(safe-area-inset-bottom, 0px); --safe-t: env(safe-area-inset-top, 0px);
   font-family: -apple-system, BlinkMacSystemFont, "SF Pro Text", "Inter", system-ui, "Segoe UI", Roboto, sans-serif;
 }
@@ -139,6 +139,8 @@ main.full { padding-bottom: calc(24px + var(--safe-b)); }
 .bar { height: 6px; border-radius: 6px; background: var(--chip); overflow: hidden; }
 .bar i { display: block; height: 100%; background: var(--ink); border-radius: 6px; }
 .bar i.r { background: var(--red); }
+.bar i.fok { background: var(--fit-ok); }
+.bar i.fmid { background: var(--fit-mid); }
 .statline { margin: 12px 0 0; }
 .statline .row { justify-content: space-between; font-size: 15px; margin-bottom: 6px; }
 .statline b { font-size: 24px; letter-spacing: -.02em; min-width: 54px; }
@@ -523,6 +525,8 @@ table.halves { width: 100%; border-collapse: collapse; font-size: 15px; }
 .subpitch .sp .hit { fill: transparent; }
 .subpitch .sp .ring { fill: none; stroke: var(--line); stroke-width: 3.5; }
 .subpitch .sp .fit { fill: none; stroke: var(--ink); stroke-width: 3.5; stroke-linecap: round; }
+.subpitch .sp .fit.ok { stroke: var(--fit-ok); }
+.subpitch .sp .fit.mid { stroke: var(--fit-mid); }
 .subpitch .sp .fit.lo { stroke: var(--red); }
 .subpitch .sp .dot { fill: var(--bg); stroke: var(--ink); stroke-width: 1.5; }
 .subpitch .sp.gk .dot { fill: var(--char); stroke: var(--char); }
@@ -544,6 +548,8 @@ table.halves { width: 100%; border-collapse: collapse; font-size: 15px; }
 .sublegend .k { display: inline-grid; place-items: center; min-width: 22px; height: 16px; padding: 0 4px; border-radius: 5px; font-size: 10.5px; margin-right: 4px; vertical-align: -3px; }
 .sublegend .k.ovr { border: 1.5px solid var(--ink); border-radius: 50%; color: var(--ink); width: 16px; min-width: 16px; padding: 0; }
 .sublegend .k.rt { background: var(--chip); color: var(--ink); }
+.sublegend .fk { display: inline-block; width: 10px; height: 10px; border-radius: 50%; margin: 0 3px 0 6px; vertical-align: -1px; }
+.sublegend .fk.ok { background: var(--fit-ok); } .sublegend .fk.mid { background: var(--fit-mid); } .sublegend .fk.lo { background: var(--red); }
 .sublegend .k.ring { width: 14px; min-width: 14px; height: 14px; border-radius: 50%; border: 3px solid var(--ink); border-right-color: var(--line); }
 .subhead { display: flex; justify-content: space-between; align-items: flex-start; gap: 10px; margin: 6px 0 10px; }
 .rolev { flex: none; text-align: right; min-width: 52px; }

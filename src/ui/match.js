@@ -22,6 +22,10 @@ const MIN_MS = 1000; // ms of viewing per match minute at 1× (about 1½ minutes
 export const SPEEDS = [[1, 'Interactive'], [2, 'Quick'], [4, 'Fast']];
 const SHOT = new Set(['goal', 'save', 'miss', 'block']);
 
+// Fitness traffic light: green fit (80+), orange tiring (70-79), red tired (under 70).
+const fitCls = f => f >= 80 ? 'ok' : f >= 70 ? 'mid' : 'lo';
+const fitBar = f => f >= 80 ? 'fok' : f >= 70 ? 'fmid' : 'r';
+
 function snapshot(c) {
   const m = {};
   for (const p of C.squad(c)) m[p.id] = { fitness: p.fitness, morale: p.morale, injury: p.injury, suspended: p.suspended };
@@ -305,7 +309,7 @@ function playersHtml(m) {
     if (p.in > 0) bits.push(`on ${p.in}'`);
     if (!p.onPitch) bits.push(p.red ? `sent off ${p.out}'` : p.injured ? `injured ${p.out}'` : `off ${p.out}'`);
     const cards = `${p.yellow && !p.red ? '<i class="yc"></i>' : ''}${p.red ? '<i class="rc"></i>' : ''}${p.goals ? `<span class="red sm"> ${'●'.repeat(p.goals)}</span>` : ''}`;
-    return `<button class="li" data-act="mPlayer" data-id="${p.id}" data-side="${side}"><span class="pos ${p.role === 'GK' ? 'GK' : ''}">${p.role}</span><div class="grow"><div class="t">${esc(p.name)}${cards}</div><div class="s">${bits.join(' · ')}</div></div><div class="mfit" title="Fitness"><span class="sm num">${fit}</span><div class="bar"><i class="${fit < 70 ? 'r' : ''}" style="width:${fit}%"></i></div></div><span class="ratingchip ${ratingCls(p.rating)}">${p.rating == null ? '–' : p.rating.toFixed(1)}</span></button>`;
+    return `<button class="li" data-act="mPlayer" data-id="${p.id}" data-side="${side}"><span class="pos ${p.role === 'GK' ? 'GK' : ''}">${p.role}</span><div class="grow"><div class="t">${esc(p.name)}${cards}</div><div class="s">${bits.join(' · ')}</div></div><div class="mfit" title="Fitness"><span class="sm num">${fit}</span><div class="bar"><i class="${fitBar(fit)}" style="width:${fit}%"></i></div></div><span class="ratingchip ${ratingCls(p.rating)}">${p.rating == null ? '–' : p.rating.toFixed(1)}</span></button>`;
   };
   return `<div class="list">${on.map(row).join('')}</div>${off.length ? `<div class="h3">Off the pitch</div><div class="list">${off.map(row).join('')}</div>` : ''}
   ${bench.length ? `<div class="h3">Bench</div><div class="list">${bench.map(b => { const pi = m.pinfo.get(b.id); return `<div class="li"><span class="pos ${b.pos}">${b.pos}</span><div class="grow"><div class="t">${esc(b.name)}</div><div class="s"><b class="ovrtx">OVR ${pi?.ovr ?? '–'}</b> · Fitness ${Math.round(pi?.fitness ?? 0)} · Form ${Number(pi?.form || 0).toFixed(1)}</div></div><span class="ovr num">${pi?.ovr ?? ''}</span></div>`; }).join('')}</div>` : ''}
@@ -858,7 +862,7 @@ function oppShapeHtml(m) {
     const x = X(sp), y = Y(sp);
     if (!sp.p) return `<g class="sp empty inj"><circle cx="${x}" cy="${y}" r="15"/><text x="${x}" y="${y + 5}" class="so">!</text><text x="${x}" y="${y + 29}" class="nm">${sp.role} gap</text></g>`;
     const fit = Math.round(liveFit(m, sp.p.id)), arc = 2 * Math.PI * 17;
-    return `<g class="sp op ${sp.role === 'GK' ? 'gk' : ''}"><circle cx="${x}" cy="${y}" r="17" class="ring"/><circle cx="${x}" cy="${y}" r="17" class="fit ${fit < 70 ? 'lo' : ''}" stroke-dasharray="${(arc * fit / 100).toFixed(1)} ${arc.toFixed(1)}" transform="rotate(-90 ${x} ${y})"/>
+    return `<g class="sp op ${sp.role === 'GK' ? 'gk' : ''}"><circle cx="${x}" cy="${y}" r="17" class="ring"/><circle cx="${x}" cy="${y}" r="17" class="fit ${fitCls(fit)}" stroke-dasharray="${(arc * fit / 100).toFixed(1)} ${arc.toFixed(1)}" transform="rotate(-90 ${x} ${y})"/>
       <circle cx="${x}" cy="${y}" r="13.5" class="dot"/><text x="${x}" y="${y + 4}" class="ovr" style="font-size:10.5px">${sp.role}</text>
       ${sp.p.yellow ? `<rect x="${x + 12}" y="${y - 21}" width="7" height="10" rx="1.5" class="yc"/>` : ''}<text x="${x}" y="${y + 30}" class="nm">${esc(surnameOf(sp.p.name))}</text></g>`;
   }).join('');
@@ -892,7 +896,7 @@ function subPitchSheet(m) {
     const arc = 2 * Math.PI * 20, rc = ratingCls(p.rating);
     return `<g class="sp ${sel ? 'sel' : ''} ${sl.role === 'GK' ? 'gk' : ''}" data-act="mSubOut" data-id="${p.id}" role="button" aria-label="${esc(p.name)}, ${sl.role}, overall ${pi?.ovr}, rating ${p.rating == null ? 'none' : p.rating.toFixed(1)}, fitness ${fit}">
       <circle cx="${X}" cy="${Y}" r="25" class="hit"/>
-      <circle cx="${X}" cy="${Y}" r="20" class="ring"/><circle cx="${X}" cy="${Y}" r="20" class="fit ${fit < 70 ? 'lo' : ''}" stroke-dasharray="${(arc * fit / 100).toFixed(1)} ${arc.toFixed(1)}" transform="rotate(-90 ${X} ${Y})"/>
+      <circle cx="${X}" cy="${Y}" r="20" class="ring"/><circle cx="${X}" cy="${Y}" r="20" class="fit ${fitCls(fit)}" stroke-dasharray="${(arc * fit / 100).toFixed(1)} ${arc.toFixed(1)}" transform="rotate(-90 ${X} ${Y})"/>
       <circle cx="${X}" cy="${Y}" r="16.5" class="dot"/><text x="${X}" y="${Y + 5}" class="ovr">${pi?.ovr ?? ''}</text>
       <g class="rt ${rc}"><rect x="${X + 9}" y="${Y - 27}" width="26" height="15" rx="5"/><text x="${X + 22}" y="${Y - 16}">${p.rating == null ? '–' : p.rating.toFixed(1)}</text></g>
       ${p.yellow ? `<rect x="${X - 27}" y="${Y - 26}" width="8" height="11" rx="1.5" class="yc"/>` : ''}
@@ -902,7 +906,7 @@ function subPitchSheet(m) {
     <rect x="6" y="6" width="${W - 12}" height="${H - 12}" rx="8" class="pf"/><line x1="6" y1="20" x2="${W - 6}" y2="20" class="pl"/>
     <path d="M${W / 2 - 50} ${H - 6}v-40h100v40M${W / 2 - 22} ${H - 6}v-14h44v14" class="pl"/><path d="M${W / 2 - 34} 20a34 34 0 0 0 68 0" class="pl"/>
     ${marks}</svg>`;
-  const legend = '<div class="sublegend"><span><b class="k ovr">64</b> overall</span><span><b class="k rt">6.8</b> match rating</span><span><i class="k ring"></i> fitness</span></div>';
+  const legend = '<div class="sublegend"><span><b class="k ovr">64</b> overall</span><span><b class="k rt">6.8</b> match rating</span><span>fitness ring <i class="fk ok"></i>80+ <i class="fk mid"></i>70–79 <i class="fk lo"></i>under 70</span></div>';
   let lower;
   const sel = m.subOut && slots.find(sl => sl.p?.id === m.subOut);
   const open = m.subOut?.startsWith('inj:') && slots.find(sl => sl.inj && 'inj:' + sl.inj.id === m.subOut);
@@ -1040,7 +1044,7 @@ export function playerSheet(S) {
   const cells = [cell('Minutes', p.mins), cell('Goals', p.goals), cell('Assists', p.assists), cell('Shots', `${p.shots}${p.shots ? ` (${p.onT} on target)` : ''}`), cell('xG', p.xg.toFixed(2)), cell('Key passes', p.keyPasses), cell('Passes', `${p.passOk}/${p.passes}`), cell('Dribbles', `${p.dribOk}/${p.drib}`), cell('Tackles won', p.tackles), cell('Interceptions', p.ints), cell('Blocks', p.blocks), cell('Aerials won', p.aer), gk ? cell('Saves', p.saves) : '', cell('Conceded while on', p.conceded), cell('Cards', p.red ? 'Red' : p.yellow ? 'Yellow' : 'None')].join('');
   const canSub = d.side === m.u && p.onPitch && !m.done && m.st.sides[m.u].subsUsed < 5;
   return `<div class="pp-head"><div class="grow"><h3 style="margin:0">${esc(p.name)}</h3><div class="sm muted">${esc(m.names[d.side])} · ${p.role}${pi && pi.pos !== p.role ? ` (natural ${pi.pos})` : ''}${pi ? ` · OVR ${pi.ovr} · age ${pi.age}` : ''}</div></div><span class="ratingchip ${ratingCls(p.rating)}" style="font-size:20px">${p.rating == null ? '–' : p.rating.toFixed(1)}</span></div>
-  <div class="mfit wide"><span class="sm">Fitness <b class="num">${fit}</b></span><div class="bar"><i class="${fit < 70 ? 'r' : ''}" style="width:${fit}%"></i></div></div>
+  <div class="mfit wide"><span class="sm">Fitness <b class="num">${fit}</b></span><div class="bar"><i class="${fitBar(fit)}" style="width:${fit}%"></i></div></div>
   <div class="ppgrid">${cells}</div>
   ${pi ? `<div class="sm muted" style="margin-top:10px">Morale ${Math.round(pi.morale)} · form ${(pi.form ?? 6.6).toFixed(1)}</div>` : ''}
   ${canSub ? `<button class="btn" style="margin-top:16px" data-act="mSubs" data-out="${p.id}">${icon('swap')} Substitute ${esc(p.name.split(' ').slice(-1)[0])}</button>` : ''}
