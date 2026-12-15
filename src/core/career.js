@@ -24,7 +24,7 @@ import { post, transfer, setClock, snapshot, itemise, finOf, noteCrowd, seasonBo
 import { startReview, finishReview, storeReview, cupBoardBonus } from './season.js';
 import { startRep, seasonRepChange, sackLine, clubNeed, pickOffers, repTier, clamp } from './manager.js';
 import { adjust, boardRound } from './board.js';
-import { eventsRound } from './events.js';
+import { eventsRound, seasonEvents } from './events.js';
 import { controlRound, loanRound, deductions, aiPlan, WAGE_ROOM, WAGE_PREMIUM, reserveOf } from './strategy.js';
 
 export const SAVE_VERSION = 12;
@@ -608,6 +608,7 @@ export function endSeason(c) {
   c.repLog = [...(c.repLog || []), { season: c.season, before: repBefore, after: c.rep, reason: 'season' }].slice(-20);
   const name = id => clubById(c, id)?.name || '?';
   const review = startReview(c, { club, tables, ud, upos, moves, name, clubDiv: id => clubById(c, id)?.division, objective: c.board.objective, met, promoted: summary.promoted, relegated: summary.relegated });
+  review.events = seasonEvents(c).map(e => ({ title: e.title, choice: e.choice, auto: e.auto }));
 
   // Loans end, then unrenewed contracts expire before players age.
   const loans = loanReturns(c, SEASON_OVER);
