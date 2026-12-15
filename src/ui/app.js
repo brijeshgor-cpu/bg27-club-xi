@@ -19,6 +19,7 @@ import { fitFor } from '../core/scouting.js';
 import { refereeOf, refereeLabel } from '../core/engine.js';
 import * as M from '../core/manager.js';
 import * as B from '../core/board.js';
+import * as EV from '../core/events.js';
 const { joinMargin } = M;
 import { icon } from './icons.js';
 import { crest } from './logo.js';
@@ -269,6 +270,7 @@ function viewHome() {
   ${nextCard}
   <div class="trio"><div>${icon('trophy')}<b>${tbl[0].p ? C.ordinal(pos) : '–'}</b><span>League</span></div><div>${icon('target')}<b>${objShort(c.board.objective)}</b><span>Objective</span></div><button data-act="sheet" data-s="board" aria-label="The board">${icon('heart')}<b class="${!c.sacked && c.board.confidence < C.sackLine(c.rep ?? 40) + B.ULT_MARGIN ? 'red' : ''}">${c.board.confidence.toFixed(0)}%</b><span>Board ›</span></button></div>
   ${ultimatumBanner(c)}
+  ${eventCard(c)}
   ${playBtn}
   ${!c.sacked && c.offers?.list?.length ? offersBlock(c) : ''}
   </div><div>
@@ -310,6 +312,23 @@ function offersBlock(c) {
   const o = c.offers;
   if (!o?.list?.length) return '';
   return `<div class="h2">${o.sacked ? 'Job offers' : 'Clubs want you'} <small>${o.sacked ? 'Pick your next club' : 'Decide before your first match'}</small></div><div class="list">${o.list.map(x => offerCard(c, x)).join('')}</div>`;
+}
+// Club events (events.js): the waiting decision, with its choices and what each does.
+function eventCard(c) {
+  const ev = !c.sacked && EV.pendingEvent(c);
+  if (!ev) return EV.eventState(c).log.length ? `<button class="linkbtn sm muted" data-act="sheet" data-s="events">Club events this season ›</button>` : '';
+  const left = Math.max(0, ev.due - (c.season * 50 + c.round)), def = ev.options.find(o => o.k === EV.EVENTS[ev.key]?.def);
+  return `<div class="card evcard"><div class="sm muted">${esc(ev.group)} · decide ${left <= 1 ? 'before the next match' : `within ${left} matches`}</div>
+    <div style="font-weight:700;font-size:18px;margin-top:4px">${esc(ev.title)}</div><p style="margin:6px 0 0">${esc(ev.text)}</p>${ev.imposed ? `<p class="sm" style="margin:6px 0 0"><b>Done:</b> ${esc(ev.imposed)}</p>` : ''}
+    <div class="list" style="margin-top:10px">${ev.options.map(o => `<button class="opt" data-act="evChoose" data-k="${o.k}"><span class="grow"><b>${esc(o.label)}</b><br><span class="sm muted">${esc(o.note || '')}</span></span></button>`).join('')}</div>
+    ${def ? `<p class="sm muted" style="margin:8px 0 0">If you do not decide, your assistant will choose: ${esc(def.label.toLowerCase())}.</p>` : ''}
+    <button class="linkbtn sm muted" data-act="sheet" data-s="events">Club events this season ›</button></div>`;
+}
+function sheetEvents(c) {
+  const st = EV.eventState(c), log = EV.seasonEvents(c), prom = st.promises.filter(p => !p.done);
+  return `<h3>Club events</h3><p class="note" style="margin-top:0">Decisions this season, newest last. Unanswered events are decided by your assistant, who takes the cautious choice.</p>
+  ${prom.length ? `<div class="h2">Promises</div><div class="list">${prom.map(p => { const pl = c.world.players[p.pid]; return `<div class="li"><div class="grow"><div class="t">${esc(pl?.name || '?')}</div><div class="s">${p.got} of ${p.need} starts so far, ${p.of - p.seen} league matches left</div></div></div>`; }).join('')}</div>` : ''}
+  <div class="list">${log.map(e => `<div class="li"><div class="grow"><div class="t">${esc(e.title)}</div><div class="s">${e.auto ? 'Assistant: ' : ''}${esc(e.choice)}${e.text ? ` · ${esc(e.text)}` : ''}</div></div></div>`).join('') || '<div class="empty">No club events yet this season.</div>'}</div>`;
 }
 function ultimatumBanner(c) {
   const u = c.board.ultimatum;
@@ -396,6 +415,8 @@ function viewReview() {
 
   <div class="h2">Awards</div>
   <div class="list">${award('Player of the season', a.player, a.player ? `${a.player.avg.toFixed(2)} avg` : '')}${award('Top scorer', a.scorer, a.scorer ? `${a.scorer.goals} goals` : '')}${award('Most assists', a.assists, a.assists ? `${a.assists.assists} assists` : '')}${award('Most appearances', a.apps, a.apps ? `${a.apps.apps} games` : '')}${award('Young player', a.young, a.young ? `${a.young.avg.toFixed(2)} avg` : '')}</div>
+
+  ${rv.events?.length ? `<div class="h2">Club events</div><div class="list">${rv.events.map(e => `<div class="li"><div class="grow"><div class="t">${esc(e.title)}</div><div class="s">${e.auto ? 'Assistant: ' : ''}${esc(e.choice)}</div></div></div>`).join('')}</div>` : ''}
 
   <div class="h2">Development <small>over the summer</small></div>
   ${rv.development.up.length || rv.development.down.length ? `<div class="list">${rv.development.up.map(devRow).join('')}${rv.development.down.map(devRow).join('')}</div>` : ''}
@@ -742,6 +763,7 @@ function sheetHtml() {
   switch (s.type) {
     case 'player': return sheetPlayer(P(s.id));
     case 'board': return sheetBoard(c);
+    case 'events': return sheetEvents(c);
     case 'job': return sheetJob(c, s.id);
     case 'talk': return sheetTalk((S.career.talks || []).find(t => t.id === s.id));
     case 'loanDur': return `<h3>${s.out ? 'Loan out' : 'Loan'}: ${esc(P(s.id).name)}</h3><p class="note" style="margin-top:0">How long for?</p><div class="list"><button class="opt" data-act="${s.out ? 'loanOut' : 'loanIn'}" data-id="${s.id}" data-dur="half" ${S.career.round >= N.HALF_SEASON ? 'disabled' : ''}><span class="grow">Until January</span></button><button class="opt" data-act="${s.out ? 'loanOut' : 'loanIn'}" data-id="${s.id}" data-dur="season"><span class="grow">${S.career.round >= N.HALF_SEASON ? 'Rest of the season' : 'Whole season'}</span></button></div>`;
@@ -1015,6 +1037,7 @@ const A = {
   advance: async () => { if (S.busy) return; S.busy = true; try { C.processRound(S.career, null); await autosave(); } finally { S.busy = false; } },
   endSeason: async () => { if (S.busy) return; S.busy = true; try { const r = C.endSeason(S.career); if (r?.review) { S.ui.review = r.review.season; S.view = 'review'; } await autosave(); } finally { S.busy = false; } },
   review: d => { S.ui.review = +d.s; S.view = 'review'; S.sheet = null; },
+  evChoose: async d => { const r = EV.chooseEvent(S.career, d.k); if (r.error) return toast(r.error); toast(r.text); await autosave(); },
   takeJob: async d => { const c = S.career, r = C.takeJob(c, d.id); if (!r.ok) return toast(r.reason); S.sheet = null; S.view = 'home'; toast(`Welcome to ${r.club.name}`); await autosave(); },
   boardReq: d => {
     const c = S.career, cl = club(), x = reqCtx(c), off = B.requestOffer(d.k, cl, x.facility);

@@ -24,9 +24,10 @@ import { post, transfer, setClock, snapshot, itemise, finOf, noteCrowd, seasonBo
 import { startReview, finishReview, storeReview, cupBoardBonus } from './season.js';
 import { startRep, seasonRepChange, sackLine, clubNeed, pickOffers, repTier, clamp } from './manager.js';
 import { adjust, boardRound } from './board.js';
+import { eventsRound, seasonEvents } from './events.js';
 import { controlRound, loanRound, deductions, aiPlan, WAGE_ROOM, WAGE_PREMIUM, reserveOf } from './strategy.js';
 
-export const SAVE_VERSION = 11;
+export const SAVE_VERSION = 12;
 export { DIVISIONS };
 
 export function previewWorld(seed) { return generateWorld(seed); }
@@ -36,7 +37,7 @@ export function newCareer(world, clubId, manager) {
     version: SAVE_VERSION, id: `car_${Date.now().toString(36)}`, created: Date.now(), seed: world.seed, manager: manager || 'The Gaffer',
     userClubId: clubId, season: 1, round: 0, world, fixtures: {}, playoffs: {}, tactics: { ...DEFAULT_TACTICS },
     lineup: { xi: [], subs: [], captain: null }, training: { focus: 'Passing', intensity: 'Medium' },
-    news: [], talks: [], talkSeq: 0, board: { confidence: 60 }, history: [], results: [], scouted: [], shortlist: [], scoutPoints: 3, academy: [], lastMatch: null,
+    news: [], talks: [], talkSeq: 0, events: null, board: { confidence: 60 }, history: [], results: [], scouted: [], shortlist: [], scoutPoints: 3, academy: [], lastMatch: null,
     stats: { played: 0, w: 0, d: 0, l: 0, gf: 0, ga: 0, trophies: [], promotions: 0 }, sacked: false,
     rep: startRep(clubById({ world }, clubId).division), repLog: [], offers: null, spells: [{ clubId, name: clubById({ world }, clubId).name, season: 1, round: 0 }],
   };
@@ -475,6 +476,10 @@ export function processRound(c, userRes) {
     summary.board = b;
     if (b.sacked) sack(c, b.sacked);
   }
+  if (c.round < LEAGUE_ROUNDS && !c.sacked) { // club events (events.js): promises, the deadline, maybe a new event
+    const started = new Set(summary.user ? summary.user.res.players.filter(r => r.side === (summary.user.fx.h === club.id ? 0 : 1) && r.in === 0).map(r => r.id) : []);
+    summary.event = eventsRound(c, { played: !!summary.user, mins, started });
+  }
 
   summary.pos = pos;
   snapshot(c.world, club);
@@ -603,6 +608,7 @@ export function endSeason(c) {
   c.repLog = [...(c.repLog || []), { season: c.season, before: repBefore, after: c.rep, reason: 'season' }].slice(-20);
   const name = id => clubById(c, id)?.name || '?';
   const review = startReview(c, { club, tables, ud, upos, moves, name, clubDiv: id => clubById(c, id)?.division, objective: c.board.objective, met, promoted: summary.promoted, relegated: summary.relegated });
+  review.events = seasonEvents(c).map(e => ({ title: e.title, choice: e.choice, auto: e.auto }));
 
   // Loans end, then unrenewed contracts expire before players age.
   const loans = loanReturns(c, SEASON_OVER);

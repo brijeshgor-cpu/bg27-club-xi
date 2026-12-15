@@ -11,7 +11,7 @@ grp() { for t in "$@"; do timeout "$LIMIT" node "test/$t.mjs" > "$OUT/$t.log" 2>
 cal() { timeout "$LIMIT" node test/calibrate.mjs "$1" "$2" > "$OUT/calibrate-$2.log" 2>&1; echo "calibrate $2 exit $?"; grep -E "^FAIL" "$OUT/calibrate-$2.log"; }
 grp analysis assistant availability breakdown career cup fairness finance matchday commercial infra strategy exploits > "$OUT/g1.txt" 2>&1 &
 grp fixed formations highlights injury invert live negotiation quick reports save season > "$OUT/g2.txt" 2>&1 &
-grp manager shape shotbook tactics-custom > "$OUT/g3.txt" 2>&1 &
+grp manager shape shotbook tactics-custom events ui > "$OUT/g3.txt" 2>&1 &
 cal "$N" 1-2 > "$OUT/c1.txt" 2>&1 &
 cal 0 3-6 > "$OUT/c2.txt" 2>&1 &
 cal 0 7 > "$OUT/c3.txt" 2>&1 &
