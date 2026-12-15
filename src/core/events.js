@@ -329,7 +329,8 @@ export function eventsRound(c, x = {}) {
   // The deadline: the assistant takes the cautious choice.
   if (st.pending && abs(c) >= st.pending.due) chooseEvent(c, EVENTS[st.pending.key]?.def || st.pending.options[0].k, true);
   aiClubEvents(c, rng);
-  if (st.pending || c.sacked || c.round >= LEAGUE_ROUNDS - 1) return null;
+  // st.off: no new user events (paired experiments that must not differ by random events).
+  if (st.off || st.pending || c.sacked || c.round >= LEAGUE_ROUNDS - 1) return null;
   const lastAny = Math.max(-99, ...Object.values(st.last));
   if (abs(c) - lastAny < MIN_GAP || !rng.chance(CHANCE)) return null;
   const cand = Object.entries(EVENTS).filter(([k, E]) => abs(c) - (st.last[k] ?? -999) >= E.cool).map(([k, E]) => [k, E.when(c, x) || 0]).filter(([, w]) => w > 0);

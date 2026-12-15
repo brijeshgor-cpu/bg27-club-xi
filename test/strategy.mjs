@@ -132,7 +132,7 @@ const fresh = (name, div = 2) => { const w = previewWorld(name), c = newCareer(w
   const { c } = fresh('strat-save');
   const old = clone(c); old.version = 10; delete old.fctl;
   const m = migrate(old);
-  check(m.version === SAVE_VERSION && SAVE_VERSION === 11, `a v10 save upgrades to v${SAVE_VERSION}`);
+  check(m.version === SAVE_VERSION && SAVE_VERSION >= 11, `a v10 save upgrades to v${SAVE_VERSION}`);
 }
 
 console.log(fails ? `${fails} FAILED` : 'ALL PASS');

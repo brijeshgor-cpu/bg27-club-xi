@@ -32,7 +32,7 @@ node test/calibrate.mjs 100000     # everything; only a full run writes test/res
 | Finances: ledger, matchday and ticketing, commercial and TV, stadium and facilities, budgets, forecasts and borrowing (`docs/FINANCE.md`) | Done |
 | Manager reputation, board (confidence, reviews, ultimatums, requests), sacking and job offers | Done |
 | IndexedDB saves (3 slots, versioned with upgrades, autosave, export/import) | Done |
-| Club events: transfer requests, pay demands, discipline, dressing-room splits, takeovers, owner offers and demands, protests, sponsors, staff poaching, press conferences (`src/core/events.js`) | Done |
+| Club events: transfer requests, pay demands, discipline, dressing-room splits, takeovers, owner offers and demands, protests, sponsors, staff poaching, press conferences (`docs/EVENTS.md`) | Done |
 | Extra game modes (challenges, sandbox) | Not yet |
 | Open balance items (style edge cases, League Two debt late in long careers) | See `docs/ENGINE.md` section 31 and `docs/FINANCE.md` section 10 |
 
@@ -157,7 +157,7 @@ Every check in the suite passes. Known weaknesses:
 
 ## Changelog
 
-- **Club events (Phase D).** About nine times a season something at the club needs a decision: a transfer request, a player wanting more football or a pay rise, a night out in the papers, a dressing-room split, a takeover (imposed; you choose how to react), an owner offering money or demanding cuts, a supporters' protest, a betting sponsor, a rival after your staff, a press-conference flashpoint. Each appears on the home screen with two or three choices; every choice that changes something has a cost. Unanswered, your assistant takes the cautious choice after two matches. Promises of starts are tracked. AI clubs have takeovers and owner crises too. Season reviews list your decisions. Saves upgrade to v12.
+- **Club events (Phase D).** About nine times a season something at the club needs a decision: a transfer request, a player wanting more football or a pay rise, a night out in the papers, a dressing-room split, a takeover (imposed; you choose how to react), an owner offering money or demanding cuts, a supporters' protest, a betting sponsor, a rival after your staff, a press-conference flashpoint. Each appears on the home screen with two or three choices; every choice that changes something has a cost. Unanswered, your assistant takes the cautious choice after two matches. Promises of starts are tracked. AI clubs have takeovers and owner crises too. Season reviews list your decisions. Saves upgrade to v12. Details in `docs/EVENTS.md`.
 - **Hotfix.** An unescaped apostrophe in the tactics help (engine 6.3) stopped the app from loading; a browser test (`test/ui.mjs`) now runs in the suite.
 - **Phase C: economy balance.** Player ratings no longer creep up over long careers (development slows as the world's level rises); rich AI clubs pay more in wages and fees and buy from lower-division clubs, so money no longer piles up at the top (Premier median cash £134m → £50m after 20 seasons). Details in `docs/FINANCE.md` section 10.
 - **Engine 6.3: balance pass (results change).** Gegenpressing springs only when it can win the ball and forces rushed passes; Low block is a real underdog's tool, breaking quickly into the space left; Wing play is only as good as the delivery; Flair and Big-moment traits help a little more; goals about 3% lower; the forecast now knows the style match-ups. Details in `docs/ENGINE.md` section 31.
