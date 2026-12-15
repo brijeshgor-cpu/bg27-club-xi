@@ -117,7 +117,7 @@ export const EVENTS = {
     },
     def: 'fine',
     apply: {
-      fine(c, ev) { const p = c.world.players[ev.data.pid]; post(c.world, userClub(c), 'otherIn', ev.data.fine, `Fine: ${p.name}`); mood(c, p, -8, 'Fined by the club'); for (const q of squad(c)) if (q !== p) mood(c, q, 1, 'Standards kept'); return `${p.name} fined ${fmtMoney(ev.data.fine)}.`; },
+      fine(c, ev) { const p = c.world.players[ev.data.pid]; post(c.world, userClub(c), 'otherIn', ev.data.fine, `Fine: ${p.name}`); mood(c, p, -8, 'Fined by the club'); for (const q of squad(c)) if (q !== p) mood(c, q, 0.3, 'Standards kept'); return `${p.name} fined ${fmtMoney(ev.data.fine)}.`; },
       drop(c, ev) { const p = c.world.players[ev.data.pid]; p.suspended = Math.max(p.suspended || 0, 1); removeFromLineup(c, p.id); mood(c, p, -4, 'Dropped for discipline'); return `${p.name} is left out of the next match.`; },
       ignore(c, ev) { const p = c.world.players[ev.data.pid]; mood(c, p, 4, 'Backed by the manager'); adjust(c, 'events', -1.5); return `You kept ${p.name}'s night out in-house. The board would have liked a firmer line.`; },
     },
@@ -148,7 +148,7 @@ export const EVENTS = {
         ? `A wealthy consortium has bought ${cl.name}. They will put in ${fmtMoney(cash)} and raise the wage budget, and they expect more: the objective goes up and their patience is shorter.`
         : `${cl.name} has been bought by an investor who plans to make the club pay for itself: your best-paid player is to be sold, the transfer budget is cut to nothing and the wage budget trimmed.`;
       return { title: kind === 'rich' ? 'Takeover: a wealthy new owner' : 'Takeover: a cost-cutting new owner', text: `${text} The takeover goes through whatever you say; how you react is up to you.`, data: { kind, cash }, options: [
-        { k: 'welcome', label: 'Welcome the new owners', note: kind === 'rich' ? 'The new board likes you.' : 'The board likes you; supporters do not.' },
+        { k: 'welcome', label: 'Welcome the new owners', note: kind === 'rich' ? 'The new board likes you, and raises the target one more place.' : 'The board likes you; supporters do not.' },
         { k: 'neutral', label: 'Say nothing', note: 'No effect either way.' },
         { k: 'oppose', label: 'Speak out against it', note: kind === 'rich' ? 'The new board starts wary of you.' : 'Supporters are behind you; the new board is not.' }] };
     },
@@ -163,12 +163,17 @@ export const EVENTS = {
         return `The new owners invest ${fmtMoney(ev.data.cash)}; the objective is now to finish ${ordinal(c.board.objective.target)} or higher.`;
       }
       const p = topBy(squad(c).filter(q => !q.loan), q => q.wage)[0], b = p && sellPlayer(c, p, Math.round(p.value * 0.85), 'sold by the new owners');
-      if (b) post(c.world, cl, 'otherOut', Math.round(p.value * 0.85 * 0.5), 'New owners take half the fee');
+      if (b) post(c.world, cl, 'otherOut', -Math.round(p.value * 0.85 * 0.5), 'New owners take half the fee');
       cl.budget = 0; cl.wageBudget = Math.round((cl.wageBudget || 0) * 0.9 / 5000) * 5000;
       return `${b ? `${p.name} is sold to ${b.name}; ` : ''}the transfer budget is gone and the wage budget is cut by 10%.`;
     },
     apply: {
-      welcome(c, ev) { adjust(c, 'events', ev.data.kind === 'rich' ? 6 : 4); if (ev.data.kind === 'stripper') sat(userClub(c), -8); return 'You welcomed the new owners.'; },
+      welcome(c, ev) {
+        adjust(c, 'events', ev.data.kind === 'rich' ? 6 : 4);
+        if (ev.data.kind === 'stripper') { sat(userClub(c), -8); return 'You welcomed the new owners. Supporters are dismayed.'; }
+        const o = c.board.objective; o.target = Math.max(1, o.target - 1); o.label = `Finish ${ordinal(o.target)} or higher`; // you have said you will deliver
+        return `You welcomed the new owners, and they hold you to it: finish ${ordinal(o.target)} or higher.`;
+      },
       neutral() { return 'You kept your counsel on the takeover.'; },
       oppose(c, ev) { adjust(c, 'events', -8); sat(userClub(c), ev.data.kind === 'stripper' ? 10 : -3); return 'You spoke out against the takeover.'; },
     },
@@ -219,7 +224,7 @@ export const EVENTS = {
     apply: {
       cut(c) { const s = userClub(c).supp; s.price = Math.max(1, Math.round(s.price * 0.85)); sat(userClub(c), 8); return `Ticket prices cut to £${s.price}.`; },
       firm(c) { sat(userClub(c), -5); return 'The protest went ahead outside the ground.'; },
-      forum(c, ev) { post(c.world, userClub(c), 'otherOut', ev.data.cost, "Fans' forum"); sat(userClub(c), 4); return "The fans' forum calmed things a little."; },
+      forum(c, ev) { post(c.world, userClub(c), 'otherOut', -ev.data.cost, "Fans' forum"); sat(userClub(c), 4); return "The fans' forum calmed things a little."; },
     },
   },
   sponsor: {
@@ -229,12 +234,12 @@ export const EVENTS = {
       const cl = userClub(c), cash = Math.round(REV[cl.division] * 0.06 / 1e4) * 1e4;
       return { title: 'A controversial sponsor calls', text: `A betting firm offers ${fmtMoney(cash)} for its name on the training kit. Supporters' groups have campaigned against deals like it.`, data: { cash }, options: [
         { k: 'take', label: `Take the ${fmtMoney(cash)}`, note: 'Money now; supporters are angry.' },
-        { k: 'decline', label: 'Turn it down', note: 'Supporters approve.' }] };
+        { k: 'decline', label: 'Turn it down', note: 'Nothing changes.' }] };
     },
     def: 'decline',
     apply: {
       take(c, ev) { post(c.world, userClub(c), 'sponsor', ev.data.cash, 'Training kit sponsor (betting firm)'); sat(userClub(c), -8); return `The club takes ${fmtMoney(ev.data.cash)} from the betting firm. Supporters are not happy.`; },
-      decline(c) { sat(userClub(c), 2); return 'You turned down the betting sponsor.'; },
+      decline() { return 'You turned down the betting sponsor.'; },
     },
   },
   community: {
@@ -248,7 +253,7 @@ export const EVENTS = {
     },
     def: 'skip',
     apply: {
-      host(c, ev) { const cl = userClub(c); post(c.world, cl, 'otherOut', ev.data.cost, 'Community day'); if (cl.supp) cl.supp.fans = Math.round(cl.supp.fans * 1.03); sat(cl, 3); for (const p of squad(c)) p.fitness = Math.max(30, p.fitness - 2); return 'The community day was a success: the fan base grows.'; },
+      host(c, ev) { const cl = userClub(c); post(c.world, cl, 'otherOut', -ev.data.cost, 'Community day'); if (cl.supp) cl.supp.fans = Math.round(cl.supp.fans * 1.03); sat(cl, 3); for (const p of squad(c)) p.fitness = Math.max(30, p.fitness - 2); return 'The community day was a success: the fan base grows.'; },
       skip() { return 'No community day this season.'; },
     },
   },
@@ -264,7 +269,7 @@ export const EVENTS = {
     },
     def: 'match',
     apply: {
-      match(c, ev) { post(c.world, userClub(c), 'otherOut', ev.data.cost, `New contract: ${ev.data.role}`); return `Your ${ev.data.role} stays on improved terms.`; },
+      match(c, ev) { post(c.world, userClub(c), 'otherOut', -ev.data.cost, `New contract: ${ev.data.role}`); return `Your ${ev.data.role} stays on improved terms.`; },
       release(c, ev) { userClub(c).facDip = { k: ev.data.k, rounds: 19 }; return `Your ${ev.data.role} leaves; the ${ev.data.k} facility is a level down until a replacement settles.`; },
     },
   },
@@ -350,7 +355,7 @@ function aiClubEvents(c, rng) {
   if (!rng.chance(0.04)) return;
   const cl = rng.pick(c.world.clubs.filter(x => x.id !== c.userClubId)), cash = Math.round(REV[cl.division] * 0.4 / 1e5) * 1e5;
   if (rng.chance(0.55)) { post(c.world, cl, 'owner', cash, 'Takeover: new owners invest'); addNews(c, `${cl.name} have been taken over; the new owners are investing ${fmtMoney(cash)}.`); }
-  else { const take = Math.round(Math.min(Math.max(0, cl.balance) * 0.5, cash) / 1e5) * 1e5; if (take > 0) post(c.world, cl, 'otherOut', take, 'Owner withdraws funds'); cl.budget = 0; addNews(c, `${cl.name}'s owners are taking money out of the club; the manager has no transfer budget.`); }
+  else { const take = Math.round(Math.min(Math.max(0, cl.balance) * 0.5, cash) / 1e5) * 1e5; if (take > 0) post(c.world, cl, 'otherOut', -take, 'Owner withdraws funds'); cl.budget = 0; addNews(c, `${cl.name}'s owners are taking money out of the club; the manager has no transfer budget.`); }
 }
 
 /** Events of a season, for the season review. */
