@@ -4,7 +4,7 @@ import { sackLine, clamp } from './manager.js';
 
 export const REVIEW_ROUNDS = [12, 25]; // reviews after the 13th and 26th league matches
 export const ULT_MATCHES = 6;
-export const ULT_MARGIN = 8; // an ultimatum comes this far above the sacking line
+export const ULT_MARGIN = 12; // an ultimatum comes this far above the sacking line (engine 6.4: 8 → 12, boards had grown too patient)
 
 export const DRIVERS = {
   results: 'Results against expectations', table: 'League position', debt: 'Club in debt', objective: 'Season objective',

@@ -950,6 +950,8 @@ Rerun `projcheck` whenever the projection is refitted; the corrections were size
 5. *Test:* `test/invert.mjs`'s central-xG check now uses the paired standard error (±0.031 a game) instead of a fixed
    +2% bound, which failed on noise (+2.7% here, −1.0% in the previous run).
 
-**Open.** `test/manager.mjs` (auto-manager, 64 seasons): 1 sacking and no ultimatums, against 2–4 sackings and 1–2
-ultimatums in the last three runs. Sackings are rare enough that this may be noise, or boards may now be slightly
-more lenient; the board judges results against the forecast, which changed.
+6. *Board:* `test/manager.mjs` (auto-manager, 64 seasons) fell to 1 sacking and no ultimatums (earlier runs: 2–4 and
+   1–2). A trace showed why: mid-season confidence rarely fell below about 45%, while the sacking line sat at 15–19%
+   and an ultimatum came only 8 points above it. Widening the ultimatum margin alone (8 → 12) changed nothing in the
+   first five careers. The sacking line is now 22 at average reputation (was 16; range 14–26, was 10–20), with the
+   margin at 12: 4 sackings (6%), 3 ultimatums (all passed), first four seasons 9% (ceiling 35%).
