@@ -33,7 +33,6 @@ node test/calibrate.mjs 100000     # everything; only a full run writes test/res
 | Manager reputation, board (confidence, reviews, ultimatums, requests), sacking and job offers | Done |
 | IndexedDB saves (3 slots, versioned with upgrades, autosave, export/import) | Done |
 | Club events: transfer requests, pay demands, discipline, dressing-room splits, takeovers, owner offers and demands, protests, sponsors, staff poaching, press conferences (`docs/EVENTS.md`) | Done |
-| Extra game modes (challenges, sandbox) | Not yet |
 | Open balance items (style edge cases, League Two debt late in long careers) | See `docs/ENGINE.md` section 31 and `docs/FINANCE.md` section 10 |
 
 ## Architecture
