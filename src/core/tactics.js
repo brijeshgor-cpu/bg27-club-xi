@@ -142,9 +142,15 @@ export function matchup(A, ta, B, tb) {
 export const ATTACK_TYPES = ['buildup', 'direct', 'counter', 'press', 'setpiece'];
 
 /** Expected xG per 90 for A vs B (previews, the assistant, AI managers and Manager Review). */
+// Causal correction (log scale) from paired replays (`node tools/projcheck.mjs`): the same match played with and
+// without one change. The fitted model gets the average right but misjudges these changes. FOR scales the xG of the
+// side using the option; AGAINST scales the xG it concedes. Only gaps over ~2.5 standard errors are corrected.
+const CAUSAL_FOR = { mentality: { Attacking: 0.06 }, press: { High: 0.125 }, width: { Wide: 0.08 } };
+const CAUSAL_AGAINST = { mentality: { Attacking: -0.052 }, style: { 'Low block': 0.086, 'Counter-attacking': 0.059 } };
+const causal = (C, t) => Object.entries(C).reduce((v, [k, m]) => v + (m[t?.[k]] || 0), 0);
 export function projectXg(A, ta, B, tb) {
-  const f = features(A, ta, B, tb), byType = {};
-  let x = 0; for (const t of ATTACK_TYPES) { byType[t] = Math.exp(dot(PX[t], f)); x += byType[t]; }
+  const f = features(A, ta, B, tb), byType = {}, adj = Math.exp(causal(CAUSAL_FOR, ta) + causal(CAUSAL_AGAINST, tb));
+  let x = 0; for (const t of ATTACK_TYPES) { byType[t] = Math.exp(dot(PX[t], f)) * adj; x += byType[t]; }
   return { xg: x, poss: possShare(A, ta, B, tb), byType };
 }
 
