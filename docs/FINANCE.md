@@ -577,3 +577,6 @@ For your club: players at rich clubs now earn more, so their wage demands when y
 Still open (recorded, not tuned): League Two clubs in debt in the late seasons rise to 15% (from 6%), mostly clubs
 relegated with premium contracts; wealth is still concentrated (Gini 0.60), since the premium spends cash without
 sharing it out.
+
+**Suite.** `tools/suite.sh` all green: every test file, calibration sections 3–7 (seasons and careers) and sections
+1–2 at 2,000 matches (single matches, which Phase C does not touch).
