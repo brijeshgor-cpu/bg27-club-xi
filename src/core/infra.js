@@ -34,7 +34,7 @@ export const SEAT_UPKEEP = [12, 8, 6, 5]; // £ per seat per season: maintenance
 const UPKEEP_EVERY = 4, LEAGUE = 38, SUMMER_WEEKS = 14;
 
 export const level = (club, k) => club.facilities?.[k] || (TYP[k] ? TYP[k][club.division] : 1);
-export const benefit = (club, k) => BENEFIT[Math.min(5, level(club, k)) - 1];
+export const benefit = (club, k) => BENEFIT[Math.max(1, Math.min(5, level(club, k)) - (club.facDip?.k === k ? 1 : 0)) - 1]; // facDip: staff lost to a rival (events.js)
 /** Effect relative to the division's usual level (commercial, hospitality) or to level 1 (the rest). */
 export function facMult(club, k, scale = 1) {
   const typ = TYP[k] ? BENEFIT[TYP[k][club.division] - 1] : 0;

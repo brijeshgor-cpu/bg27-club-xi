@@ -129,6 +129,7 @@ export function migrate(data) {
   }
   if (data.version < 10) { initFacilities(data.world); data.version = 10; } // v9 → v10: six facilities (infra.js); AI clubs at their division's usual commercial and hospitality level
   if (data.version < 11) { data.fctl = null; data.version = 11; } // v10 → v11: financial control, budget moves and loans (strategy.js) start empty
+  if (data.version < 12) { data.events ||= null; data.version = 12; } // v11 → v12: club events (events.js) start empty
   if (data.tactics?.style === 'Counter') data.tactics.style = 'Counter-attacking'; // engine 3.0 named the eight playing styles
   // Engine 6.0: an older save starts its wage index at today's level (no jump); a newer one carries its own.
   if (data.world.rlv0 == null) indexWorld(data.world, true); else setRatingShift(data.world.rshift || 0);

@@ -8,7 +8,7 @@ export const ULT_MARGIN = 8; // an ultimatum comes this far above the sacking li
 
 export const DRIVERS = {
   results: 'Results against expectations', table: 'League position', debt: 'Club in debt', objective: 'Season objective',
-  movement: 'Promotion or relegation', fresh: 'New-season reset', cup: 'Cup run', request: 'Your requests', ultimatum: 'Ultimatum', patience: 'Asked for patience',
+  movement: 'Promotion or relegation', fresh: 'New-season reset', cup: 'Cup run', events: 'Club events', request: 'Your requests', ultimatum: 'Ultimatum', patience: 'Asked for patience',
 };
 
 /** Change confidence and remember why, per season. */
