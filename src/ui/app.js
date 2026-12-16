@@ -123,7 +123,7 @@ function viewStart() {
   ${last ? item('loadSlot', 'play', 'Continue career', `${esc(last.meta.club)} · Season ${last.meta.season}${last.meta.sacked ? ' · Sacked' : ''}`, ` data-slot="${last.slot}"`, 'primary') : ''}
   ${item('newMenu', 'plus', 'New career', 'Start in League Two and climb', '', last ? '' : 'primary')}
   ${used.length ? item('sheet', 'folder', 'Saved careers', `${used.length} of ${slots.length} slots used`, ' data-s="saves"') : item('sheet', 'upload', 'Import save', 'Bring in a career from a file', ' data-s="import"')}
-  ${item('help', 'help', 'How to play', 'Seasons, matches, money and the board', ' data-t="overview"')}
+  ${item('help', 'help', 'How to play', 'Getting started, a tour of each screen and tips', ' data-t="overview"')}
   ${item('sheet', 'gear', 'Settings', 'Theme, match speed, Smart Pause', ' data-s="settings"')}
   </div>
   <p class="note center">Saves are stored on this device (${Save.storageMode() === 'idb' ? 'IndexedDB' : Save.storageMode() === 'local' ? 'local storage' : 'memory only: export to keep your career'}). Export regularly to keep a backup.</p>${versionFooter()}</main>`;

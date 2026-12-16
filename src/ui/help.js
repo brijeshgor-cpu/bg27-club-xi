@@ -1,17 +1,60 @@
 // Help text for every screen, plus the "How to play" overview on the main menu.
 // Each topic: { title, intro, sections: [[heading, html]] }. Keep numbers in step with src/core.
+// A screenshot with its caption, loaded only when its section is opened.
+const shot = (n, cap) => `<figure class="hshot"><img src="img/help/${n}.jpg" alt="${cap.split(':')[0]} screen" loading="lazy" width="280" height="560"><figcaption>${cap}</figcaption></figure>`;
+
 const T = {
   overview: {
     title: 'How to play',
     intro: 'You are the manager. Pick the team, set the tactics, buy and sell players, and keep the board happy. Every career starts in League Two; win promotion, or earn a job at a bigger club, to climb to the Premier Division.',
     sections: [
+      ['Getting started', `<ol><li><b>New career</b> on the main menu, then pick a League Two club. Favourites are expected to go up; underdogs give you more time.</li><li>On <b>Home</b>, check the next opponent and tap <b>Scout them</b> to see how they play.</li><li>In <b>Squad</b>, tap <b>Pick strongest XI</b>, then <b>Rotate tired</b> if anyone is below 80% fitness.</li><li>In <b>Tactics</b>, choose a formation and instructions that suit your players and this opponent.</li><li>Tap <b>Play Match</b>. Interactive lets you watch and change things live; Quick and Instant are faster.</li><li>After the match, read the <b>Manager Review</b>, then do it again next week. Use the transfer windows (weeks 1 to 4 and 19 to 22) to improve the squad.</li></ol>${shot('home', 'Home: your next match, form, league position, objective and board confidence. Club events that need a decision appear here.')}`],
+      ['Screen by screen', `${shot('squad', 'Squad: your starting XI, subs and reserves. Each row shows position, age, fitness and form; the big number is the player’s rating (OVR). Pick strongest XI and Rotate tired are at the top.')}
+        ${shot('tactics', 'Tactics: formation and positions. Tap a player to change who plays there or set his run. Below the pitch: mentality, style, press and width, then the match-up forecast against the next opponent.')}
+        ${shot('match', 'Live match: commentary, momentum and stats. The bar at the bottom gives you tactics, substitutions, pause and speed. Changes take effect from the next five-minute phase.')}
+        ${shot('subs', 'Substitutions: the circle is each player’s rating, the tag his match rating so far (green good, orange or red poor) and the ring his fitness (green 80+, orange 70 to 79, red under 70). Tap a player to replace him.')}
+        ${shot('fulltime', 'Full time: the score, momentum and the Manager Review, which explains what went right and wrong. Ratings, Stats and Analysis tabs go deeper.')}
+        ${shot('league', 'League: tables for all four divisions, fixtures, the cup, top scorers and your club’s history.')}
+        ${shot('finance', 'Finance (wallet icon on Home): bank balance, financial health, budgets, the end-of-season forecast and warnings when wages take too much of your income.')}`],
+      ['Helpful tips', `<p class="htip-h">Before a match</p><ul class="htips">
+        <li><b>Scout first.</b> Styles are bets on a match-up: Low block when their midfield is stronger than yours, Counter-attacking when your forwards are quicker than their defenders, Possession or Tiki-taka when you pass better, Wing play when your wide players are better. On the wrong side of a match-up a style mostly costs you.</li>
+        <li><b>Watch the Matchup panel.</b> Change one setting in Tactics and see the win, draw and loss chances move before you commit.</li>
+        <li><b>Attacking is a trade, not an upgrade.</b> You create more but leave space behind and concede more. It suits the stronger side, or a game you are losing late.</li>
+        <li><b>High press tires players.</b> It wins the ball high up, but fitness drops faster; rotate more if you use it every week.</li>
+        <li><b>Keep a settled system.</b> Your squad gets used to the formation and style it plays and loses the feel for ones it does not. Chopping and changing every week costs you a little; Tactics training speeds up learning.</li>
+        <li><b>Rest tired players.</b> Below about 70% fitness players fade quickly. Rotate tired swaps out anyone under 80%.</li>
+        <li><b>Play people in their position.</b> Out of position a player plays worse; the number next to each name in the position list is his rating in that role.</li>
+      </ul><p class="htip-h">During a match</p><ul class="htips">
+        <li><b>Act early.</b> Changes start from the next five-minute phase, so a change at 85 minutes has little time to work.</li>
+        <li><b>Read the subs pitch.</b> An orange or red ring (tiring) with an orange or red rating tag (playing badly) is the first player to take off.</li>
+        <li><b>Keep a substitution spare</b> late on in case of an injury: you have five, and an injured player leaves you with ten until you replace him.</li>
+        <li><b>Attack the gaps.</b> If an opponent is sent off or carried off, their shape shows the gap in red. Chances down that side roughly double.</li>
+        <li><b>Trust xG over the score.</b> Lots of good chances and no goals usually means keep going, not rip it up.</li>
+        <li><b>The assistant</b> only suggests a tactical change when it expects a clear gain. It is advice; you know your plan.</li>
+        <li><b>Smart Pause</b> (Settings) stops the match at goals, red cards, injuries and half-time so you never miss a moment to react.</li>
+      </ul><p class="htip-h">Squad and transfers</p><ul class="htips">
+        <li><b>Give young players minutes.</b> Summer growth depends on appearances: 30 or more gives 130% of normal growth, none gives 55%. Loan them out if they cannot play for you.</li>
+        <li><b>Use scouting reports on players 23 or under</b>, where potential matters most.</li>
+        <li><b>Check the wage limit before bidding.</b> A signing that takes you over it is blocked. Free agents and loans are cheap ways to fill gaps.</li>
+        <li><b>Keep players happy.</b> Morale follows results and playing time against what each player expects; unhappy players refuse new contracts.</li>
+      </ul><p class="htip-h">Money</p><ul class="htips">
+        <li><b>Plan for the summer.</b> You pay 14 weeks of wages with no income. Check the end-of-season forecast in Finance before you spend.</li>
+        <li><b>Price tickets for the game.</b> Cheap tickets fill the ground and lift the crowd; dear ones earn more per seat but thin the crowd and sour the mood. Charge more for derbies and big visitors.</li>
+        <li><b>Set season ticket prices in the summer</b>, before your first match: they are guaranteed money.</li>
+        <li><b>Only expand the stadium when you sell out.</b> More seats do not bring more fans, and every seat costs upkeep.</li>
+      </ul><p class="htip-h">The board and your career</p><ul class="htips">
+        <li><b>Watch board confidence on Home.</b> In your first job a warning comes below about 47%, and an ultimatum (a points target over the next few matches) below about 37%. Miss the target and you are sacked. The line is a little lower as your reputation grows.</li>
+        <li><b>Make board requests when things are going well.</b> Each can be asked once a season, and a no stops requests for four weeks.</li>
+        <li><b>Club events have no free option.</b> Read what each choice costs. Decide within a couple of matches or your assistant takes the cautious one, and keep any promise you make.</li>
+        <li><b>Back up your career.</b> Export it from the ☰ menu now and then; saves live only on this device.</li>
+      </ul>`],
       ['The football world', '<p>Four divisions of 20 clubs: Premier Division, Championship, League One and League Two. Club names use real towns with made-up second words. Every player, club and result is generated from your career\'s seed, so no two careers are the same.</p>'],
       ['A season', '<ul><li><b>38 league weeks.</b> Each week you play one match (league or cup), then training, transfers and the board update.</li><li><b>Promotion:</b> the top 2 go up, plus the winner of the play-offs (3rd to 6th). <b>Relegation:</b> the bottom 3 go down.</li><li><b>The cup:</b> all 80 clubs, knockout. Lower clubs start in a qualifying round.</li><li><b>Transfer windows:</b> weeks 1 to 4 and 19 to 22. Deadline day is the last week of each.</li><li><b>Summer:</b> players age and develop, contracts end, academy prospects arrive, and you get a season review.</li></ul>'],
-      ['Your week', '<ol><li>Check the next opponent on Home and Tactics.</li><li>Pick your team in Squad; rest tired players.</li><li>Choose a formation and instructions in Tactics.</li><li>Play the match: Interactive (watch and change things live), Quick, or Instant.</li><li>Use the windows to strengthen the squad within your budget and wage limit.</li></ol>'],
       ['Matches', '<p>Each match is played touch by touch: every pass, run, tackle, cross and shot is decided from the players\' attributes, their positions and the pressure on them, inside the shape your tactics set. Nothing is scripted. Better players, the right tactics for the opponent, fitness, morale and home advantage all raise your chances. Results never depend on the speed you watch at.</p>'],
-      ['The board and your reputation', '<p>The board sets a season objective and its confidence in you moves with results, the league position, the objective, cup runs and debt. If it falls too low you get an ultimatum, then the sack. Your reputation (0 to 100) grows with objectives, promotions and trophies, and decides which clubs offer you jobs.</p>'],
+      ['The board and your reputation', '<p>The board sets a season objective and its confidence in you moves with results against what was expected, the league position, the objective, cup runs and debt. If it falls too low you get an ultimatum, then the sack. Your reputation (0 to 100) grows with objectives, promotions and trophies, and decides which clubs offer you jobs.</p>'],
       ['Money', '<p>Income comes from tickets and season tickets, sponsors, TV money, prize money, the cup and player sales; wages are the big cost, including 14 summer weeks with no income. You can only spend your transfer budget, and wages must stay under the board\'s weekly limit.</p>'],
-      ['Saving', '<p>Three save slots on this device. The game autosaves after every match. Export a career from the ☰ menu to keep a backup or move it to another device.</p>'],
+      ['Club events', '<p>About eight to ten times a season something at the club needs a decision: a transfer request, a pay demand, a night out in the papers, a takeover, angry supporters, a press conference. Each choice has a cost; tap <b>?</b> on Home for more.</p>'],
+      ['Saving and updates', '<p>Three save slots on this device. The game autosaves after every match. Export a career from the ☰ menu to keep a backup or move it to another device.</p><p>The bottom of the main menu and of Settings shows the version you are playing and when it was last updated. <b>Up to date</b> means you have the latest; if a newer version is out, tap the orange button to reload.</p>'],
       ['Help on every screen', '<p>Tap the <b>?</b> at the top of any screen for what each part of it means.</p>'],
     ],
   },
