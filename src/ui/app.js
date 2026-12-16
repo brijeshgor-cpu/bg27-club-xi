@@ -16,7 +16,8 @@ import * as CM from '../core/commercial.js';
 import * as ST from '../core/strategy.js';
 import * as WI from '../core/whatif.js';
 import { fitFor } from '../core/scouting.js';
-import { refereeOf, refereeLabel } from '../core/engine.js';
+import { refereeOf, refereeLabel, ENGINE_VERSION } from '../core/engine.js';
+import { APP_VERSION, UPDATED } from '../version.js';
 import * as M from '../core/manager.js';
 import * as B from '../core/board.js';
 import * as EV from '../core/events.js';
@@ -90,6 +91,26 @@ export function render() {
   render._last = S.view;
 }
 
+// ---------- version footer ----------
+// The copy you are running against the copy on the server (version.json, never cached), so you can tell an old copy.
+const fmtUpdated = iso => new Date(iso).toLocaleString(undefined, { day: 'numeric', month: 'short', year: 'numeric', hour: '2-digit', minute: '2-digit' });
+async function checkVersion() {
+  try {
+    const r = await fetch(`version.json?t=${Date.now()}`, { cache: 'no-store' });
+    const live = r.ok ? await r.json() : null;
+    S.live = live?.version ? (live.version === APP_VERSION ? { ok: true } : { ok: false, version: live.version, updated: live.updated }) : { offline: true };
+  } catch { S.live = { offline: true }; }
+  if (S.view === 'start' || S.sheet?.type === 'settings') render();
+}
+function versionFooter() {
+  const L = S.live;
+  const state = !L ? '<span class="muted">Checking for updates…</span>'
+    : L.offline ? '<span class="muted">Offline: could not check for updates</span>'
+    : L.ok ? `<span class="vok">${icon('check')} Up to date</span>`
+    : `<button class="vnew" data-act="reloadApp">Update available: v${esc(L.version)}${L.updated ? ` (${fmtUpdated(L.updated)})` : ''}. Tap to reload</button>`;
+  return `<div class="verfoot"><div>Version ${APP_VERSION} · Engine ${ENGINE_VERSION}</div><div>Updated ${fmtUpdated(UPDATED)}</div><div>${state}</div></div>`;
+}
+
 // ---------- start / new career ----------
 function viewStart() {
   if (S.newc) return viewNewCareer();
@@ -105,7 +126,7 @@ function viewStart() {
   ${item('help', 'help', 'How to play', 'Seasons, matches, money and the board', ' data-t="overview"')}
   ${item('sheet', 'gear', 'Settings', 'Theme, match speed, Smart Pause', ' data-s="settings"')}
   </div>
-  <p class="note center">Saves are stored on this device (${Save.storageMode() === 'idb' ? 'IndexedDB' : Save.storageMode() === 'local' ? 'local storage' : 'memory only: export to keep your career'}). Export regularly to keep a backup.</p></main>`;
+  <p class="note center">Saves are stored on this device (${Save.storageMode() === 'idb' ? 'IndexedDB' : Save.storageMode() === 'local' ? 'local storage' : 'memory only: export to keep your career'}). Export regularly to keep a backup.</p>${versionFooter()}</main>`;
 }
 
 // ---------- opposition scouting report ----------
@@ -801,7 +822,8 @@ function sheetHtml() {
       <p class="note">Smart Pause stops interactive matches at goals, red cards, injuries and half-time. Plus advice also stops for strong tactical tips.</p>
       ${hlSettings(S.prefs, ['prefHl', 'prefHlSpeed'])}
       ${c ? `<div class="h2">Career</div><div class="list"><button class="opt" data-act="saveNow">${icon('save')}<span class="grow">Save now</span></button><button class="opt" data-act="sheet" data-s="export">${icon('download')}<span class="grow">Export career</span></button><button class="opt" data-act="sheet" data-s="import">${icon('upload')}<span class="grow">Import career</span></button><button class="opt" data-act="toStart">${icon('back')}<span class="grow">Main menu</span></button></div>
-      <p class="note">Slot ${S.slot} · Autosaves after every match.</p>` : ''}`;
+      <p class="note">Slot ${S.slot} · Autosaves after every match.</p>` : ''}
+      ${versionFooter()}`;
     case 'export': {
       const txt = Save.exportJSON(c);
       return `<h3>Export career</h3><p class="note" style="margin-top:0">Copy this text or download it as a file, and keep it somewhere safe.</p><textarea id="exp" readonly>${esc(txt)}</textarea><div class="row" style="gap:10px;margin-top:10px"><button class="btn ghost" data-act="copyExport">${icon('copy')} Copy</button><button class="btn ghost" data-act="downloadExport">${icon('download')} Download</button></div><p class="note">${(txt.length / 1024).toFixed(0)} KB</p>`;
@@ -1032,6 +1054,7 @@ const A = {
     p.whatif = out; p.wiBusy = false; if (S.post === p) render();
   },
   postDone: () => { S.post = null; S.view = 'home'; },
+  reloadApp: () => { location.reload(); },
   playMenu: () => { if (S.busy) return; S.sheet = { type: 'play' }; },
   play: d => { if (S.busy) return; S.prefs.speed = d.mode; Save.setPref('speed', d.mode); S.sheet = null; startMatch(S, d.mode); },
   advance: async () => { if (S.busy) return; S.busy = true; try { C.processRound(S.career, null); await autosave(); } finally { S.busy = false; } },
@@ -1169,4 +1192,6 @@ document.addEventListener('keydown', e => { if (e.key === 'Escape' && S.sheet) {
   applyTheme();
   await refreshSlots();
   render();
+  checkVersion();
+  document.addEventListener('visibilitychange', () => { if (document.visibilityState === 'visible') checkVersion(); });
 })();

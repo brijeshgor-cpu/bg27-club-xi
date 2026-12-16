@@ -14,6 +14,9 @@
 ## "Make it live" means GitHub
 - Live = committed and pushed to `main` on GitHub (brijeshgor-cpu/bg27-club-xi), which deploys GitHub Pages: https://brijeshgor-cpu.github.io/bg27-club-xi/
 - Always do that first. Publishing to the Claude artifact is secondary and never a substitute.
+- Before every push to `main` that changes the game, run `node tools/stamp.mjs` (patch bump; `minor` for a bigger
+  release) and commit `version.json` and `src/version.js` with it. The main menu and Settings show this version and
+  date, and compare it with the live `version.json` to tell the user whether their copy is up to date.
 
 ## Model use: Sonnet by default, Opus for hard work (standing permission)
 The user's instruction, which applies to every development session:
