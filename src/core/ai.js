@@ -98,7 +98,8 @@ export function chooseSetup(club, players, oppRatings, home, rng) {
   }
   const R = best.R, gap = oppRatings ? (R.att + R.mid + R.def) / 3 - (oppRatings.att + oppRatings.mid + oppRatings.def) / 3 : 0;
   const t = { formation: best.f, mentality: 'Balanced', style: 'Balanced', press: 'Medium', width: 'Balanced' };
-  if (gap > 5 || (home && gap > 3)) t.mentality = 'Attacking';
+  // Engine 6.4: an attacking side pays at the back now, so only a clear favourite goes for it (was gap > 5, home > 3).
+  if (gap > 8 || (home && gap > 6)) t.mentality = 'Attacking';
   else if (gap < -5 || (!home && gap < -3.5)) t.mentality = 'Defensive';
   // His own way of playing if the players can do it; a pragmatist adapts to a mismatch.
   const mp = managerProfile(club);

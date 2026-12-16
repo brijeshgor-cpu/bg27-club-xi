@@ -16,7 +16,7 @@ const WIDTH = { Narrow: 0.95, Balanced: 1, Wide: 1.04 };
 const WIDE = new Set(['FB', 'WB', 'WM', 'WG']);
 const BACK = new Set(['CB', 'FB', 'WB', 'DM']);
 // Shape constants by mentality (Defensive, Balanced, Attacking) and pressing (Low, Medium, High).
-const K_L = [0.18, 0.22, 0.26], K_LP = [-0.02, 0, 0.09], K_V = [0.46, 0.6, 0.94], K_H = [0.58, 0.72, 0.98], K_LAG = [1.05, 0.8, 0.25], K_LOSS = [1.15, 1, 0.88];
+const K_L = [0.18, 0.22, 0.26], K_LP = [-0.02, 0, 0.09], K_V = [0.46, 0.6, 1.2], K_H = [0.58, 0.72, 0.98], K_LAG = [1.05, 0.8, 0.25], K_LOSS = [1.15, 1, 0.88];
 const K_CROSS = { Narrow: 0.9, Balanced: 1, Wide: 1.1 }, K_FOUL = [0.9, 1, 1.18];
 const tri = x => { const f = x - Math.floor(x); return f < 0.5 ? 4 * f - 1 : 3 - 4 * f; }; // cheap smooth-enough wobble, -1..1
 // Playing styles. Each one only changes behaviour: which options players prefer, how fast they move the ball,

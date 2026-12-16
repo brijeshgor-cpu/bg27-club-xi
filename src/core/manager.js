@@ -32,7 +32,8 @@ export function seasonRepChange(rep, s) {
 }
 
 /** Points to stay above for the board: famous managers get a little more patience. */
-export const sackLine = rep => +clamp(16 - (rep - 40) / 8, 10, 20).toFixed(1);
+// Engine 6.4: 16 → 22 (range 10–20 → 14–26). Boards had grown too patient: mid-season confidence rarely fell near the old line.
+export const sackLine = rep => +clamp(22 - (rep - 40) / 8, 14, 26).toFixed(1);
 
 /** Extra quality a player accepts above your best man, by reputation (base game: 5). */
 export const joinMargin = rep => clamp(5 + (rep - 40) / 10, 3, 9);

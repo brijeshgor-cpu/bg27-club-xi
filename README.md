@@ -23,7 +23,7 @@ node test/calibrate.mjs 100000     # everything; only a full run writes test/res
 | Seeded world: 4 divisions × 20 clubs, fictional clubs in real towns; every career starts in League Two | Done |
 | Squad: selection, subs, captain, auto-pick, rotation, availability with return dates, academy | Done |
 | Tactics: six formations plus custom, mentality, eight playing styles with match-ups, pressing, width, player runs, inverted full-backs, scouting report | Done |
-| Match engine: ball-by-ball, calibrated against 12,240 real matches (engine 6.2; `docs/ENGINE.md`) | Done |
+| Match engine: ball-by-ball, calibrated against 12,240 real matches (engine 6.4; `docs/ENGINE.md`) | Done |
 | Live match centre: commentary, animated highlights, momentum, assistant and Smart Pause, in-match subs, roles and tactics | Done |
 | Post-match: ratings, Manager Review, what-if replays of your decisions, shot book and analysis | Done |
 | League, play-offs, promotion and relegation; National Cup | Done |
@@ -156,6 +156,7 @@ Every check in the suite passes. Known weaknesses:
 
 ## Changelog
 
+- **Engine 6.4: fairer Attacking, honest forecast (results change).** An attacking side is now more stretched when it has to defend, so Attacking mentality is an even trade in an ordinary match (more chances at both ends) rather than a quiet free gain; it still pays when chasing a game. The forecast used by previews, the assistant and AI managers was refitted and checked against paired replays of the same match: Attacking, High press and Low block are now sized right (Low block concedes more than the old forecast thought). The assistant only suggests a tactical change when the expected gain is clear. AI favourites attack only with a clear edge, and boards are less patient: the sacking line is higher and ultimatums come sooner. Match screens show fitness in green, orange and red and match ratings in five colour bands. Details in `docs/ENGINE.md` section 32.
 - **Club events (Phase D).** About nine times a season something at the club needs a decision: a transfer request, a player wanting more football or a pay rise, a night out in the papers, a dressing-room split, a takeover (imposed; you choose how to react), an owner offering money or demanding cuts, a supporters' protest, a betting sponsor, a rival after your staff, a press-conference flashpoint. Each appears on the home screen with two or three choices; every choice that changes something has a cost. Unanswered, your assistant takes the cautious choice after two matches. Promises of starts are tracked. AI clubs have takeovers and owner crises too. Season reviews list your decisions. Saves upgrade to v12. Details in `docs/EVENTS.md`.
 - **Hotfix.** An unescaped apostrophe in the tactics help (engine 6.3) stopped the app from loading; a browser test (`test/ui.mjs`) now runs in the suite.
 - **Phase C: economy balance.** Player ratings no longer creep up over long careers (development slows as the world's level rises); rich AI clubs pay more in wages and fees and buy from lower-division clubs, so money no longer piles up at the top (Premier median cash £134m → £50m after 20 seasons). Details in `docs/FINANCE.md` section 10.

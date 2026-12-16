@@ -908,3 +908,55 @@ loss of attack a little (−0.20 actual, −0.28 forecast).
 (Balanced/Counter-attacking/High), worst matchup 1.35, both checks pass; sections 3–7 pass. `test/manager.mjs` failed
 its early-sacking floor (no sacking in the first 32 manager-seasons, 2 in 64): a sample of 32 shows none about one run
 in twelve, so the floor now uses all 64 seasons (at least 3%) and the early window keeps only the 35% ceiling.
+
+## 32. Engine 6.4: Attacking gets a fair cost; the forecast checked against paired replays
+
+**Question.** Section 24 recorded that the projection overstated Attacking mentality's xG for by about 2×. The
+assistant's advice and AI managers' tactics both read the projection, so a bias there steers decisions.
+
+**Method.** `node tools/projcheck.mjs <pairs>` (new) plays the same match twice from kick-off, with the same seed and so
+the same luck: once at Balanced/Medium/Balanced and once with one option changed. It compares the real change in xG
+for and against with the change `projectXg` predicts. 13 changes; `SPLIT=1` splits by underdog and favourite thirds;
+`TAG=x` draws a fresh set of matches for an out-of-sample check.
+
+**Findings (engine 6.3).**
+- The old Attacking bias had reversed with the refits since: the forecast was too cautious. Real +0.36 for / +0.23
+  against, forecast +0.27 / +0.30 (900 pairs). So Attacking was a quiet free gain: once the forecast was corrected,
+  the assistant advised it in most matches, and taking that advice gained +0.17 ± 0.04 points a match.
+- Low block conceded more than forecast (+0.08 real vs −0.04), for underdogs and favourites alike: the assistant could
+  offer it to protect a lead when it really concedes more. High press created twice the chances forecast.
+- A refit alone did not help (held-out r 0.554 before and after): the errors are in the effect of single changes.
+
+**Changes (one pass each).**
+1. *Engine:* an attacking side is more stretched when defending (`K_V` for Attacking 0.94 → 1.2; Balanced 0.6). Paired
+   replays: Attacking from Balanced was +0.36 / +0.24, now +0.33 / +0.32 (1,200 pairs) and +0.39 / +0.39 on a fresh set:
+   an even trade in an average match, still worth taking when chasing a game. Values 1.08 and 1.2 were tried.
+2. *Forecast:* refit to 6.4 (`fit-projection 12000`, held-out r 0.563), then a small causal correction per option in
+   `projectXg`, from paired replays, for gaps over about 2.2 standard errors: Attacking +0.059 for and −0.056 against,
+   High press +0.079 for and +0.066 against, Low block +0.1 against (log scale). Checked on a fresh set (`TAG=v2`, 600
+   pairs): Attacking forecast +0.39 / +0.35 vs real +0.39 / +0.39; High press +0.30 / +0.32 vs +0.25 / +0.26; Low block
+   against +0.09 vs +0.07. A Gegenpressing correction reversed on the fresh set (noise) and was dropped.
+3. *Assistant:* a tactical tip needs a forecast gain of 0.15 points, not 0.10, because a single change is forecast to
+   about ±0.1 points. Without it the assistant kept suggesting Attacking to a Direct side for no real gain (taken:
+   −0.02 ± 0.13 points). With it: tips in 0.8 phase-checks a match, and taking one does no harm (+0.09 ± 0.20 points).
+
+Rerun `projcheck` whenever the projection is refitted; the corrections were sized against the current fit.
+4. *AI managers:* a favourite went Attacking from a 5-point rating gap (3 at home). Now that Attacking pays at the
+   back, that handed underdogs results (home underdogs 9 points weaker won 30% in the suite run, band 8–30%). The bar
+   is now 8 points (6 at home). Tried first: picking the mentality with the best forecast expected points; AI sides
+   went Attacking in about half their matches and goals rose to 3.16 a match (band 2.5–3.0), so it was dropped.
+   Calibration section 1 at 8,000 matches after the change: 2.73 goals, 0–0 7.8%, home 44.5% / draw 25.7% / away 29.8%,
+   home underdogs 9 points weaker win 20%.
+5. *Test:* `test/invert.mjs`'s central-xG check now uses the paired standard error (±0.031 a game) instead of a fixed
+   +2% bound, which failed on noise (+2.7% here, −1.0% in the previous run).
+
+6. *Board:* `test/manager.mjs` (auto-manager, 64 seasons) fell to 1 sacking and no ultimatums (earlier runs: 2–4 and
+   1–2). A trace showed why: mid-season confidence rarely fell below about 45%, while the sacking line sat at 15–19%
+   and an ultimatum came only 8 points above it. Widening the ultimatum margin alone (8 → 12) changed nothing in the
+   first five careers. The sacking line is now 22 at average reputation (was 16; range 14–26, was 10–20), with the
+   margin at 12: 4 sackings (6%), 3 ultimatums (all passed), first four seasons 9% (ceiling 35%).
+
+*Suite (engine 6.4, final code):* all tests and calibration sections pass. Two test-only fixes: `test/injury.mjs`
+counted the opponent's injury substitute in the same phase as yours (one case in 40), and `test/finance.mjs` now
+keeps its manager in post, since the stricter board can sack a struggling League Two side in its first season.
+Calibration section 2: best combination +0.28 ppg over the average (noise ±0.1, bar passed), spread 0.62 ppg.

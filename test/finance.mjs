@@ -9,6 +9,7 @@ import * as F from '../src/core/fininfo.js';
 let fails = 0;
 const check = (ok, msg) => { console.log(`${ok ? 'PASS' : 'FAIL'} ${msg}`); if (!ok) fails++; };
 const clone = x => JSON.parse(JSON.stringify(x));
+const keep = c => { if (c.sacked) { c.sacked = false; c.board.confidence = 50; } }; // the board's verdict is not what this test checks
 
 // Calendar
 check(seasonLabel(1) === '2026/27' && dateOf(1, 0).getMonth() === 7 && dateOf(1, 37).getMonth() === 4, 'season 1 is 2026/27, running from August to May');
@@ -17,9 +18,9 @@ check(monthOf(1, 0) < monthOf(1, 20) && dateOf(1, SEASON_END).getMonth() === 5, 
 // A season and a half
 const w = previewWorld('fin-test'), c = newCareer(w, w.clubs.find(x => x.division === 3).id, 'Fin');
 const me = userClub(c), open0 = me.balance;
-let g = 0; while (c.round < SEASON_END && g++ < 90) quickRound(c);
+let g = 0; while (c.round < SEASON_END && g++ < 90) { quickRound(c); keep(c); }
 endSeason(c);
-g = 0; while (c.round < 12 && g++ < 30) quickRound(c);
+g = 0; while (c.round < 12 && g++ < 30) { quickRound(c); keep(c); }
 let bad = audit(c.world);
 check(!bad.length, `all 80 clubs' books balance after a season and a half (${bad.length} problems${bad.length ? `: ${bad[0]}` : ''})`);
 const s1 = seasonBooks(me, 1);
@@ -66,7 +67,7 @@ check(P && P.net === totals(seasonBooks(me, c.season).cur).net, 'the period tota
 c.offers = { list: [{ id: c.world.clubs.find(x => x.division === 2 && x.id !== me.id).id, need: 0 }] };
 const r = takeJob(c, c.offers.list[0].id), nw = userClub(c);
 check(r.ok && !me.tx && Array.isArray(nw.tx) && !audit(c.world).length, 'changing clubs moves the itemised ledger to the new club; books still balance');
-g = 0; while (c.round < LEAGUE_ROUNDS && g++ < 40) quickRound(c);
+g = 0; while (c.round < LEAGUE_ROUNDS && g++ < 40) { quickRound(c); keep(c); }
 check(!audit(c.world).length, 'and stay balanced for the rest of the season');
 
 console.log(fails ? `${fails} FAILED` : 'ALL PASS');
